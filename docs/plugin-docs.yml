@@ -6,6 +6,7 @@ main_command: /shops
 docs_url: https://docs.1moreblock.com/custom-server-plugins/shopchest/
 player_guide: player-guide.md
 staff_documents:
+  build: build.md
   installation: installation.md
   commands: commands.md
   configuration: configuration.md

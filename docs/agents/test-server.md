@@ -4,11 +4,16 @@ The maintained development instance is `servers/Paper-26.3`, cloned from the sto
 `servers/Paper-26.2` instance. Preserve the entire 26.2 directory for rollback.
 Never open its worlds or databases with a newer server.
 
-The instance targets Paper 26.3 build 207 STABLE. Java 27.0.1 at
-`/Library/Java/JavaVirtualMachines/jdk-27.0.1.jdk/Contents/Home` runs its maintained
-`1MB-minecraft.sh` launcher. The launcher selects only the 26.3 JAR family and
-requires Java 27.0.1. Compilation and the required unit suite use JDK 25.0.5;
-the plugin's bytecode remains Java 25.
+The instance targets Paper 26.3 build 207 STABLE. Its local
+`1MB-minecraft.sh` launcher selects only the 26.3 JAR family and dynamically
+resolves installed Oracle JDK 27 through the disposable runner's validator.
+It accepts `ONE_MB_TEST_JAVA_HOME` and validates the actual major, vendor and
+home. Keep this instance stopped during build verification.
+
+The Gradle wrapper dynamically resolves installed Oracle JDK 25 for Gradle and
+compilation, and Oracle JDK 27 for automated tests and disposable Paper servers.
+Plugin, test, and smoke-fixture classes target Java 25 bytecode. See
+[the build guide](../build.md) for discovery, validation, and explicit overrides.
 
 The instance binds to loopback on TCP 28673. Query UDP 28674 and RCON TCP 28675
 are reserved but disabled. Its session name is `shopchest-paper-26.3-28673`.
@@ -33,9 +38,10 @@ are retained in `plugins-disabled/copied-paper-26.2/`.
 
 Use a fresh disposable server for compatibility verification. Never copy worlds,
 databases, player records, or credentials from the maintained or shared servers.
-The repeatable isolated test instructions and results are in the
-[current compatibility record](../verification/paper-cmi-java-2026-10-20.md).
-Add `--copper-lifecycle` to the runner for the
+The current isolated test commands are in the
+[build guide](../build.md#disposable-paper-integration-tests). Earlier results are
+in the [compatibility record](../verification/paper-cmi-java-2026-10-20.md).
+Use `--copper-lifecycle` for the
 [persistent copper shop regression](../verification/copper-lifecycle-2026-10-20.md),
 including all eight copper variants, real chunk recovery and CMI/Vault trades
 through a synthetic player boundary.
@@ -43,8 +49,8 @@ Staging a Paper JAR changes `staged_*` metadata; `current_*` and the last-launch
 marker continue to describe the last actual launch. Do not start the maintained
 instance as part of this migration.
 
-Run `./gradlew clean build --no-build-cache` from the repository root with
-`JAVA_HOME` and `PATH` selecting JDK 25.0.5. This includes unit tests,
+Run `./gradlew clean build :plugin:paperSmokeJars --no-build-cache` from the
+repository root. This includes unit tests,
 platform contracts, release metadata, generated descriptors, and documentation
 checks. Freeze the one shaded JAR and its SHA-256 before installing it locally.
 Verify readiness, ShopChest enable, build/API/runtime diagnostics, shop audit,
@@ -64,6 +70,7 @@ ensure no obsolete ShopChest JAR remains active (including the update directory)
 and confirm the shared server is still stopped. Never remove other `1MB-*` JARs.
 
 See the [current compatibility record](../verification/paper-cmi-java-2026-10-20.md)
-for current evidence. The [alpha upgrade record](../verification/paper-26.3-2026-09-25.md)
+for the earlier compatibility evidence. The [alpha upgrade record](../verification/paper-26.3-2026-09-25.md)
 is retained as dated history. The [previous stable migration](../verification/paper-26.3-stable-2026-10-11.md)
-is also historical; use the current record for build 207 and the updated JDKs.
+is also historical. Record the dynamically selected JDK paths and updates with
+each new build and disposable-server run.

@@ -10,7 +10,7 @@ Storefront beta checklist and has been deliberately installed.
 Use these files when implementation and prose disagree:
 
 1. `gradle.properties` defines the plugin version, build number, Java target,
-   exact build and runtime JDK updates, Paper version, Paper build, STABLE channel,
+   test/runtime Java major, Paper version, Paper build, STABLE channel,
    exact Paper API coordinate, and
    the Fill server SHA-256.
 2. `plugin/src/main/resources/config.yml` defines every shipped configuration
@@ -41,14 +41,17 @@ Complete these steps on one fixed commit:
 2. Review [commands](commands.md), [configuration](configuration.md),
    [permissions](permissions.md), [integrations](integrations.md), and
    [troubleshooting](troubleshooting.md) against that commit.
-3. Select JDK 25.0.5 through `JAVA_HOME` and `PATH`, then run
+3. Run
    `./gradlew clean build :plugin:paperSmokeJars --no-build-cache` to check the
-   documentation, run the unit suite, and build the shaded jar and isolated fixtures.
+   documentation, run the automated suite, and build the shaded jar and isolated fixtures.
+   Gradle and compilation use Oracle JDK 25; all test JVMs use Oracle JDK 27.
+   The wrapper selects installed JDKs dynamically and validates their vendor and
+   major version. Record actual paths and updates using [the build guide](build.md).
 4. Record the commit, complete artifact filename, and SHA-256 checksum in the
    release record. Do not rebuild after recording the checksum.
 5. Start a disposable Paper 26.3 build 207 STABLE test server with exactly the
-   candidate jar on Java 27.0.1 and the intended live dependencies. Follow the
-   [isolated verification instructions](verification/paper-cmi-java-2026-10-20.md#repeatable-isolated-verification)
+   candidate jar on Oracle JDK 27 and the intended live dependencies. Follow the
+   [isolated verification instructions](build.md#disposable-paper-integration-tests)
    using only the runner command with the already-frozen artifact; do not repeat
    its build commands after recording the checksum. Stop the server cleanly
    after the final checks.

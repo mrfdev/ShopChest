@@ -103,11 +103,6 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     jvmArgs("-javaagent:${mockitoAgent.singleFile}")
-    javaLauncher.set(javaToolchains.launcherFor {
-        languageVersion.set(JavaLanguageVersion.of(
-            providers.gradleProperty("shopchestTestJavaVersion")
-                .orElse(targetJavaVersion).get().toInt()))
-    })
 }
 
 // Disposable-server fixtures are separate artifacts and never enter the release JAR.
@@ -159,12 +154,9 @@ val verifyReleaseMetadata by tasks.registering(VerifyShopChestReleaseMetadata::c
     this.committedBuildNumber.set(committedReleaseBuild)
     this.javaVersion.set(targetJavaVersion)
     this.runtimeJavaVersion.set(providers.gradleProperty("shopchestRuntimeJavaVersion"))
-    this.buildJdkVersion.set(providers.gradleProperty("shopchestBuildJdkVersion"))
-    this.runtimeJdkVersion.set(providers.gradleProperty("shopchestRuntimeJdkVersion"))
     this.gradleJdkVersion.set(providers.systemProperty("java.version"))
     this.compilerJdkVersion.set(tasks.compileJava.get().javaCompiler.map { it.metadata.javaRuntimeVersion })
     this.testJdkVersion.set(tasks.test.get().javaLauncher.map { it.metadata.javaRuntimeVersion })
-    this.testJavaVersion.set(providers.gradleProperty("shopchestTestJavaVersion").orElse(targetJavaVersion))
     this.paperVersion.set(targetPaperVersion)
     this.paperBuild.set(targetPaperBuild.toInt())
     this.paperChannel.set(targetPaperChannel)

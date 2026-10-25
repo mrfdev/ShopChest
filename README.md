@@ -19,16 +19,17 @@ Player-facing documentation is published at
 | Component | Supported target |
 | --- | --- |
 | Minecraft / Paper | Paper 26.3 build 207 stable |
-| Server runtime | Java 27.0.1 (27.0.1+9-62), project-local testing |
+| Server runtime | Oracle JDK 27, disposable local verification |
 | Plugin bytecode | Java 25 |
-| Build toolchain | Gradle wrapper with JDK 25.0.5 |
+| Build toolchain | Gradle wrapper with Oracle JDK 25 |
+| Automated tests | Oracle JDK 27 |
 | Required plugins | Vault and a Vault-compatible economy provider |
 | Optional price advisory | CMI |
 | Plugin version | 1.15.4-SNAPSHOT |
 | Release status | Pre-live beta snapshot |
 
-Paper 26.3 requires Java 25 or newer; this project retains JDK 25.0.5 for
-compilation and Java 27.0.1 for server compatibility testing. Paper's STABLE channel
+Paper 26.3 requires Java 25 or newer; this project uses installed Oracle JDK 25 for
+compilation and Oracle JDK 27 for automated tests and server compatibility testing. Paper's STABLE channel
 does not change ShopChest's separate pre-live snapshot status.
 
 `1.15.4-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
@@ -133,7 +134,7 @@ removes snapshot-heavy transfer checks; see the
 
 ### Requirements
 
-1. Paper 26.3 running on Java 27.0.1.
+1. Paper 26.3 running on Oracle JDK 27.
 2. Vault.
 3. A Vault-compatible economy plugin registered before ShopChest enables.
 4. The shaded `1MB-ShopChest-v1.15.4-SNAPSHOT-<build>-j25-26.3.jar`.
@@ -477,7 +478,8 @@ calculations, and layout examples. Run `/shops reload` after editing
 ### Prerequisites
 
 - Git
-- JDK 25.0.5 for release builds; JDK 27.0.1 for the maintained local server
+- Installed Oracle JDK 25 for Gradle and compilation; installed Oracle JDK 27 for tests
+- Python 3 for runtime-selection tests and the disposable Paper integration suite
 - Network access for the Gradle wrapper and Maven dependencies
 
 The repository includes the Gradle wrapper; a separate Gradle installation is
@@ -487,23 +489,20 @@ not required.
 git clone https://github.com/mrfdev/ShopChest.git
 cd ShopChest
 
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.0.5.jdk/Contents/Home
-export PATH="$JAVA_HOME/bin:$PATH"
-java -version
 ./gradlew --version
-./gradlew clean build
+./gradlew clean build :plugin:paperSmokeJars --no-build-cache
 ```
 
-Gradle uses the JDK selected by `JAVA_HOME`, with automatic JDK discovery and
-downloads disabled. Release verification checks the exact JDK updates declared in
-`gradle.properties`. Compilation remains pinned to Java 25 with `--release 25`.
-To rerun the complete test suite on the installed Java 27.0.1 runtime while keeping
-the compiler and Gradle on JDK 25.0.5:
+The wrapper resolves installed Oracle JDKs on every invocation with
+`/usr/libexec/java_home -F -v 25` and `-v 27`, checks their actual major versions
+and Oracle vendor, and keeps Gradle and all Java compilation on JDK 25 with
+`--release 25`. All automated test JVMs use JDK 27. Automatic JDK downloads are
+disabled; missing or invalid installations fail before building. New Oracle
+patch installations require no project edits. Explicit installed-home overrides
+are `ONE_MB_BUILD_JAVA_HOME` and `ONE_MB_TEST_JAVA_HOME`.
 
-```bash
-export JAVA27_HOME=/Library/Java/JavaVirtualMachines/jdk-27.0.1.jdk/Contents/Home
-./gradlew :plugin:verifyReleaseMetadata :plugin:test -PshopchestTestJavaVersion=27 --rerun-tasks
-```
+See [the build guide](docs/build.md) for toolchain checks, override handling,
+disposable server verification, and bytecode inspection.
 
 The build runs the test suite and writes the deployable shaded jar to:
 
@@ -523,6 +522,8 @@ deployable `1MB-ShopChest-...jar`. Test reports are available under
 Local `servers/`, Gradle output, logs, and test-server jars are ignored and must
 not be committed.
 
+See the [Oracle toolchain verification](docs/verification/oracle-toolchains-2026-10-25.md)
+for the current compiler/test JVM paths, clean build, and disposable integration results.
 See the [Paper, CMI and Java compatibility record](docs/verification/paper-cmi-java-2026-10-20.md)
 for the target, artifact checksum, test results, and remaining player checks.
 The [2026-10-16 documentation check](docs/verification/documentation-drift-2026-10-16.md)

@@ -116,6 +116,8 @@ esac
 
 CLASSPATH="\\\"\\\""
 
+# Project policy: validate installed Oracle JDKs before even the wrapper JVM starts.
+. "$APP_HOME/scripts/java-toolchains.sh"
 
 # Determine the Java command to use to start the JVM.
 if [ -n "$JAVA_HOME" ] ; then

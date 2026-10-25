@@ -3,7 +3,7 @@
 ## Requirements
 
 - Paper 26.3 build 207 stable as the pinned stable development and compatibility target
-- Java 27.0.1 for the maintained Paper 26.3 test runtime
+- Oracle JDK 27 for automated tests and disposable Paper 26.3 verification
 - Vault
 - A Vault-compatible economy provider registered before ShopChest enables
 - CMI is optional; when present, it enables the configurable worth-price advisory
@@ -14,8 +14,8 @@
   administrator currency capture before players can purchase Advertising Passes
 
 ShopChest's own classes target Java 25 bytecode for the supported Paper server.
-Paper's published minimum is Java 25; Java 27.0.1 is this project's verified server
-runtime, not an additional Paper API bytecode requirement.
+Paper's published minimum is Java 25; Oracle JDK 27 is this project's selected
+test runtime. See the dated verification records for exact tested updates.
 
 > **Snapshot warning:** `1.15.4-SNAPSHOT` is a pre-live beta checkpoint, not a
 > production release. Complete the
@@ -69,10 +69,7 @@ database engines.
 From the repository root:
 
 ```bash
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.0.5.jdk/Contents/Home
-export PATH="$JAVA_HOME/bin:$PATH"
-java -version
-./gradlew clean build
+./gradlew clean build :plugin:paperSmokeJars --no-build-cache
 ```
 
 The output is `plugin/build/libs/1MB-ShopChest-v1.15.4-SNAPSHOT-<build>-j25-26.3.jar`,
@@ -83,10 +80,11 @@ jar is disabled, leaving one deployable artifact. Local `servers/`, Gradle outpu
 logs, and test-server jars are ignored
 and must not be committed.
 
-For the complete optional Java 27.0.1 test run, keep `JAVA_HOME` and `PATH` on JDK 25.0.5,
-set `JAVA27_HOME=/Library/Java/JavaVirtualMachines/jdk-27.0.1.jdk/Contents/Home`,
-and run `./gradlew :plugin:verifyReleaseMetadata :plugin:test -PshopchestTestJavaVersion=27 --rerun-tasks`.
-Only the test JVM changes; the plugin continues to use Java 25 bytecode.
+Every normal wrapper invocation dynamically selects and validates installed
+Oracle JDK 25 for Gradle and compilation, and Oracle JDK 27 for all automated
+tests. Plugin and test classes target Java 25 bytecode. The wrapper does not
+download JDKs or depend on the shell's default Java. See
+[the build guide](build.md) for installed-home overrides and verification.
 
 ## Compatibility Policy
 

@@ -1,0 +1,119 @@
+# Local build and test toolchains
+
+Use the Gradle wrapper from the repository root:
+
+```bash
+./gradlew --version
+./gradlew clean build :plugin:paperSmokeJars --no-build-cache
+python3 -B -m unittest discover -s scripts/verification -p test_oracle_runtime.py -v
+```
+
+The second command performs a clean build, runs the full Gradle automated test
+suite and release/documentation checks, and creates the shaded plugin and
+disposable Paper fixtures. The fixtures are separate JARs and are never included
+in the plugin release artifact. Run the disposable server suite separately as
+described below. The Python tests check discovery, installed-home overrides,
+new patch versions, and rejection of invalid runtimes before a server starts.
+
+| Work | Required installed JDK | Class-file target |
+| --- | --- | --- |
+| Gradle, included build logic, Java compilation | Oracle JDK 25 | Java sources use `--release 25` |
+| Plugin, test, and Paper fixture compilation | Oracle JDK 25 | Java 25, class-file major 69 |
+| Unit/integration `Test` tasks and forked test workers | Oracle JDK 27 | Execute the Java 25 test classes |
+| Disposable Paper integration servers | Oracle JDK 27 | Execute the tested plugin and fixtures |
+
+## Installed JDK selection
+
+`gradlew` loads `scripts/java-toolchains.sh` before starting Java. On every
+invocation, macOS resolves each installation with:
+
+```bash
+/usr/libexec/java_home -F -v 25
+/usr/libexec/java_home -F -v 27
+```
+
+The script runs the selected Java executable and validates its actual major
+version, `Oracle Corporation` vendor, and reported installation home. It also
+requires a matching `javac`. Gradle runs on the validated Oracle JDK 25, while
+explicit Oracle toolchains select JDK 25 compilers and JDK 27 test launchers.
+The shell's existing `JAVA_HOME` and default `java` do not select these JDKs.
+
+No JDK is downloaded. Discovery fails clearly if the major is missing or the
+selected installation belongs to another vendor. Install the required Oracle
+JDK, or select an already installed home explicitly with
+`ONE_MB_BUILD_JAVA_HOME` and `ONE_MB_TEST_JAVA_HOME`. These overrides receive the
+same validation and can also be used on a machine without macOS discovery.
+An override must name the JDK home containing `bin/java` and `bin/javac`.
+
+Do not encode patch versions or installation folders in project settings.
+After an Oracle patch update, the next wrapper invocation resolves the new
+installed homes automatically. Exact paths and versions belong in dated
+verification evidence, rather than build requirements.
+
+## Conflicting settings
+
+The wrapper supplies installation discovery/download properties at command-line
+priority so stale project or user `gradle.properties` cannot silently replace
+them. Both the main and included build validate the selected configuration.
+Automatic toolchain detection and download remain disabled, and Foojay is not
+configured.
+
+Do not pass competing `org.gradle.java.*`, `org.gradle.jvmargs`, or the former
+`shopchestTestJavaVersion` selector in command-line arguments, `JAVA_OPTS`, or
+`GRADLE_OPTS`. The wrapper rejects them. Use the two installed-home overrides
+for JDK selection and ordinary JVM memory options in `JAVA_OPTS` when needed.
+Nonempty `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, and `_JAVA_OPTIONS` are rejected
+because they affect every Java process and can alter the properties used for
+validation. Stale `gradle/gradle-daemon-jvm.properties` files are also rejected;
+daemon criteria otherwise override the wrapper's validated JVM selection.
+
+Use `./gradlew` for builds. A separate Gradle installation or an IDE configured
+to bypass the wrapper must use the same validated environment and settings;
+unvalidated invocations fail with an instruction to use the wrapper.
+
+## Verification evidence
+
+Record the wrapper's Oracle JDK path/version/vendor lines and Gradle's launcher
+and daemon JVM information from `./gradlew --version`. For task-level evidence,
+add `--info` to the clean build command and retain the selected compiler and
+forked `Gradle Test Executor` command lines. Test results are written under
+`plugin/build/test-results/test/` and the HTML report is
+`plugin/build/reports/tests/test/index.html`.
+
+Inspect plugin, test, and fixture classes with the selected JDK 25 `javap -verbose`
+or inspect their class-file headers. Every project Java class must report
+major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
+though those test classes were compiled with JDK 25. Inspect project classes
+separately from bundled third-party dependencies, whose bytecode may be older.
+
+See the [2026-10-25 verification record](verification/oracle-toolchains-2026-10-25.md)
+for actual selected installations, test results, bytecode checks, and override probes.
+
+## Disposable Paper integration tests
+
+After the clean build, run the complete isolated suite, including the copper
+lifecycle cases:
+
+```bash
+python3 scripts/verification/run-paper-stable-smoke.py \
+  --paper-jar servers/Paper-26.3/Paper-26.3-207.jar \
+  --dependencies servers/Paper-26.3/plugins \
+  --copper-lifecycle
+```
+
+The runner resolves and validates installed Oracle JDK 27 independently. It
+accepts `ONE_MB_TEST_JAVA_HOME`, or an explicit `--java-home` installed-home
+override. No patch version is required. It verifies the pinned Paper checksum,
+copies only JARs from the source instance, and creates fresh loopback-only
+worlds and plugin data under a new ignored `servers/paper-26.3-stable-*`
+directory. Its logs and `verification.json` record the runtime and results.
+This suite covers initial startup, persisted-state restart, dependency reloads,
+database failure, missing economy, and clean shutdown.
+
+Keep the maintained `servers/Paper-26.3` instance and shared server stopped.
+The local maintained launcher also uses the disposable runner's Oracle JDK 27
+validator, including `ONE_MB_TEST_JAVA_HOME`. Its Java selection can be checked
+without launching the server; starting it remains a separate operation.
+This build workflow neither deploys artifacts nor changes global Java settings.
+See [the server guide](agents/test-server.md) and
+[release readiness](release-readiness.md) for the separate rollout process.

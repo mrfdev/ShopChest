@@ -1,3 +1,5 @@
+apply(from = "../gradle/installed-jdks.settings.gradle.kts")
+
 dependencyResolutionManagement {
     // Reuse version catalog from the main build.
     versionCatalogs {

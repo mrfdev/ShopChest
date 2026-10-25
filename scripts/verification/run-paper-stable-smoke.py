@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import queue
 import re
@@ -10,6 +11,7 @@ import shutil
 import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -29,15 +31,66 @@ def require(condition, message):
         raise AssertionError(message)
 
 
+def resolve_runtime(explicit_home=None):
+    """Select an installed Oracle JDK 27 without consulting PATH or downloading a JDK."""
+    for name in ('JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS'):
+        if os.environ.get(name):
+            raise RuntimeError('Unset JAVA_TOOL_OPTIONS, JDK_JAVA_OPTIONS and _JAVA_OPTIONS '
+                               'before running Paper verification; they can override JVM identity properties.')
+    home = explicit_home or os.environ.get('ONE_MB_TEST_JAVA_HOME')
+    if not home:
+        if sys.platform != 'darwin':
+            raise RuntimeError('Set ONE_MB_TEST_JAVA_HOME to an installed Oracle JDK 27.')
+        try:
+            home = subprocess.run(['/usr/libexec/java_home', '-F', '-v', '27'],
+                                  capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+        except (OSError, subprocess.SubprocessError) as error:
+            raise RuntimeError('Oracle JDK 27 was not found. Install it or set '
+                               'ONE_MB_TEST_JAVA_HOME to a valid installed Oracle JDK 27.') from error
+    if not home:
+        raise RuntimeError('Oracle JDK 27 discovery returned no installed home.')
+    home = Path(home).expanduser().resolve()
+    for executable in ('java', 'javac'):
+        binary = home / 'bin' / executable
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise RuntimeError(f'Oracle JDK 27 requires an executable {binary}. '
+                               'Set ONE_MB_TEST_JAVA_HOME to a valid installed Oracle JDK 27.')
+    try:
+        probe = subprocess.run([str(home / 'bin/java'), '-XshowSettings:properties', '-version'],
+                               capture_output=True, text=True, check=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f'Cannot run Oracle JDK 27 at {home}.') from error
+    output = probe.stdout + probe.stderr
+    properties = dict(re.findall(r'^\s*(java\.[\w.]+)\s*=\s*(.*?)\s*$', output, re.M))
+    version = properties.get('java.specification.version')
+    vendor = properties.get('java.vendor')
+    actual_home = properties.get('java.home')
+    if version != '27' or vendor != 'Oracle Corporation':
+        raise RuntimeError(f'Expected Oracle JDK 27 at {home}; found Java {version}, vendor {vendor}. '
+                           'Set ONE_MB_TEST_JAVA_HOME to a valid installed Oracle JDK 27.')
+    if not actual_home or Path(actual_home).resolve() != home:
+        raise RuntimeError(f'The selected JDK home {home} does not match the running JVM home {actual_home}.')
+    return home, properties, output
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--paper-jar', type=Path, required=True)
     parser.add_argument('--dependencies', type=Path, required=True,
                         help='Read-only source of Vault, CMI, CMILib, LuckPerms, WorldEdit, WorldGuard JARs')
-    parser.add_argument('--java-home', type=Path, required=True)
+    parser.add_argument('--java-home', type=Path,
+                        help='Installed Oracle JDK 27 override; otherwise use ONE_MB_TEST_JAVA_HOME '
+                             'or macOS java_home -F -v 27')
     parser.add_argument('--copper-lifecycle', action='store_true',
                         help='Also verify one persisted copper shop through state changes and chunk/restart recovery')
     args = parser.parse_args()
+    try:
+        java_home, java_properties, java_output = resolve_runtime(args.java_home)
+    except RuntimeError as error:
+        parser.error(str(error))
+    java = java_home / 'bin/java'
+    print(f'Paper test JVM: {java} | {java_properties.get("java.runtime.version")} | '
+          f'{java_properties["java.vendor"]}', flush=True)
     root = Path(__file__).resolve().parents[2]
     properties = dict(line.split('=', 1) for line in (root / 'gradle.properties').read_text().splitlines()
                       if line and not line.startswith('#') and '=' in line)
@@ -98,11 +151,11 @@ def main():
                'copper_lifecycle': args.copper_lifecycle,
                'fixtures': {p.name: sha256(p) for p in fixtures},
                'dependencies': {n: {'file': p.name, 'sha256': sha256(p)} for n, p in dependencies.items()},
+               'java_home': str(java_home),
+               'java_version': java_properties.get('java.runtime.version'),
+               'java_vendor': java_properties['java.vendor'],
+               'java': java_output,
                'runs': []}
-    java = args.java_home / 'bin/java'
-    receipt['java'] = subprocess.run([str(java), '-version'], capture_output=True, text=True, check=True).stderr
-    require(f'version "{properties["shopchestRuntimeJdkVersion"]}"' in receipt['java'],
-            'Wrong runtime Java update')
 
     def run(label, action, failure=None):
         healthy = failure is None

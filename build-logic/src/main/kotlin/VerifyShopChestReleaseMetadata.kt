@@ -32,12 +32,6 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
     abstract val runtimeJavaVersion: Property<String>
 
     @get:Input
-    abstract val buildJdkVersion: Property<String>
-
-    @get:Input
-    abstract val runtimeJdkVersion: Property<String>
-
-    @get:Input
     abstract val gradleJdkVersion: Property<String>
 
     @get:Input
@@ -45,9 +39,6 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
 
     @get:Input
     abstract val testJdkVersion: Property<String>
-
-    @get:Input
-    abstract val testJavaVersion: Property<String>
 
     @get:Input
     abstract val paperVersion: Property<String>
@@ -143,8 +134,6 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
         val apiVersion = paperApiVersion.get()
         val channelLabel = channel.lowercase()
         val runtimeTarget = runtimeJavaVersion.get()
-        val buildJdk = buildJdkVersion.get()
-        val runtimeJdk = runtimeJdkVersion.get()
         val readme = readmeFile.get().asFile
         val todo = todoFile.get().asFile
         val installation = installationFile.get().asFile
@@ -159,20 +148,12 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
             "Paper API $apiVersion does not match $paperTarget build $targetBuild $channel."
         }
         requireThat(paperTarget == "26.3") { "Minecraft / plugin.yml API target must remain 26.3." }
-        requireThat(javaTarget == "25" && runtimeTarget.toInt() >= javaTarget.toInt()) {
-            "Retain Java 25 bytecode and a compatible server runtime."
+        requireThat(javaTarget == "25" && runtimeTarget == "27") {
+            "Retain Java 25 bytecode and Java 27 test/server runtimes."
         }
-        requireThat(buildJdk.startsWith("$javaTarget.") && runtimeJdk.startsWith("$runtimeTarget.")) {
-            "Exact JDK versions must match the compilation and server Java targets."
-        }
-        requireJdk(gradleJdkVersion.get(), buildJdk, "Gradle")
-        requireJdk(compilerJdkVersion.get(), buildJdk, "Java compiler")
-        val expectedTestJdk = when (testJavaVersion.get()) {
-            javaTarget -> buildJdk
-            runtimeTarget -> runtimeJdk
-            else -> throw GradleException("Tests must use the build or server Java target.")
-        }
-        requireJdk(testJdkVersion.get(), expectedTestJdk, "Test JVM")
+        requireJdk(gradleJdkVersion.get(), javaTarget, "Gradle")
+        requireJdk(compilerJdkVersion.get(), javaTarget, "Java compiler")
+        requireJdk(testJdkVersion.get(), runtimeTarget, "Test JVM")
         requireThat(paperSha256.get().matches(Regex("[0-9a-f]{64}"))) {
             "Paper server must have a pinned SHA-256 from official Fill metadata."
         }
@@ -196,22 +177,21 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
         requireText(agentInstructions, "Build $releaseBuild is reserved")
         requireText(serverGuide, "Paper $paperTarget build $targetBuild $channel")
         requireText(readiness, "disposable Paper $paperTarget build $targetBuild $channel test server")
-        requireText(readme, "| Server runtime | Java $runtimeJdk")
-        requireText(readme, "| Build toolchain | Gradle wrapper with JDK $buildJdk |")
+        requireText(readme, "| Server runtime | Oracle JDK $runtimeTarget")
+        requireText(readme, "| Build toolchain | Gradle wrapper with Oracle JDK $javaTarget |")
+        requireText(readme, "| Automated tests | Oracle JDK $runtimeTarget |")
         requireText(readme, "| Plugin bytecode | Java $javaTarget |")
-        requireText(installation, "Java $runtimeJdk for the maintained Paper $paperTarget test runtime")
-        requireText(agentInstructions, "Build and test with JDK $buildJdk")
-        requireText(agentInstructions, "Run the maintained local server with JDK $runtimeJdk.")
-        requireText(serverGuide, "Java $runtimeJdk at")
-        requireText(todo, "disposable Paper $paperTarget build $targetBuild $channel server on Java $runtimeJdk")
-        requireText(readiness, "Select JDK $buildJdk")
-        requireText(readiness, "candidate jar on Java $runtimeJdk")
-        requireText(troubleshooting, "verified server runtime is Java $runtimeJdk.")
+        requireText(installation, "Oracle JDK $runtimeTarget for automated tests and disposable Paper $paperTarget verification")
+        requireText(agentInstructions, "Compile plugin and test sources with Oracle JDK $javaTarget")
+        requireText(agentInstructions, "Run all automated tests with Oracle JDK $runtimeTarget")
+        requireText(serverGuide, "Oracle JDK $runtimeTarget")
+        requireText(todo, "disposable Paper $paperTarget build $targetBuild $channel server on Java $runtimeTarget")
+        requireText(readiness, "Gradle and compilation use Oracle JDK $javaTarget")
+        requireText(readiness, "candidate jar on Oracle JDK $runtimeTarget")
+        requireText(troubleshooting, "test runtime is Oracle JDK $runtimeTarget.")
         listOf(readme, installation).forEach { file ->
-            requireText(file, "jdk-$buildJdk.jdk/Contents/Home")
-            requireText(file, "jdk-$runtimeJdk.jdk/Contents/Home")
+            requireText(file, "./gradlew clean build :plugin:paperSmokeJars --no-build-cache")
         }
-        requireText(serverGuide, "jdk-$runtimeJdk.jdk/Contents/Home")
         requireText(
             paperConventionFile.get().asFile,
             "shopchestPaperApiVersion")
@@ -276,7 +256,6 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
             requireText(launcher, "_javaBin")
             requireText(launcher, "_minJavaVersion=$runtimeTarget")
             requireText(launcher, "_minecraftVersion=\"$paperTarget\"")
-            requireText(launcher, "jdk-$runtimeJdk.jdk/Contents/Home")
             requireThat(!launcher.readText().contains("jdk-25." + "0.2")) {
                 "Maintained server launcher still contains the stale JDK 25.0.2 path."
             }
@@ -288,8 +267,8 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
     }
 
     private fun requireJdk(actual: String, expected: String, label: String) {
-        requireThat(actual.substringBefore('+').substringBefore('-') == expected) {
-            "$label must use JDK $expected; found $actual."
+        requireThat(actual.substringBefore('.').substringBefore('+').substringBefore('-') == expected) {
+            "$label must use JDK major $expected; found $actual."
         }
     }
 
