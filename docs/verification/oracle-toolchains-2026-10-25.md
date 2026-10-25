@@ -95,6 +95,39 @@ dependency checksums and each run in
 ignored disposable directory and `.scratch/oracle-toolchains/paper-smoke.log`.
 The final artifact checksum still matches the clean-build artifact above.
 
+## Wrapper `--` regression follow-up
+
+Review of commit `6cc243c` found that the wrapper appended enforced Gradle
+properties after user arguments. With `./gradlew --offline -- help`, Gradle
+treated those properties as task names and failed its toolchain settings check.
+The fix prepends the enforced options, preserving the user's argument order
+and the existing rejection of competing selectors.
+
+The real-wrapper regression test reproduced that exact failure before the fix.
+Afterward, all 12 wrapper/resolver tests passed, including ordinary and `--`
+invocations with an invalid shell `JAVA_HOME`, conflicting selectors before
+and after `--`, and missing explicit JDK homes.
+
+```bash
+python3 -B -m unittest discover -s scripts/verification -p 'test_*.py' -v
+./gradlew --offline --no-build-cache --info -- clean build :plugin:paperSmokeJars
+```
+
+The clean build through `--` passed all 318 Java tests with no failures or skips.
+Gradle and all three compilation tasks used the Oracle JDK 25 home recorded
+above; the test executor and nested Java process used the recorded Oracle JDK
+27 home. All 619 project classes still have minor 0 / major 69, and the shaded
+artifact retains the SHA-256 recorded above. Gradle 9.4.1 required no upgrade.
+Build and JVM evidence is retained in `.scratch/oracle-wrapper-fix/clean-build.log`
+and `.scratch/oracle-wrapper-fix/gradle-version.log`.
+
+The complete disposable Paper suite was rerun with `--copper-lifecycle` on
+Oracle JDK 27. Fresh startup, restart, unavailable database, and missing economy
+checks all passed; all four JVMs exited with status 0 after clean shutdown.
+The receipt is `servers/paper-26.3-stable-uu8hpp1n/verification.json`, with the
+console summary in `.scratch/oracle-wrapper-fix/paper-smoke.log`. Maintained and
+shared servers remained stopped; nothing was deployed or pushed.
+
 ## Remaining boundaries
 
 The ignored local maintained-server launcher was backed up to

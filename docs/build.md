@@ -5,7 +5,7 @@ Use the Gradle wrapper from the repository root:
 ```bash
 ./gradlew --version
 ./gradlew clean build :plugin:paperSmokeJars --no-build-cache
-python3 -B -m unittest discover -s scripts/verification -p test_oracle_runtime.py -v
+python3 -B -m unittest discover -s scripts/verification -p 'test_*.py' -v
 ```
 
 The second command performs a clean build, runs the full Gradle automated test
@@ -14,6 +14,9 @@ disposable Paper fixtures. The fixtures are separate JARs and are never included
 in the plugin release artifact. Run the disposable server suite separately as
 described below. The Python tests check discovery, installed-home overrides,
 new patch versions, and rejection of invalid runtimes before a server starts.
+They also exercise the real Gradle wrapper with installed Oracle JDKs and cached
+Gradle dependencies offline, including `./gradlew --offline -- help`, an invalid
+shell `JAVA_HOME`, and rejection of conflicting selectors or missing JDK homes.
 
 | Work | Required installed JDK | Class-file target |
 | --- | --- | --- |
@@ -57,6 +60,10 @@ priority so stale project or user `gradle.properties` cannot silently replace
 them. Both the main and included build validate the selected configuration.
 Automatic toolchain detection and download remain disabled, and Foojay is not
 configured.
+
+The enforced options precede user arguments so Gradle's `--` end-of-options
+separator remains supported. Put your Gradle options before `--`, for example
+`./gradlew --offline --no-build-cache -- clean build :plugin:paperSmokeJars`.
 
 Do not pass competing `org.gradle.java.*`, `org.gradle.jvmargs`, or the former
 `shopchestTestJavaVersion` selector in command-line arguments, `JAVA_OPTS`, or

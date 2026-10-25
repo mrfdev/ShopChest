@@ -68,9 +68,12 @@ export ONE_MB_BUILD_JAVA_HOME ONE_MB_TEST_JAVA_HOME JAVA_HOME PATH
 
 # CLI properties override stale user/project gradle.properties. Settings validate
 # these again, including included builds, before any toolchain is resolved.
-set -- "$@" \
+# Keep enforced options before the user's '--' end-of-options separator.
+# Competing selectors have already been rejected above.
+set -- \
     "-Dorg.gradle.java.home=$ONE_MB_BUILD_JAVA_HOME" \
     '-Porg.gradle.java.installations.auto-download=false' \
     '-Porg.gradle.java.installations.auto-detect=false' \
     '-Porg.gradle.java.installations.paths=' \
-    '-Porg.gradle.java.installations.fromEnv=ONE_MB_BUILD_JAVA_HOME,ONE_MB_TEST_JAVA_HOME'
+    '-Porg.gradle.java.installations.fromEnv=ONE_MB_BUILD_JAVA_HOME,ONE_MB_TEST_JAVA_HOME' \
+    "$@"
