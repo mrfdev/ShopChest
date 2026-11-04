@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Paper 26.3 build 207 stable as the pinned stable development and compatibility target
+- Paper 26.3 build 241 stable as the pinned stable development and compatibility target
 - Oracle JDK 27 for automated tests and disposable Paper 26.3 verification
 - Vault
 - A Vault-compatible economy provider registered before ShopChest enables
@@ -15,13 +15,11 @@
 
 ShopChest's own classes target Java 25 bytecode for the supported Paper server.
 Paper's published minimum is Java 25; Oracle JDK 27 is this project's selected
-test runtime. See the dated verification records for exact tested updates.
+test runtime.
 
 > **Snapshot warning:** `1.15.4-SNAPSHOT` is a pre-live beta checkpoint, not a
-> production release. Complete the
-> [storefront beta checklist](storefront-beta-test.md), the
-> [release-readiness checklist](release-readiness.md), and the controlled
-> test-server checks before deploying it.
+> production release. Complete the project's beta and release checks on a
+> controlled test server before deploying it.
 
 ## Fresh Installation
 
@@ -74,8 +72,11 @@ From the repository root:
 
 The output is `plugin/build/libs/1MB-ShopChest-v1.15.4-SNAPSHOT-<build>-j25-26.3.jar`,
 where `<build>` is the shared release build in `gradle.properties`. Verification
-rejects any number below the committed release build; build 797 is reserved
-for this migration, independently of Git commit count. The unshaded intermediate
+rejects any number below the committed release build. Before every new plugin
+compile, increment to the next unused build number, independently of Git commit
+count. Never reuse a compiled, delivered, or deployed number, including after a
+failed attempt. Running checks against an already-built JAR does not consume
+another number. The unshaded intermediate
 jar is disabled, leaving one deployable artifact. Local `servers/`, Gradle output,
 logs, and test-server jars are ignored
 and must not be committed.
@@ -83,17 +84,19 @@ and must not be committed.
 Every normal wrapper invocation dynamically selects and validates installed
 Oracle JDK 25 for Gradle and compilation, and Oracle JDK 27 for all automated
 tests. Plugin and test classes target Java 25 bytecode. The wrapper does not
-download JDKs or depend on the shell's default Java. See
-[the build guide](build.md) for installed-home overrides and verification.
+download JDKs or depend on the shell's default Java. Explicit installed-home
+overrides are `ONE_MB_BUILD_JAVA_HOME` and `ONE_MB_TEST_JAVA_HOME`; both are
+validated for the required Oracle vendor and Java major version.
 
 ## Compatibility Policy
 
 The project compiles against the exact stable Paper API coordinate
-`io.papermc.paper:paper-api:26.3.build.207-stable` and uses Paper APIs directly.
+`io.papermc.paper:paper-api:26.3.build.241-stable` and uses Paper APIs directly.
 It does not support Spigot or older Paper/Minecraft releases. A newer Paper
 release is considered compatible only after the platform contract tests, clean
 build, and test-server smoke checks pass; there is no version-specific NMS gate
 that would reject it preemptively.
 
-See the [current compatibility record](verification/paper-cmi-java-2026-10-20.md)
-for reproducible isolated-server checks and the remaining player-operated tests.
+Before a live rollout, verify the exact candidate JAR with the server's intended
+dependencies and ordinary player permissions, including the AutoSell purchase
+check described in [Integrations](integrations.md#1mb-library-autosell).

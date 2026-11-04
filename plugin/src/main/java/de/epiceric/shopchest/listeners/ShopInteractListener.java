@@ -4,6 +4,7 @@ import de.epiceric.shopchest.ShopChest;
 import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.config.Placeholder;
 import de.epiceric.shopchest.event.*;
+import de.epiceric.shopchest.external.AutoSellPurchaseGuard;
 import de.epiceric.shopchest.external.PlotSquaredOldShopFlag;
 import de.epiceric.shopchest.external.PlotSquaredShopFlag;
 import de.epiceric.shopchest.language.Message;
@@ -55,6 +56,7 @@ public class ShopInteractListener implements Listener {
     private Economy econ;
     private Database database;
     private ShopUtils shopUtils;
+    private final AutoSellPurchaseGuard autoSellPurchaseGuard;
     private final ShopInteractionCooldown tradeInteractionCooldown = new ShopInteractionCooldown();
     private final TradeConfirmationGuard<Shop, ItemStack> tradeConfirmations =
             new TradeConfirmationGuard<>();
@@ -64,6 +66,7 @@ public class ShopInteractListener implements Listener {
         this.econ = plugin.getEconomy();
         this.database = plugin.getShopDatabase();
         this.shopUtils = plugin.getShopUtils();
+        this.autoSellPurchaseGuard = new AutoSellPurchaseGuard(plugin);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -616,6 +619,19 @@ public class ShopInteractListener implements Listener {
      */
     private void buy(Player executor, final Shop shop, boolean stack) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+
+        AutoSellPurchaseGuard.Result autoSell = autoSellPurchaseGuard.check(executor);
+        if (autoSell != AutoSellPurchaseGuard.Result.ALLOWED) {
+            tradeConfirmations.clear(executor.getUniqueId());
+            Message message = switch (autoSell) {
+                case ENABLED -> Message.AUTOSELL_BUY_BLOCKED;
+                case BUSY -> Message.AUTOSELL_BUY_BUSY;
+                default -> Message.AUTOSELL_BUY_UNAVAILABLE;
+            };
+            executor.sendMessage(messageRegistry.getMessage(message));
+            TradeFeedback.failure(executor, shop);
+            return;
+        }
 
         plugin.debug(executor.getName() + " is buying (#" + shop.getID() + ")");
 

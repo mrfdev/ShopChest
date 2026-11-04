@@ -41,7 +41,9 @@ Complete these steps on one fixed commit:
 2. Review [commands](commands.md), [configuration](configuration.md),
    [permissions](permissions.md), [integrations](integrations.md), and
    [troubleshooting](troubleshooting.md) against that commit.
-3. Run
+3. Increment `shopchestBuild` to the next unused number before compiling, following
+   [the build-number rule](build.md). Never reuse a compiled, delivered, or deployed
+   number, including after failures. Run
    `./gradlew clean build :plugin:paperSmokeJars --no-build-cache` to check the
    documentation, run the automated suite, and build the shaded jar and isolated fixtures.
    Gradle and compilation use Oracle JDK 25; all test JVMs use Oracle JDK 27.
@@ -49,7 +51,7 @@ Complete these steps on one fixed commit:
    major version. Record actual paths and updates using [the build guide](build.md).
 4. Record the commit, complete artifact filename, and SHA-256 checksum in the
    release record. Do not rebuild after recording the checksum.
-5. Start a disposable Paper 26.3 build 207 STABLE test server with exactly the
+5. Start a disposable Paper 26.3 build 241 STABLE test server with exactly the
    candidate jar on Oracle JDK 27 and the intended live dependencies. Follow the
    [isolated verification instructions](build.md#disposable-paper-integration-tests)
    using only the runner command with the already-frozen artifact; do not repeat
@@ -64,8 +66,8 @@ Complete these steps on one fixed commit:
    authoritative AFK Shrine Token template is missing or intentionally changed.
 
 If code, defaults, permissions, command syntax, release metadata, or imported
-files change after this freeze, restart the checklist and record a new artifact
-checksum.
+files change after this freeze, restart the checklist. Any new plugin compile
+requires another build-number increment and a new artifact checksum.
 
 ## Controlled Go-Live Order
 

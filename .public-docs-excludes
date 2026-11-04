@@ -1,3 +1,7 @@
 # Paths are relative to docs/ and must remain private.
 adr
 agents
+build.md
+release-readiness.md
+storefront-beta-test.md
+verification

@@ -68,6 +68,9 @@ public class MessageRegistryLoader {
         register(messages, Message.NOT_ENOUGH_INVENTORY_SPACE, "message.not-enough-inventory-space", "&cNot enough space in inventory.");
         register(messages, Message.CHEST_NOT_ENOUGH_INVENTORY_SPACE, "message.chest-not-enough-inventory-space", "&cShop is full.");
         register(messages, Message.NOT_ENOUGH_MONEY, "message.not-enough-money", "&cNot enough money.");
+        register(messages, Message.AUTOSELL_BUY_BLOCKED, "message.autosell-buy-blocked", "&cYou cannot buy this while AutoSell is on. Run &e/autosell toggle &cto turn it off first.");
+        register(messages, Message.AUTOSELL_BUY_BUSY, "message.autosell-buy-busy", "&cAutoSell is finishing a change. Please wait and try buying again. Nothing was spent.");
+        register(messages, Message.AUTOSELL_BUY_UNAVAILABLE, "message.autosell-buy-unavailable", "&cAutoSell safety could not be checked. Please contact staff before buying. Nothing was spent.");
         register(messages, Message.NOT_ENOUGH_ITEMS, "message.not-enough-items", "&cNot enough items.");
         register(messages, Message.VENDOR_NOT_ENOUGH_MONEY, "message.vendor-not-enough-money", "&cVendor has not enough money.");
         register(messages, Message.OUT_OF_STOCK, "message.out-of-stock", "&cShop out of stock.");

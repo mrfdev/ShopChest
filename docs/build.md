@@ -1,5 +1,14 @@
 # Local build and test toolchains
 
+Before every new plugin compile, increment `shopchestBuild` in `gradle.properties`
+to the next unused number above the highest known compiled, delivered, or deployed
+build. Check the current properties, existing artifacts, and verification records.
+This applies to fixes, features, deliberate recompiles, and fresh attempts after
+failures; never roll back or reuse a consumed number. Generate the filename,
+descriptor, and embedded build metadata through the fresh compile, never by
+renaming an existing JAR. Running checks against an already-built artifact does
+not consume another number. The version and build number are independent.
+
 Use the Gradle wrapper from the repository root:
 
 ```bash
@@ -103,7 +112,7 @@ lifecycle cases:
 
 ```bash
 python3 scripts/verification/run-paper-stable-smoke.py \
-  --paper-jar servers/Paper-26.3/Paper-26.3-207.jar \
+  --paper-jar servers/Paper-26.3/Paper-26.3-241.jar \
   --dependencies servers/Paper-26.3/plugins \
   --copper-lifecycle
 ```
@@ -116,6 +125,16 @@ worlds and plugin data under a new ignored `servers/paper-26.3-stable-*`
 directory. Its logs and `verification.json` record the runtime and results.
 This suite covers initial startup, persisted-state restart, dependency reloads,
 database failure, missing economy, and clean shutdown.
+
+To include the actual 1MB Library AutoSell integration, add
+`--autosell-dependencies /path/to/1mb-library/plugins` to that command. The runner
+copies only the Core and AutoSell JARs from this additional source. It seeds a
+fresh synthetic AutoSell profile and verifies blocked purchases across all 28
+supported containers, normal/admin shops, bundle/stack purchases, rapid retries,
+and full inventories. It also checks selling while AutoSell is on and a successful
+purchase after the real `/autosell toggle` command and its save complete. CMI/Vault,
+AutoSell, ShopChest, and inventories are real; the player connection is synthetic.
+No maintained configuration, player records, worlds, or databases are reused.
 
 Keep the maintained `servers/Paper-26.3` instance and shared server stopped.
 The local maintained launcher also uses the disposable runner's Oracle JDK 27

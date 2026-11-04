@@ -114,7 +114,7 @@ val paperSmokeJars by tasks.registering {
     group = "verification"
     description = "Builds the isolated Paper runtime verification plugins."
 }
-listOf("PaperStableSmoke", "ShopTransferSmoke", "CmiCompatibilitySmoke", "CopperLifecycleSmoke").forEach { fixture ->
+listOf("PaperStableSmoke", "ShopTransferSmoke", "CmiCompatibilitySmoke", "CopperLifecycleSmoke", "AutoSellPurchaseSmoke").forEach { fixture ->
     val fixtureJar = tasks.register<Jar>("${fixture.replaceFirstChar { it.lowercase() }}Jar") {
         archiveFileName.set("$fixture.jar")
         destinationDirectory.set(layout.buildDirectory.dir("paper-smoke"))
@@ -213,6 +213,8 @@ val verifyDocumentation by tasks.registering(VerifyShopChestDocumentation::class
     additionalMarkdownFiles.from(rootProject.files("AGENTS.md", "TODO.md", "CONTEXT.md"))
     configurationFile.set(layout.projectDirectory.file("src/main/resources/config.yml"))
     pluginDescriptorFile.set(layout.projectDirectory.file("src/main/resources/plugin.yml"))
+    englishMessagesFile.set(layout.projectDirectory.file("src/main/resources/lang/messages-en_US.lang"))
+    privateDocumentationExcludes.set(rootProject.layout.projectDirectory.file(".public-docs-excludes"))
     documentationDirectory.set(rootProject.layout.projectDirectory.dir("docs"))
     commandSourceDirectory.set(
         layout.projectDirectory.dir("src/main/java/de/epiceric/shopchest/command"))

@@ -65,6 +65,23 @@ Blue entity outlines or direction lines are normally the client's entity-hitbox 
 - A WorldGuard, PlotSquared, BentoBox, Towny, island, or claim rule may deny use.
 - When confirmation is enabled, repeat the same click within 60 seconds. Changing direction, terms, product, or normal-versus-stack mode prompts again.
 
+### 1MB AutoSell Blocks Buying
+
+From build 798, ShopChest checks 1MB Library AutoSell before charging for a
+purchase or moving items. When AutoSell is on, the message tells the player to
+run `/autosell toggle` to turn it off first. Confirm the off message, then retry
+the shop. Normal/admin shops and bundle/stack purchases use the same check;
+selling to shops remains available.
+
+A message that AutoSell is finishing a change means its save or sale is still
+pending. Wait and retry without toggling AutoSell back on. Nothing was spent,
+and ShopChest does not queue a purchase for automatic completion.
+
+If the safety check cannot be completed, staff should check that the enabled
+1MB AutoSell version exposes the compatible public reward-safety API. Purchases
+stay blocked until the check succeeds. There is no bypass permission or config
+switch. See [the integration reference](integrations.md#1mb-library-autosell).
+
 ## Search or a Storefront Is Missing a Shop
 
 Start with `/shops list` and `/shops inspect` to confirm the registered shop and

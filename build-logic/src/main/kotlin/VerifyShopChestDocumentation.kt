@@ -34,6 +34,14 @@ abstract class VerifyShopChestDocumentation : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val pluginDescriptorFile: RegularFileProperty
 
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val englishMessagesFile: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val privateDocumentationExcludes: RegularFileProperty
+
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val documentationDirectory: DirectoryProperty
@@ -57,6 +65,7 @@ abstract class VerifyShopChestDocumentation : DefaultTask() {
         verifyConfigurationCoverage(configurationGuide)
         verifyPermissionCoverage(readme, permissionsGuide)
         verifyProfileRoute(readme, docs)
+        verifyAutoSellDocumentation(docs)
         verifyManifestReferences(manifest)
         verifyMarkdownLinks(readme, docs)
     }
@@ -128,9 +137,12 @@ abstract class VerifyShopChestDocumentation : DefaultTask() {
             }
             referencedFiles.add(target.absoluteFile)
         }
+        val privateDocs = privateDocumentationExcludes.get().asFile.readLines()
+            .map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
         val unlistedDocs = manifest.parentFile.listFiles()
             .orEmpty()
             .filter { it.isFile && it.extension.equals("md", ignoreCase = true) }
+            .filterNot { privateDocs.contains(it.name) }
             .filterNot { referencedFiles.contains(it.absoluteFile.normalize()) }
             .map(File::getName)
             .sorted()
@@ -141,6 +153,23 @@ abstract class VerifyShopChestDocumentation : DefaultTask() {
         requireText(
             manifest,
             "docs_url: https://docs.1moreblock.com/custom-server-plugins/shopchest/")
+    }
+
+    private fun verifyAutoSellDocumentation(docs: File) {
+        val message = englishMessagesFile.get().asFile.readLines()
+            .firstOrNull { it.startsWith("message.autosell-buy-blocked=") }
+            ?.substringAfter('=')?.replace(Regex("&[0-9a-fk-orA-FK-OR]"), "")
+        requireThat(!message.isNullOrBlank()) { "The shipped AutoSell purchase warning is missing." }
+        val playerGuide = docs.resolve("player-guide.md")
+        requireFile(playerGuide)
+        val normalizedGuide = playerGuide.readText().replace("`", "").replace(Regex("\\s+"), " ")
+        requireThat(normalizedGuide.contains(message!!)) {
+            "player-guide.md must include the exact shipped AutoSell purchase warning."
+        }
+        listOf("player-guide.md", "integrations.md", "troubleshooting.md", "public-readme.md").forEach {
+            requireText(docs.resolve(it), "/autosell toggle")
+        }
+        requireText(pluginDescriptorFile.get().asFile, "1MB-CMIAPI-AutoSell")
     }
 
     private fun verifyNoUndeclaredPermissionRows(

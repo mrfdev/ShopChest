@@ -83,6 +83,8 @@ def main():
                              'or macOS java_home -F -v 27')
     parser.add_argument('--copper-lifecycle', action='store_true',
                         help='Also verify one persisted copper shop through state changes and chunk/restart recovery')
+    parser.add_argument('--autosell-dependencies', type=Path,
+                        help='Read-only JAR source for 1MB Library Core and AutoSell; enables purchase safety checks')
     args = parser.parse_args()
     try:
         java_home, java_properties, java_output = resolve_runtime(args.java_home)
@@ -113,6 +115,17 @@ def main():
                 require(match[1] not in dependencies, f'Duplicate {match[1]} JAR')
                 dependencies[match[1]] = source
     require(dependencies.keys() == wanted, f'Missing dependency JARs: {wanted - dependencies.keys()}')
+    if args.autosell_dependencies:
+        optional = {'1MB-CMIAPI-Lib', '1MB-CMIAPI-AutoSell'}
+        for source in args.autosell_dependencies.glob('*.jar'):
+            with zipfile.ZipFile(source) as jar:
+                if 'plugin.yml' not in jar.namelist():
+                    continue
+                match = re.search(r'^name:\s*[\'\"]?([\w-]+)', jar.read('plugin.yml').decode(), re.M)
+                if match and match[1] in optional:
+                    require(match[1] not in dependencies, f'Duplicate {match[1]} JAR')
+                    dependencies[match[1]] = source
+        require(optional <= dependencies.keys(), 'Missing actual 1MB Core/AutoSell dependency JARs')
     servers = root / 'servers'
     servers.mkdir(exist_ok=True)
     server = Path(tempfile.mkdtemp(prefix='paper-26.3-stable-', dir=servers))
@@ -123,6 +136,8 @@ def main():
     fixture_names = ['PaperStableSmoke', 'ShopTransferSmoke', 'CmiCompatibilitySmoke']
     if args.copper_lifecycle:
         fixture_names.append('CopperLifecycleSmoke')
+    if args.autosell_dependencies:
+        fixture_names.append('AutoSellPurchaseSmoke')
     fixtures = [root / 'plugin/build/paper-smoke' / f'{name}.jar' for name in fixture_names]
     for jar in [artifact, *dependencies.values(), *fixtures]:
         shutil.copy2(jar, plugins / jar.name)
@@ -149,6 +164,7 @@ def main():
     receipt = {'paper_sha256': sha256(server / 'paper.jar'), 'artifact': artifact_name,
                'artifact_sha256': sha256(artifact), 'port': port,
                'copper_lifecycle': args.copper_lifecycle,
+               'autosell': bool(args.autosell_dependencies),
                'fixtures': {p.name: sha256(p) for p in fixtures},
                'dependencies': {n: {'file': p.name, 'sha256': sha256(p)} for n, p in dependencies.items()},
                'java_home': str(java_home),
@@ -159,6 +175,13 @@ def main():
 
     def run(label, action, failure=None):
         healthy = failure is None
+        if args.autosell_dependencies and healthy:
+            # Fresh synthetic profile only. Never copy live settings or player data.
+            auto = plugins / '1MB-CMIAPI/AutoSell'
+            auto.mkdir(parents=True, exist_ok=True)
+            (auto / 'data.yml').write_text('profiles:\n  00000000-0000-0000-0009-01faeaf05555:\n'
+                                           '    name: AutoSellProbe\n    enabled: true\n')
+            (auto / 'config.yml').write_text('selling:\n  require-inventory-not-open: false\n')
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', port))
         log = server / f'verification-{label}.log'
@@ -215,6 +238,8 @@ def main():
                         command(f'coppersmoke {action}', 'COPPER_SMOKE_PASS', timeout=240)
                     command('cmicompat smoke', 'CMI_COMPAT_SMOKE_PASS')
                     command('transfersmoke', 'TRANSFER_SMOKE_PASS')
+                    if args.autosell_dependencies:
+                        command('autosellpurchasesmoke', 'AUTOSELL_PURCHASE_SMOKE_PASS')
                     shop_count = 3 if args.copper_lifecycle else 2
                     command('shops reload', f'Successfully reloaded {shop_count} shop/s.')
                     command('stablesmoke verify', 'STABLE_SMOKE_PASS')

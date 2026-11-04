@@ -1,0 +1,8 @@
+name: AutoSellPurchaseSmoke
+version: '1'
+main: AutoSellPurchaseSmoke
+api-version: '${paperVersion}'
+depend: [ShopChest, CMI, Vault, 1MB-CMIAPI-AutoSell]
+commands:
+  autosellpurchasesmoke:
+    description: Disposable-server AutoSell purchase fixture, console only

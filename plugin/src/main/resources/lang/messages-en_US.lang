@@ -123,6 +123,9 @@ message.chest-not-enough-inventory-space=&cShop is full.
 
 # Set the message when the player doesn't have enough money to buy something.
 message.not-enough-money=&cNot enough money.
+message.autosell-buy-blocked=&cYou cannot buy this while AutoSell is on. Run &e/autosell toggle &cto turn it off first.
+message.autosell-buy-busy=&cAutoSell is finishing a change. Please wait and try buying again. Nothing was spent.
+message.autosell-buy-unavailable=&cAutoSell safety could not be checked. Please contact staff before buying. Nothing was spent.
 
 # Set the message when the player doesn't have enough items to sell.
 message.not-enough-items=&cNot enough items.

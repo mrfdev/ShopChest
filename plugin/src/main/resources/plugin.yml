@@ -5,7 +5,7 @@ main: de.epiceric.shopchest.ShopChest
 version: ${version}
 author: EpicEric
 description: Create persistent container shops, searchable storefronts, and player advertisements.
-softdepend: [CMI, WorldGuard, Towny, AuthMe, PlotSquared, uSkyBlock, ASkyBlock, IslandWorld, GriefPrevention, AreaShop, Multiverse-Core, MultiWorld, BentoBox]
+softdepend: [CMI, 1MB-CMIAPI-AutoSell, 1MB-Lib-AutoSell, WorldGuard, Towny, AuthMe, PlotSquared, uSkyBlock, ASkyBlock, IslandWorld, GriefPrevention, AreaShop, Multiverse-Core, MultiWorld, BentoBox]
 depend: [Vault]
 api-version: '${paperVersion}'
 

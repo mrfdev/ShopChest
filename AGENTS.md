@@ -11,7 +11,7 @@ This repository uses a single-context domain-doc layout. See `docs/agents/domain
 ### Paper target and release checks
 
 - Read `docs/agents/test-server.md` and `docs/release-readiness.md` before building or deploying.
-- Maintain Paper 26.3 build 207 STABLE and API `26.3.build.207-stable`; consult the live
+- Maintain Paper 26.3 build 241 STABLE and API `26.3.build.241-stable`; consult the live
   PaperMC documentation index, official references, and exact-version Javadocs
   before changing the target. Use only verified STABLE builds for development.
 - Compile plugin and test sources with Oracle JDK 25 and `--release 25`; keep
@@ -29,14 +29,29 @@ This repository uses a single-context domain-doc layout. See `docs/agents/domain
   and Java 25 bytecode in verification evidence; see [the build guide](docs/build.md).
 - The maintained server launcher also resolves installed Oracle JDK 27 using
   the disposable runner's validator. Keep it stopped during build verification.
-- `gradle.properties` owns release metadata. Build 797 is reserved for
-  `1.15.4-SNAPSHOT`; reuse it after failures. Release numbers advance independently
-  of Git commit counts and must never regress below the committed build. Keep the
-  separate 26.2 archive branch outside the release branch ancestry so it consumes
-  no release number.
+- `gradle.properties` owns release metadata. Increment shopchestBuild before every new plugin compile.
+  This includes fixes, features, and deliberate recompiles. Use the next unused
+  number above the highest known compiled, delivered, or deployed build, also
+  considering the current properties and verification records. Never reuse a
+  number or roll it back after a failed build attempt. Build 797 is already live;
+  this correction uses 798, and the next new compile must use 799 or higher if
+  another build has already consumed it. Future work must read the current number
+  instead of treating this dated example as a permanent reservation.
+- Produce the incremented filename and embedded metadata through a fresh compile,
+  never by renaming an older JAR. Testing an already-built artifact does not consume
+  another number. Release numbers advance independently of Git commit counts.
+  Keep the separate 26.2 archive branch outside the release branch ancestry so it
+  consumes no release number.
 - Preserve `servers/Paper-26.2`; only `servers/Paper-26.3` is maintained now.
   Keep both instances, generated artifacts, logs, and database files out of Git.
 - The shared test server must stay stopped. Replace only manifest-identified
   ShopChest JARs after local tests, using a deployment lock and recoverable backups.
 - Use a fresh disposable server for compatibility verification; do not reuse
   maintained worlds, databases, credentials, or running services.
+- For AutoSell integration changes, include the runner's
+  `--autosell-dependencies /path/to/1mb-library/plugins` checks against actual
+  Core/AutoSell JARs. Keep purchase safety before payment and delivery, use only
+  the public manual reward-safety API, and never silently toggle AutoSell off.
+  See `docs/verification/autosell-paper-241-2026-11-04.md` for the verified contract.
+  The corrected deliverable and fresh checks are recorded in
+  `docs/verification/build-798-2026-11-04.md`.

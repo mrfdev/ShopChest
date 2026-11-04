@@ -75,6 +75,23 @@ By default, right-click buys from a shop and left-click sells to it. The server 
 
 The default setup charges 5 economy units to create a normal shop and allows 5 normal shops per player. Server ranks and configuration may change both values. Admin shops are not counted toward player limits and have unlimited stock and funds.
 
+### Buying with 1MB AutoSell
+
+From ShopChest build 798, buying checks that your 1MB Library AutoSell is off
+before charging you or moving items. This prevents eligible purchases from
+being sold by AutoSell afterward. If AutoSell is on, you see:
+
+> You cannot buy this while AutoSell is on. Run `/autosell toggle` to turn it off first.
+
+Run `/autosell toggle`, confirm AutoSell says it is off, then click the shop
+again. ShopChest does not turn it off for you. The check also applies to admin
+shops, sneaking stack purchases, and confirmation clicks. You can still sell
+items to shops while AutoSell is on.
+
+If AutoSell is finishing a save or sale, wait briefly and retry the purchase.
+You have not been charged. If the message says its safety check is unavailable,
+contact staff. Once AutoSell is off, do not toggle it again just to retry buying.
+
 ## Find Shops and Browse Storefronts
 
 Use an exact base item name to find normal player shops that currently have at

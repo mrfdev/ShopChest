@@ -4,7 +4,7 @@ The maintained development instance is `servers/Paper-26.3`, cloned from the sto
 `servers/Paper-26.2` instance. Preserve the entire 26.2 directory for rollback.
 Never open its worlds or databases with a newer server.
 
-The instance targets Paper 26.3 build 207 STABLE. Its local
+The instance targets Paper 26.3 build 241 STABLE. Its local
 `1MB-minecraft.sh` launcher selects only the 26.3 JAR family and dynamically
 resolves installed Oracle JDK 27 through the disposable runner's validator.
 It accepts `ONE_MB_TEST_JAVA_HOME` and validates the actual major, vendor and
@@ -24,7 +24,7 @@ without starting this instance:
 
 ```bash
 cd servers/Paper-26.3
-python3 paperscript/paperscript.py --server-dir "$PWD" download --version 26.3 --build 207 --channel STABLE
+python3 paperscript/paperscript.py --server-dir "$PWD" download --version 26.3 --build 241 --channel STABLE
 python3 paperscript/paperscript.py --server-dir "$PWD" verify
 ```
 
@@ -45,6 +45,9 @@ Use `--copper-lifecycle` for the
 [persistent copper shop regression](../verification/copper-lifecycle-2026-10-20.md),
 including all eight copper variants, real chunk recovery and CMI/Vault trades
 through a synthetic player boundary.
+Add `--autosell-dependencies /path/to/1mb-library/plugins` to verify purchase
+blocking with the actual 1MB Library Core and AutoSell JARs and fresh synthetic
+profiles. The maintained instances remain stopped.
 Staging a Paper JAR changes `staged_*` metadata; `current_*` and the last-launched
 marker continue to describe the last actual launch. Do not start the maintained
 instance as part of this migration.

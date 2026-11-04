@@ -51,6 +51,27 @@ unchanged item counts/components and no transfer-triggered hologram updates afte
 repeated blocked attempts. Confirm ordinary container transfers still work. Repeat after shop
 creation, extension, splitting, chunk unload/reload, removal and a clean restart.
 
+### 1MB AutoSell Purchase Protection
+
+On build 798 or later, enable the actual 1MB Library AutoSell for an ordinary
+player with `/autosell toggle`. Attempt normal and sneaking purchases from both
+normal and admin shops. Each must explain that AutoSell is on and instruct the
+player to turn it off with `/autosell toggle`. Confirm neither balance, the shop
+stock, nor the player's inventory changes. Repeat rapidly and with a full
+inventory. Selling items to a shop must still work.
+
+Turn AutoSell off, wait for any saving message to clear, and repeat the purchase.
+Confirm the agreed items and payment move exactly once. With trade confirmation
+enabled, turn AutoSell on between the first and second clicks: the purchase must
+be blocked and its old confirmation discarded. Turn it off again and confirm a
+fresh pair of clicks is required. Repeat after reconnect and clean restart.
+
+If the enabled AutoSell API is unavailable, purchases must fail with a staff-help
+message and no money/item changes. A missing or disabled AutoSell plugin must
+leave ordinary purchases available. Check ordinary items and component-rich
+items from other live plugins; the purchase block does not depend on AutoSell's
+current item filters, world, cap, or cooldown.
+
 ## 2. Profile and Moderation
 
 As an ordinary shop owner, run:

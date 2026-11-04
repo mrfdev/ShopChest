@@ -18,13 +18,14 @@ Player-facing documentation is published at
 
 | Component | Supported target |
 | --- | --- |
-| Minecraft / Paper | Paper 26.3 build 207 stable |
+| Minecraft / Paper | Paper 26.3 build 241 stable |
 | Server runtime | Oracle JDK 27, disposable local verification |
 | Plugin bytecode | Java 25 |
 | Build toolchain | Gradle wrapper with Oracle JDK 25 |
 | Automated tests | Oracle JDK 27 |
 | Required plugins | Vault and a Vault-compatible economy provider |
 | Optional price advisory | CMI |
+| Optional purchase protection | 1MB Library AutoSell; buyers must turn it off with `/autosell toggle` |
 | Plugin version | 1.15.4-SNAPSHOT |
 | Release status | Pre-live beta snapshot |
 
@@ -36,7 +37,7 @@ does not change ShopChest's separate pre-live snapshot status.
 Automated tests and local Paper smoke tests do not replace the complete
 live-server beta checklist, approval, backup, and controlled rollout.
 
-The exact compile and test API is `26.3.build.207-stable`, pinned in
+The exact compile and test API is `26.3.build.241-stable`, pinned in
 [`gradle.properties`](gradle.properties) together with the server build and SHA-256. The deployable jar uses
 Paper APIs directly and does not contain version-specific NMS, CraftBukkit
 reflection, or legacy Spigot compatibility modules.
@@ -511,11 +512,13 @@ plugin/build/libs/1MB-ShopChest-v1.15.4-SNAPSHOT-<build>-j25-26.3.jar
 ```
 
 `<build>` is the shared zero-padded release build from `gradle.properties`,
-independent of Git commit counts. Release verification rejects build numbers
-below the committed release build. The build reserves `797` for this
-`1.15.4-SNAPSHOT` compatibility update; reuse that number
-after failed builds. The separate 26.2 archive branch does not advance the
-release branch. The build disables the unshaded jar and assembles only the
+independent of Git commit counts. Increment `shopchestBuild` before every new
+plugin compile, including a fix, feature, or deliberate recompile. Use the next
+unused number above all known compiled, delivered, or deployed builds; never
+reuse or roll back a number after a failed build attempt. Existing-artifact
+verification does not consume another number. Release verification also rejects
+build numbers below the committed release build. The separate 26.2 archive branch
+does not advance the release branch. The build disables the unshaded jar and assembles only the
 deployable `1MB-ShopChest-...jar`. Test reports are available under
 `plugin/build/reports/tests/test/`.
 
@@ -667,7 +670,8 @@ that public site.
 
 `./gradlew :plugin:verifyDocumentation` checks every shipped configuration
 leaf key, every declared permission and default, the canonical external
-Storefront Profile route, imported manifest references, and local Markdown
+Storefront Profile route, the exact shipped AutoSell purchase warning in the
+player guide, imported manifest references, declared private-doc exclusions, and local Markdown
 links in README, TODO, AGENTS, CONTEXT, and `docs/`.
 `./gradlew :plugin:verifyReleaseMetadata` also checks the documented Paper target
 and server runtime against `gradle.properties`. Both tasks run as part of `check`,

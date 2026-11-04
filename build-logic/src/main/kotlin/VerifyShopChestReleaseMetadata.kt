@@ -174,7 +174,7 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
         requireText(readme, "`$apiVersion`")
         requireText(installation, "io.papermc.paper:paper-api:$apiVersion")
         requireText(agentInstructions, "Paper $paperTarget build $targetBuild $channel")
-        requireText(agentInstructions, "Build $releaseBuild is reserved")
+        requireText(agentInstructions, "Increment shopchestBuild before every new plugin compile.")
         requireText(serverGuide, "Paper $paperTarget build $targetBuild $channel")
         requireText(readiness, "disposable Paper $paperTarget build $targetBuild $channel test server")
         requireText(readme, "| Server runtime | Oracle JDK $runtimeTarget")
