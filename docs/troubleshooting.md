@@ -80,7 +80,7 @@ and ShopChest does not queue a purchase for automatic completion.
 If the safety check cannot be completed, staff should check that the enabled
 1MB AutoSell version exposes the compatible public reward-safety API. Purchases
 stay blocked until the check succeeds. There is no bypass permission or config
-switch. See [the integration reference](integrations.md#1mb-library-autosell).
+switch. See [the integration reference](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/integrations/#1mb-library-autosell).
 
 ## Search or a Storefront Is Missing a Shop
 
@@ -224,7 +224,7 @@ Staff can generate a new review pair with
 `/shops admin export marketplace`. The command does not publish anything.
 Review both files in `plugins/ShopChest/exports/marketplace/`, then replace the JSON and CSV
 sources together and run the docs validation/build. See
-[Marketplace Snapshot Export](marketplace-snapshot.md) for the full public-data
+[Marketplace Snapshot Export](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/marketplace-snapshot/) for the full public-data
 boundary and checklist.
 
 ## Database and World Problems

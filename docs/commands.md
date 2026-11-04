@@ -228,7 +228,7 @@ resolution instead of silently duplicating or substituting tokens.
 in-game discovery is configured as `GLOBAL`. It contains an explicit date
 banner and a small player-safe allowlist, but no UUIDs, shop IDs, exact
 coordinates, balances, or inventory data. See
-[Marketplace Snapshot Export](marketplace-snapshot.md) before publication.
+[Marketplace Snapshot Export](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/marketplace-snapshot/) before publication.
 
 Shop listing is database-backed, so it includes registered shops in unloaded
 chunks. Results are sorted by world and coordinates and shown eight per page.

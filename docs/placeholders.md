@@ -33,7 +33,7 @@ Staff with `shopchest.admin.debug` can also review this catalog in game through
 `%VENDOR%` and the `VENDOR` requirement share the same UUID-keyed name cache.
 The owner's next join updates a cached name or UUID fallback; the periodic
 refresh then applies it even to formats without stock placeholders. See the
-[local owner-name lookup](integrations.md#local-owner-names) for lookup sources.
+[local owner-name lookup](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/integrations/#local-owner-names) for lookup sources.
 
 `%ITEM-DETAILS%`, `%ENCHANTMENT%`, and `%POTION-EFFECT%` are Adventure components rather than flattened legacy strings. This preserves Minecraft's client-side translations. Use them directly in a format line; they are not supported inside numeric braced calculations. `%MUSIC-TITLE%`, `%BANNER-PATTERN-NAME%`, and `%GENERATION%` remain reserved and are not connected to runtime providers.
 

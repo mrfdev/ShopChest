@@ -99,4 +99,4 @@ that would reject it preemptively.
 
 Before a live rollout, verify the exact candidate JAR with the server's intended
 dependencies and ordinary player permissions, including the AutoSell purchase
-check described in [Integrations](integrations.md#1mb-library-autosell).
+check described in [Integrations](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/integrations/#1mb-library-autosell).
