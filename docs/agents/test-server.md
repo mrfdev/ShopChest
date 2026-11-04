@@ -39,8 +39,8 @@ are retained in `plugins-disabled/copied-paper-26.2/`.
 Use a fresh disposable server for compatibility verification. Never copy worlds,
 databases, player records, or credentials from the maintained or shared servers.
 The current isolated test commands are in the
-[build guide](../build.md#disposable-paper-integration-tests). Earlier results are
-in the [compatibility record](../verification/paper-cmi-java-2026-10-20.md).
+[build guide](../build.md#disposable-paper-integration-tests). The latest candidate
+results are in the [build 798 record](../verification/build-798-2026-11-04.md).
 Use `--copper-lifecycle` for the
 [persistent copper shop regression](../verification/copper-lifecycle-2026-10-20.md),
 including all eight copper variants, real chunk recovery and CMI/Vault trades
@@ -72,8 +72,8 @@ exact tested artifact with an atomic rename. Check its destination checksum,
 ensure no obsolete ShopChest JAR remains active (including the update directory),
 and confirm the shared server is still stopped. Never remove other `1MB-*` JARs.
 
-See the [current compatibility record](../verification/paper-cmi-java-2026-10-20.md)
-for the earlier compatibility evidence. The [alpha upgrade record](../verification/paper-26.3-2026-09-25.md)
+See the [build 797 compatibility record](../verification/paper-cmi-java-2026-10-20.md)
+for earlier compatibility evidence. The [alpha upgrade record](../verification/paper-26.3-2026-09-25.md)
 is retained as dated history. The [previous stable migration](../verification/paper-26.3-stable-2026-10-11.md)
 is also historical. Record the dynamically selected JDK paths and updates with
 each new build and disposable-server run.

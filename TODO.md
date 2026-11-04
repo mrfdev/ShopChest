@@ -2,16 +2,20 @@
 
 This backlog tracks planned work for the 1MoreBlock ShopChest fork. The current
 working Paper 26.2 build is preserved as rollback material. The maintained
-test target is Paper 26.3 build 241 stable on Java 27.0.1, with Java 25 bytecode.
-See [the current compatibility record](docs/verification/paper-cmi-java-2026-10-20.md).
+test target is Paper 26.3 build 241 stable on installed Oracle JDK 27, with
+Oracle JDK 25 compilation and Java 25 bytecode. See
+[the build 798 verification](docs/verification/build-798-2026-11-04.md) for the
+latest candidate and selected JDK updates. Resolve installed JDK paths on each
+invocation using [the build workflow](docs/build.md).
 
 The [2026-10-11 platform refresh](docs/verification/paper-26.3-stable-2026-10-11.md)
 pinned build 796 to the then-current stable API and server, verified 315 tests on
 Java 25 and 27, and added repeatable isolated runtime checks. Database connection
 failures now return to the server thread before disabling the plugin.
 
-Last audited against the source tree, automated tests, documentation contract,
-and Paper 26.2 build 84 stable on 2026-09-02. Checked items have corresponding
+The original backlog audit used the source tree, automated tests, documentation
+contract, and Paper 26.2 build 84 stable on 2026-09-02. Later verification records
+document subsequent targets and checks. Checked items have corresponding
 implementation or verification evidence; unchecked items remain unimplemented
 or intentionally shelved.
 
@@ -226,7 +230,7 @@ or intentionally shelved.
     advertisements, stock semantics, owner identity, and location disclosure so
     the three features cannot drift apart.
   - Complete an integrated candidate-JAR test on a disposable Paper 26.3 build
-    241 STABLE server on Java 27.0.1 with CMI and WorldGuard before release, including
+    241 STABLE server on Java 27 with CMI and WorldGuard before release, including
     clean migration,
     reload, restart persistence, pagination, permissions, scoped location
     disclosure, concurrent advertising, and stale or unloaded shop paths.

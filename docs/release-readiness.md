@@ -24,12 +24,17 @@ Use these files when implementation and prose disagree:
 6. The reviewed JSON and CSV under `docs/catalogue/` are a dated marketplace
    snapshot. They are data artifacts, not current-stock documentation.
 
-`./gradlew clean check` enforces release metadata and documented server runtimes,
+For a documentation-only review, run
+`./gradlew :plugin:verifyDocumentation :plugin:verifyReleaseMetadata --no-build-cache`.
+These tasks do not compile the plugin or consume a build number. They enforce
+release metadata and documented server runtimes,
 complete configuration-key coverage, declared-permission coverage, the canonical
 Storefront Profile route, manifest file references, and local Markdown links in
 README, TODO, AGENTS, CONTEXT, and `docs/`. A failure is a release blocker, not a
-warning to ignore. Behavior prose and historical verification claims still need
-review against the implementation and dated evidence.
+warning to ignore. They also run during the canonical clean build below, which
+requires a new build number. Behavior prose, configuration defaults, and
+historical verification claims still need review against the implementation
+and dated evidence.
 
 ## Freeze the Candidate
 

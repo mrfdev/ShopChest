@@ -40,10 +40,12 @@ test runtime.
 ShopChest disables itself when Vault, an economy provider, or database access
 is unavailable.
 
-No manual database creation or storefront schema upgrade is required. On a
-clean start, ShopChest creates its own shop, profile, display, and advertising
-tables; on an update, it applies the supported legacy migrations before the
-plugin becomes available. A backup is still required before every rollout.
+SQLite creates its local database file automatically. For MySQL, provision the
+configured database and account before connecting. ShopChest creates its own
+shop, profile, display, and advertising tables in the selected database; on an
+update, it applies the supported legacy migrations before the plugin becomes
+available. No manual storefront schema upgrade is required. A backup is still
+required before every rollout.
 
 ## Updating
 

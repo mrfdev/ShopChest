@@ -33,10 +33,9 @@ This repository uses a single-context domain-doc layout. See `docs/agents/domain
   This includes fixes, features, and deliberate recompiles. Use the next unused
   number above the highest known compiled, delivered, or deployed build, also
   considering the current properties and verification records. Never reuse a
-  number or roll it back after a failed build attempt. Build 797 is already live;
-  this correction uses 798, and the next new compile must use 799 or higher if
-  another build has already consumed it. Future work must read the current number
-  instead of treating this dated example as a permanent reservation.
+  number or roll it back after a failed build attempt. Read the current number,
+  existing artifacts, and verification records for each task; dated examples
+  never reserve a number for future work.
 - Produce the incremented filename and embedded metadata through a fresh compile,
   never by renaming an older JAR. Testing an already-built artifact does not consume
   another number. Release numbers advance independently of Git commit counts.

@@ -62,6 +62,10 @@ Editing is free and does not consume another shop slot. It keeps the same
 product, owner, container, and shop type. You can edit only shops you own, and
 the server applies the same item and price rules used during creation.
 
+When the server uses CMI price warnings, changing a normal shop's amount or
+prices can also show a price-check warning after the edit is saved. The warning
+does not reject or undo your change.
+
 If a fixed hologram faces into a wall or across a double chest instead of
 toward the customer aisle, run `/shops edit holograms faceme` and click the
 shop while standing on the side where customers should read it. Both the text
@@ -94,8 +98,9 @@ contact staff. Once AutoSell is off, do not toggle it again just to retry buying
 
 ## Find Shops and Browse Storefronts
 
-Use an exact base item name to find normal player shops that currently have at
-least one complete bundle available:
+Use an exact base item name to find eligible normal player shops selling that
+material. Results include shops with verified stock and unloaded shops whose
+stock has not yet been checked:
 
 ```text
 /shops search stone_bricks
@@ -118,6 +123,10 @@ ShopChest does not pretend the unseen chest inventory is current and never
 force-loads it for search. Confirmed out-of-stock shops are summarized but not
 listed. Admin shops, suspended storefronts, and shops that only buy items from
 customers are not search results.
+
+By default, public discovery includes only shops inside the server's
+`/warp shops` marketplace region. Shops elsewhere can still trade, but do not
+appear in public profiles or search unless staff enable a wider discovery scope.
 
 If an item cannot be resolved, ShopChest may show up to three clickable exact
 material suggestions that are actually present in the public shop catalogue.
@@ -148,7 +157,8 @@ fresher stock check.
 
 A Storefront Profile describes the seller, while the underlying shop records
 continue to manage products, prices, stock, and locations. Create at least one
-normal shop, then set any of these optional plain-text fields:
+normal shop eligible for public discovery, then set any of these optional
+plain-text fields:
 
 ```text
 /shops profile set name JahLion's special gear shop!
@@ -215,9 +225,9 @@ cannot explode, drop, or interact with the world.
 
 Right-click anywhere on the visible profile panel to open the same public view
 as `/shops profile shopowner <owner>`. This still requires the normal
-`shopchest.profile` permission. A server-enforced three-second cooldown applies
-per viewer across all Storefront Displays; extra rapid clicks are ignored
-silently.
+`shopchest.profile` permission. By default, a server-enforced three-second
+cooldown applies per viewer across all Storefront Displays; extra rapid clicks
+are ignored silently.
 
 The Ender Chest is only a display anchor. It remains an ordinary personal Ender
 Chest, is never a tradable Shop inventory, does not consume a normal-shop slot,
@@ -300,15 +310,15 @@ the exact removed items before allowing another purchase attempt.
 - `/shops advertise` - Open the Advertising Pass, preview, and queue dashboard.
 - `/shops advertise status` - Show the active pass, remaining broadcasts, cooldown, and open request.
 - `/shops advertise cancel` - Cancel a waiting request and return its reserved broadcast.
-
-When recorded trades changed your shop balance while you were offline, joining
-shows a compact revenue summary. Hover **View recent trades** for its action and
-click it to run `/shops recent`.
 - `/shops inspect` - Inspect the shop you are looking at immediately. If none is in sight, click one within 15 seconds. Shop owners and staff can also see its unique shop ID. `/shops info shop` is a compatibility alias.
 - `/shops open` - Enter open mode, then click one of your shops within 15 seconds.
 - `/shops remove` - Enter removal mode, then click one of your shops within 15 seconds.
 
 The server may configure a different main command, but `/shops` is the default.
+
+When recorded trades changed your shop balance while you were offline, joining
+shows a compact revenue summary. Hover **View recent trades** for its action and
+click it to run `/shops recent`.
 
 ## Permissions and Rank Requirements
 

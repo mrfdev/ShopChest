@@ -34,6 +34,21 @@ shell `JAVA_HOME`, and rejection of conflicting selectors or missing JDK homes.
 | Unit/integration `Test` tasks and forked test workers | Oracle JDK 27 | Execute the Java 25 test classes |
 | Disposable Paper integration servers | Oracle JDK 27 | Execute the tested plugin and fixtures |
 
+## Documentation-only checks
+
+When only documentation changes, run:
+
+```bash
+./gradlew :plugin:verifyDocumentation :plugin:verifyReleaseMetadata --no-build-cache
+```
+
+These tasks check documentation contracts, local links, release metadata, and
+the selected toolchains without compiling plugin classes or replacing the JAR.
+They do not consume a build number. With dependencies already cached, add
+`--offline` to run without repository access. Review behavior prose against the
+source and dated evidence as well; configuration-key coverage does not compare
+every documented default or prove every behavioral claim.
+
 ## Installed JDK selection
 
 `gradlew` loads `scripts/java-toolchains.sh` before starting Java. On every
@@ -102,8 +117,10 @@ major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
 though those test classes were compiled with JDK 25. Inspect project classes
 separately from bundled third-party dependencies, whose bytecode may be older.
 
-See the [2026-10-25 verification record](verification/oracle-toolchains-2026-10-25.md)
-for actual selected installations, test results, bytecode checks, and override probes.
+See the [build 798 verification](verification/build-798-2026-11-04.md) for the
+latest candidate's selected installations, test results, and bytecode checks.
+The [2026-10-25 verification record](verification/oracle-toolchains-2026-10-25.md)
+retains the earlier toolchain migration and override probes.
 
 ## Disposable Paper integration tests
 

@@ -37,13 +37,17 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 Creation arguments are the number of items per normal trade, the price paid by a buyer, and the price paid to a seller. Prices may be decimal values when enabled. The command validates configured price floors, ceilings, blacklist entries, broken-item policy, shop limit, and creation funds before asking for a supported-container click.
 
 Editing applies the same amount, price, decimal, direction, material-permission,
-blacklist, broken-item, configured price-bound, buy-versus-sell, and optional
-CMI worth checks to the complete resulting shop. It persists all three terms in
-one database update before changing the live shop or hologram. A failed update
+blacklist, broken-item, configured price-bound, and buy-versus-sell checks to
+the complete resulting shop. It persists all three terms in one database update
+before changing the live shop or hologram. A failed update
 leaves the previous terms active. Editing does not charge a creation fee,
 consume another shop slot, or change the product, owner, container, or shop
 type. Players can edit only their own shops; editing an owned admin shop also
 requires `shopchest.create.admin`.
+
+For normal shops, optional CMI worth warnings run after a successful amount or
+price edit while the player is still online. They use the saved terms and
+existing product and never reject or undo the edit.
 
 For display orientation, `faceme` selects the side where the player is standing
 when the shop is clicked. `north`, `south`, `east`, and `west` set an exact

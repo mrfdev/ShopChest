@@ -67,7 +67,8 @@ tests, test-server startup, and focused shop testing pass.
 - Per-player shop limits and optional material-specific creation permissions
 - Player-local success and failure sounds and particles
 - Optional CMI worth advisory for unusually high, low, or directly resellable
-  prices; warnings never change or block the entered price
+  prices during creation and after trade-term edits; warnings never change or
+  block the entered price
 
 ### Displays and item names
 
@@ -525,15 +526,19 @@ deployable `1MB-ShopChest-...jar`. Test reports are available under
 Local `servers/`, Gradle output, logs, and test-server jars are ignored and must
 not be committed.
 
-See the [Oracle toolchain verification](docs/verification/oracle-toolchains-2026-10-25.md)
-for the current compiler/test JVM paths, clean build, and disposable integration results.
-See the [Paper, CMI and Java compatibility record](docs/verification/paper-cmi-java-2026-10-20.md)
-for the target, artifact checksum, test results, and remaining player checks.
+See the [build 798 verification](docs/verification/build-798-2026-11-04.md)
+for the candidate artifact checksum, selected compiler/test JVMs, clean build,
+and exact-artifact Paper/AutoSell results. The
+[Oracle toolchain verification](docs/verification/oracle-toolchains-2026-10-25.md)
+records the earlier toolchain migration and override probes. The
+[Paper, CMI and Java compatibility record](docs/verification/paper-cmi-java-2026-10-20.md)
+is historical evidence for build 797 and its then-pinned dependencies.
 The [2026-10-16 documentation check](docs/verification/documentation-drift-2026-10-16.md)
 records the earlier build 796 help-text correction, build checksum, and drift probes.
 The [local server guide](docs/agents/test-server.md) describes the maintained instance.
-The current compatibility record also documents the repeatable disposable-server
-suite (`:plugin:paperSmokeJars` and `scripts/verification/run-paper-stable-smoke.py`).
+The [build guide](docs/build.md#disposable-paper-integration-tests) documents the
+repeatable disposable-server suite (`:plugin:paperSmokeJars` and
+`scripts/verification/run-paper-stable-smoke.py`).
 Its fixture plugins are separate artifacts and are never packaged in ShopChest.
 
 ## Configuration and Operations
@@ -668,12 +673,19 @@ The source documentation in this repository is imported into the central
 1MoreBlock documentation site. This repository does not build or force-push
 that public site.
 
-`./gradlew :plugin:verifyDocumentation` checks every shipped configuration
+For documentation-only changes, run these checks without compiling the plugin
+or consuming a build number:
+
+```bash
+./gradlew :plugin:verifyDocumentation :plugin:verifyReleaseMetadata --no-build-cache
+```
+
+`verifyDocumentation` checks every shipped configuration
 leaf key, every declared permission and default, the canonical external
 Storefront Profile route, the exact shipped AutoSell purchase warning in the
 player guide, imported manifest references, declared private-doc exclusions, and local Markdown
 links in README, TODO, AGENTS, CONTEXT, and `docs/`.
-`./gradlew :plugin:verifyReleaseMetadata` also checks the documented Paper target
+`verifyReleaseMetadata` also checks the documented Paper target
 and server runtime against `gradle.properties`. Both tasks run as part of `check`,
 so these mismatches block a release build. Behavior prose still needs review
 against the implementation and dated verification evidence.

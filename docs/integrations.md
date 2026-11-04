@@ -86,13 +86,15 @@ CMI is an optional soft dependency. When installed and
 `cmi-worth-price-warning.enabled` is true, ShopChest uses CMI's public
 `WorthManager` API to compare proposed normal-shop unit prices with the
 product's loaded `/sell` worth. It can flag direct resale opportunities and
-unusually low or high ratios without blocking shop creation.
+unusually low or high ratios without blocking shop creation or trade-term edits.
 
 ShopChest does not parse `Worth.yml`, schedule a file scan, or perform this
-comparison during normal trades. It makes one lookup only when a valid
-normal-shop proposal is being created. CMI remains responsible for interpreting
-item metadata and its worth configuration. `/shops admin debug` reports whether
-the advisory is active and which thresholds are loaded.
+comparison during normal trades. It makes one lookup for a valid normal-shop
+creation proposal before container selection, or after an amount/price edit is
+saved while the player remains online. Edits use the shop's existing product
+and updated terms. CMI remains responsible for interpreting item metadata and
+its worth configuration. `/shops admin debug` reports whether the advisory is
+active and which thresholds are loaded.
 
 ## Local Owner Names
 

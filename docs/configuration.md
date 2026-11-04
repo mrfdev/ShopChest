@@ -28,8 +28,8 @@ ShopChest creates `config.yml`, `hologram-format.yml`, and a `lang/` directory u
 
 When CMI is installed, ShopChest can compare a proposed normal shop's per-item
 prices with CMI's loaded `/sell` worth. The check is advisory: it does not
-change a price or prevent the shop from being created. Admin shops and products
-without a positive CMI worth are skipped silently.
+change a price or prevent shop creation or trade-term edits. Admin shops and
+products without a positive CMI worth are skipped silently.
 
 | Key | Default | Behavior |
 | --- | --- | --- |
@@ -38,10 +38,12 @@ without a positive CMI worth are skipped silently.
 | `cmi-worth-price-warning.low-multiplier` | `0.50` | Warns when the shop's per-item payout is below this fraction of CMI worth. Clamped from `0.01` through `1.00`. |
 | `cmi-worth-price-warning.high-multiplier` | `20.00` | Warns when either per-item price is above this multiple of CMI worth. Clamped from `1.00` through `10000.00`. |
 
-The comparison runs only after the proposed shop passes normal validation. It
-uses CMI's in-memory `WorthManager`, makes one metadata-aware lookup for the
-held product, and emits at most one customer-price warning and one shop-payout
-warning. Shop creation then continues normally. Missing settings are added to
+The comparison uses CMI's in-memory `WorthManager` and emits at most one
+customer-price warning and one shop-payout warning. During creation, one
+metadata-aware lookup checks the selected product after validation and before
+container selection. An amount/price edit checks the shop's existing product
+and updated terms after the edit is saved, if the player is still online.
+Warnings never cancel creation or undo an edit. Missing settings are added to
 existing configuration files automatically, and `/shops reload` refreshes the
 integration and thresholds.
 
@@ -319,6 +321,10 @@ folder. MySQL uses `database.mysql.hostname`, `database.mysql.port`,
 `database.mysql.database`, `database.mysql.username`, and
 `database.mysql.password`; `database.mysql.ping-interval` defaults to `3600`
 seconds and `0` disables keepalive pings. Keep database credentials private.
+
+Provision the configured MySQL database and its account before connecting;
+ShopChest creates its tables inside that database. SQLite creates its local
+database file automatically.
 
 Storefront Profiles, ordered Featured Listings, and Storefront Display anchors
 use dedicated prefixed tables instead of adding player-written text or Ender
