@@ -82,7 +82,7 @@ def main():
                         help='Installed Oracle JDK 27 override; otherwise use ONE_MB_TEST_JAVA_HOME '
                              'or macOS java_home -F -v 27')
     parser.add_argument('--copper-lifecycle', action='store_true',
-                        help='Also verify one persisted copper shop through state changes and chunk/restart recovery')
+                        help='Also verify copper shop state changes, chunk/restart recovery and world unload/reload')
     parser.add_argument('--autosell-dependencies', type=Path,
                         help='Read-only JAR source for 1MB Library Core and AutoSell; enables purchase safety checks')
     args = parser.parse_args()
@@ -235,7 +235,9 @@ def main():
                     command('shops info', 'Open the ShopChest player guide:')
                     command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
                     if args.copper_lifecycle:
-                        command(f'coppersmoke {action}', 'COPPER_SMOKE_PASS', timeout=240)
+                        copper = command(f'coppersmoke {action}', 'COPPER_SMOKE_PASS', timeout=300)
+                        require('COPPER_WORLD_RELOAD_PASS' in copper,
+                                f'{label}: world unload/reload verification did not complete')
                     command('cmicompat smoke', 'CMI_COMPAT_SMOKE_PASS')
                     command('transfersmoke', 'TRANSFER_SMOKE_PASS')
                     if args.autosell_dependencies:

@@ -15,6 +15,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.World;
 import org.bukkit.inventory.BlockInventoryHolder;
 import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.Inventory;
@@ -50,13 +51,17 @@ public class ShopUtils {
      * @return Shop at the given location or <b>null</b> if no shop is found there
      */
     public Shop getShop(Location location) {
-        if (location == null || !location.isWorldLoaded()) {
+        if (location == null || !location.isWorldLoaded()
+                || Bukkit.getWorld(location.getWorld().getUID()) != location.getWorld()) {
             return null;
         }
         Location newLocation = new Location(location.getWorld(), location.getBlockX(),
                 location.getBlockY(), location.getBlockZ());
 
-        return shopLocation.get(newLocation);
+        Shop shop = shopLocation.get(newLocation);
+        // World.equals (and therefore Location.equals) can match a reloaded
+        // world's UUID while the shop still refers to its previous instance.
+        return shop != null && shop.getLocation().getWorld() == location.getWorld() ? shop : null;
     }
 
     /**
@@ -191,12 +196,24 @@ public class ShopUtils {
      */
     public void unloadDisplays(Chunk chunk) {
         final Set<Shop> shops = shopLocation.entrySet().stream()
-                .filter(entry -> entry.getKey().getWorld().equals(chunk.getWorld()))
+                .filter(entry -> entry.getKey().getWorld() == chunk.getWorld())
                 .filter(entry -> ChunkCoordinates.fromBlock(entry.getKey().getBlockX()) == chunk.getX())
                 .filter(entry -> ChunkCoordinates.fromBlock(entry.getKey().getBlockZ()) == chunk.getZ())
                 .map(Map.Entry::getValue)
                 .collect(Collectors.toSet());
         shops.forEach(Shop::unloadDisplays);
+    }
+
+    /** Retire one world instance without deleting its persistent shops or owner counts. */
+    public void unloadWorld(World world) {
+        final Set<Shop> retired = new HashSet<>();
+        shopLocation.entrySet().removeIf(entry -> {
+            if (entry.getKey().getWorld() != world) return false;
+            retired.add(entry.getValue());
+            return true;
+        });
+        retired.forEach(Shop::unloadDisplays);
+        playerLocation.values().removeIf(location -> location.getWorld() == world);
     }
 
     /** Remove a shop.
@@ -430,7 +447,21 @@ public class ShopUtils {
      * @param callback Callback that returns the amount of shops added if succeeded
      */
     public void loadShops(final Chunk[] chunks, final Callback<Integer> callback) {
-        plugin.getShopDatabase().getShopsInChunks(chunks, new Callback<Collection<Shop>>(plugin) {
+        if (!Bukkit.isPrimaryThread()) {
+            Bukkit.getScheduler().runTask(plugin, () -> loadShops(chunks, callback));
+            return;
+        }
+        // Snapshot lifecycle identity before the async query. Hydration resolves
+        // worlds by name, so an old query could otherwise populate a new instance.
+        final Map<String, World> requestedWorlds = new HashMap<>();
+        final Collection<Chunk> currentChunks = new ArrayList<>();
+        for (Chunk chunk : chunks) {
+            if (chunk != null && Bukkit.getWorld(chunk.getWorld().getUID()) == chunk.getWorld()) {
+                requestedWorlds.put(chunk.getWorld().getName(), chunk.getWorld());
+                currentChunks.add(chunk);
+            }
+        }
+        plugin.getShopDatabase().getShopsInChunks(currentChunks.toArray(Chunk[]::new), new Callback<Collection<Shop>>(plugin) {
             @Override
             public void onResult(Collection<Shop> result) {
                 Collection<Shop> loadedShops = new HashSet<>();
@@ -438,20 +469,30 @@ public class ShopUtils {
                 for (Shop shop : result) {
                     Location loc = shop.getLocation();
 
+                    if (!loc.isWorldLoaded()) continue;
+                    World world = loc.getWorld();
+                    if (requestedWorlds.get(world.getName()) != world
+                            || Bukkit.getWorld(world.getUID()) != world) continue;
+
                     int x = ChunkCoordinates.fromBlock(loc.getBlockX());
                     int z = ChunkCoordinates.fromBlock(loc.getBlockZ());
                     
                     // Don't add shop if chunk is no longer loaded
-                    if (!loc.getWorld().isChunkLoaded(x, z)) {
+                    if (!world.isChunkLoaded(x, z)) {
                         continue;
                     }
 
                     final Shop existingShop = shopLocation.get(loc);
-                    if (existingShop != null) {
+                    if (existingShop != null && existingShop.getLocation().getWorld() == world) {
                         if (existingShop.isCreated() ? existingShop.restoreDisplays() : existingShop.create(true)) {
                             loadedShops.add(existingShop);
                         }
                         continue;
+                    }
+
+                    if (existingShop != null) {
+                        // Defensive recovery for a stale, equal-UUID map entry.
+                        removeShop(existingShop, false);
                     }
 
                     if (shop.create(true)) {
@@ -486,7 +527,16 @@ public class ShopUtils {
      * @param force Whether update should be forced even if player has not moved
      */
     public void updateShops(Player player, boolean force) {
-        if (!force && player.getLocation().equals(playerLocation.get(player.getUniqueId()))) {
+        Location currentLocation = player.getLocation();
+        if (!currentLocation.isWorldLoaded()
+                || Bukkit.getWorld(currentLocation.getWorld().getUID()) != currentLocation.getWorld()) {
+            resetPlayerLocation(player);
+            return;
+        }
+        Location previousLocation = playerLocation.get(player.getUniqueId());
+        if (!force && previousLocation != null
+                && currentLocation.getWorld() == previousLocation.getWorld()
+                && currentLocation.equals(previousLocation)) {
             // Player has not moved, so don't calculate shops again.
             return;
         }
@@ -497,7 +547,7 @@ public class ShopUtils {
             updateNearestShops(player);
         }
 
-        playerLocation.put(player.getUniqueId(), player.getLocation());
+        playerLocation.put(player.getUniqueId(), currentLocation);
     }
 
     /**
@@ -551,7 +601,7 @@ public class ShopUtils {
 
             // Display item based on distance
             Location shopLocation = shop.getLocation();
-            if (shopLocation.getWorld().getName().equals(player.getWorld().getName())) {
+            if (shopLocation.getWorld() == player.getWorld()) {
                 double distSquared = shop.getLocation().distanceSquared(player.getLocation());
 
                 if (shop.hasItem()) {
@@ -576,7 +626,7 @@ public class ShopUtils {
         Location playerLocation = p.getLocation();
 
         for (Shop shop : getShops()) {
-            if (playerLocation.getWorld().getName().equals(shop.getLocation().getWorld().getName())) {
+            if (playerLocation.getWorld() == shop.getLocation().getWorld()) {
                 double distSqr = shop.getLocation().distanceSquared(playerLocation);
 
                 if (shop.hasHologram()) {

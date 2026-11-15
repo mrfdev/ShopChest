@@ -81,6 +81,7 @@ public class ShopUpdater {
      */
     public void updateShops(World world) {
         queue(() -> {
+            if (Bukkit.getWorld(world.getUID()) != world) return;
             for (Player player : world.getPlayers()) {
                 plugin.getShopUtils().updateShops(player);
             }

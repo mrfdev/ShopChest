@@ -268,7 +268,9 @@ public class Shop {
 
     private void queueDisplayRefresh() {
         plugin.getUpdater().queue(() -> {
-            for (Player player : location.getWorld().getPlayers()) {
+            final World world = location.getWorld();
+            if (world == null || Bukkit.getWorld(world.getUID()) != world) return;
+            for (Player player : world.getPlayers()) {
                 plugin.getShopUtils().resetPlayerLocation(player);
             }
         });

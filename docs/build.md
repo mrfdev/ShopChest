@@ -117,7 +117,7 @@ major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
 though those test classes were compiled with JDK 25. Inspect project classes
 separately from bundled third-party dependencies, whose bytecode may be older.
 
-See the [build 798 verification](verification/build-798-2026-11-04.md) for the
+See the [build 802 verification](verification/world-reload-build-802-2026-11-15.md) for the
 latest candidate's selected installations, test results, and bytecode checks.
 The [2026-10-25 verification record](verification/oracle-toolchains-2026-10-25.md)
 retains the earlier toolchain migration and override probes.
@@ -142,6 +142,15 @@ worlds and plugin data under a new ignored `servers/paper-26.3-stable-*`
 directory. Its logs and `verification.json` record the runtime and results.
 This suite covers initial startup, persisted-state restart, dependency reloads,
 database failure, missing economy, and clean shutdown.
+
+With `--copper-lifecycle`, it also creates a separate disposable world containing
+an admin minecart shop in an oxidized copper chest. It verifies cancelled unload,
+two successful unload/reload cycles, delayed database callbacks, both display
+modes, unchanged shop records and inventory, and exactly one text/item display
+pair after recovery. This runs on both initial startup and persisted-state restart;
+the synthetic shop is removed before the broader suite checks its fixture rows.
+The viewer is synthetic; world loading, storage, blocks, and display entities are
+real Paper objects. No live worlds or shop records are used.
 
 To include the actual 1MB Library AutoSell integration, add
 `--autosell-dependencies /path/to/1mb-library/plugins` to that command. The runner

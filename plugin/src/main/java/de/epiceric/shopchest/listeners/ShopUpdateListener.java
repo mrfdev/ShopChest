@@ -5,6 +5,8 @@ import java.util.Set;
 
 import org.bukkit.Chunk;
 import org.bukkit.Location;
+import org.bukkit.Bukkit;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -15,6 +17,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import de.epiceric.shopchest.ShopChest;
@@ -66,7 +70,7 @@ public class ShopUpdateListener implements Listener {
         final Player p = e.getPlayer();
 
         // Wait till the chunk should have loaded on the client
-        if (!from.getWorld().getName().equals(to.getWorld().getName())
+        if (from.getWorld() != to.getWorld()
                 || from.getChunk().getX() != to.getChunk().getX()
                 || from.getChunk().getZ() != to.getChunk().getZ()) {
             new BukkitRunnable() {
@@ -139,5 +143,24 @@ public class ShopUpdateListener implements Listener {
     public void onChunkUnload(ChunkUnloadEvent e) {
         newLoadedChunks.remove(e.getChunk());
         plugin.getShopUtils().unloadDisplays(e.getChunk());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onWorldUnload(WorldUnloadEvent event) {
+        World world = event.getWorld();
+        newLoadedChunks.removeIf(chunk -> chunk.getWorld() == world);
+        plugin.getShopUtils().unloadWorld(world);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onWorldLoad(WorldLoadEvent event) {
+        World world = event.getWorld();
+        // World load may complete after its initial chunk events. Reconcile those
+        // chunks too, once this instance is fully registered with the server.
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (Bukkit.getWorld(world.getUID()) == world && plugin.getShopDatabase().isInitialized()) {
+                plugin.getShopUtils().loadShops(world.getLoadedChunks(), null);
+            }
+        });
     }
 }

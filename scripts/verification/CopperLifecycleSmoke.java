@@ -166,7 +166,13 @@ public final class CopperLifecycleSmoke extends JavaPlugin implements Listener {
     }
 
     private void transition(int index) {
-        if (index == STAGES.size()) { finish(); return; }
+        if (index == STAGES.size()) {
+            CopperLifecycleSmokeWorldReload.run(this, shops, mode, count -> {
+                assertions += count;
+                finish();
+            }, this::failed);
+            return;
+        }
         Stage stage = STAGES.get(index);
         // This is an API-driven state transition, not a honeycomb/axe/player or random-tick event.
         // In particular, never copy inventory contents back after changing the block data.

@@ -40,7 +40,7 @@ Use a fresh disposable server for compatibility verification. Never copy worlds,
 databases, player records, or credentials from the maintained or shared servers.
 The current isolated test commands are in the
 [build guide](../build.md#disposable-paper-integration-tests). The latest candidate
-results are in the [build 798 record](../verification/build-798-2026-11-04.md).
+results are in the [build 802 record](../verification/world-reload-build-802-2026-11-15.md).
 Use `--copper-lifecycle` for the
 [persistent copper shop regression](../verification/copper-lifecycle-2026-10-20.md),
 including all eight copper variants, real chunk recovery and CMI/Vault trades
