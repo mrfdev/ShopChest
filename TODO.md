@@ -2,9 +2,9 @@
 
 This backlog tracks planned work for the 1MoreBlock ShopChest fork. The current
 working Paper 26.2 build is preserved as rollback material. The maintained
-test target is Paper 26.3 build 241 stable on installed Oracle JDK 27, with
+test target is Paper 26.3 build 263 stable on installed Oracle JDK 27, with
 Oracle JDK 25 compilation and Java 25 bytecode. See
-[the build 798 verification](docs/verification/build-798-2026-11-04.md) for the
+[the build 817 verification](docs/verification/paper-263-build-817-2026-11-26.md) for the
 latest candidate and selected JDK updates. Resolve installed JDK paths on each
 invocation using [the build workflow](docs/build.md).
 
@@ -230,7 +230,7 @@ or intentionally shelved.
     advertisements, stock semantics, owner identity, and location disclosure so
     the three features cannot drift apart.
   - Complete an integrated candidate-JAR test on a disposable Paper 26.3 build
-    241 STABLE server on Java 27 with CMI and WorldGuard before release, including
+    263 STABLE server on Java 27 with CMI and WorldGuard before release, including
     clean migration,
     reload, restart persistence, pagination, permissions, scoped location
     disclosure, concurrent advertising, and stale or unloaded shop paths.

@@ -78,6 +78,8 @@ def main():
     parser.add_argument('--paper-jar', type=Path, required=True)
     parser.add_argument('--dependencies', type=Path, required=True,
                         help='Read-only source of Vault, CMI, CMILib, LuckPerms, WorldEdit, WorldGuard JARs')
+    parser.add_argument('--placeholderapi', action='store_true',
+                        help='Also require a PlaceholderAPI JAR in --dependencies and verify it is enabled')
     parser.add_argument('--java-home', type=Path,
                         help='Installed Oracle JDK 27 override; otherwise use ONE_MB_TEST_JAVA_HOME '
                              'or macOS java_home -F -v 27')
@@ -104,6 +106,8 @@ def main():
     artifact = root / 'plugin/build/libs' / artifact_name
     require(artifact.is_file(), 'Build the release JAR first')
     wanted = {'Vault', 'CMI', 'CMILib', 'LuckPerms', 'WorldEdit', 'WorldGuard'}
+    if args.placeholderapi:
+        wanted.add('PlaceholderAPI')
     dependencies = {}
     for source in args.dependencies.glob('*.jar'):
         with zipfile.ZipFile(source) as jar:
@@ -165,6 +169,7 @@ def main():
                'artifact_sha256': sha256(artifact), 'port': port,
                'copper_lifecycle': args.copper_lifecycle,
                'autosell': bool(args.autosell_dependencies),
+               'placeholderapi': args.placeholderapi,
                'fixtures': {p.name: sha256(p) for p in fixtures},
                'dependencies': {n: {'file': p.name, 'sha256': sha256(p)} for n, p in dependencies.items()},
                'java_home': str(java_home),
@@ -230,8 +235,14 @@ def main():
                     status = command('shops debug status', '=== End ShopChest support report ===')
                     for value in [f"build {properties['shopchestBuild']} | target Java 25 / Paper 26.3",
                                   properties['shopchestPaperApiVersion'], 'Economy: CMIEconomy',
-                                  'initialized yes | connection valid | schema 2']:
+                                  'initialized yes | connection valid | schema 2',
+                                  'Active hooks: WorldGuard ']:
                         require(value in status, f'{label}: missing {value}; see {log}')
+                    expected = {'LuckPerms': 'enabled',
+                                'PlaceholderAPI': 'enabled' if args.placeholderapi else 'missing'}
+                    for name, state in expected.items():
+                        require(re.search(rf'\b{name} (?:[^,\r\n]+ )?{state}(?=,|$)', status, re.M),
+                                f'{label}: expected {name} {state} in ShopChest diagnostics; see {log}')
                     command('shops info', 'Open the ShopChest player guide:')
                     command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
                     if args.copper_lifecycle:

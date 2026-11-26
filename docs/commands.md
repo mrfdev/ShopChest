@@ -154,9 +154,9 @@ the message; external Minecraft effects cannot join the database transaction.
 
 The default advertisement presents a title, subtitle, player-local sound, and
 chat line to online players. It links to
-`/shops profile shopowner <owner-uuid>` and
-`/warp shops`. Public text prefers the `advertisement` field, falls back to the
-description, then uses a neutral stock message.
+`/shops profile shopowner <owner-uuid>`. It also links to `/warp shops` when
+the primary listing is at the marketplace. Public text prefers the
+`advertisement` field, then the description, then a neutral stock message.
 
 ## Administrative Commands
 

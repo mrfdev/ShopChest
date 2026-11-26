@@ -1,5 +1,6 @@
 package de.epiceric.shopchest.external.listeners;
 
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -44,7 +45,7 @@ public class TownyListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onExtendShop(ShopExtendEvent e) {
-        if (!Config.enablePlotsquaredIntegration)
+        if (!Config.enableTownyIntegration)
             return;
 
         handleForLocation(e.getPlayer(), e.getNewChestLocation(), e);
@@ -68,7 +69,7 @@ public class TownyListener implements Listener {
             }
 
             Resident resident = playerResident.get();
-            String plotType = townBlock.getType().name();
+            String plotType = configuredPlotType(townBlock.getType().getName());
             boolean cancel = (resident.isMayor() && !Config.townyShopPlotsMayor.contains(plotType))
                     || (resident.isKing() && !Config.townyShopPlotsKing.contains(plotType))
                     || (!resident.isKing() && !resident.isMayor() && !Config.townyShopPlotsResidents.contains(plotType));
@@ -81,5 +82,14 @@ public class TownyListener implements Listener {
         } catch (NotRegisteredException ignored) {
         }
         return false;
+    }
+
+    static String configuredPlotType(String townyName) {
+        String name = townyName.toUpperCase(Locale.ROOT);
+        return switch (name) {
+            case "DEFAULT" -> "RESIDENTIAL";
+            case "SHOP" -> "COMMERCIAL";
+            default -> name;
+        };
     }
 }

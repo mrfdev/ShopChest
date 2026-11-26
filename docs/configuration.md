@@ -308,7 +308,9 @@ configured region to exist.
 `worldguard-default-flag-values.use-shop`, and
 `worldguard-default-flag-values.use-admin-shop` set the three WorldGuard flag
 defaults. `towny-shop-plots.residents`, `towny-shop-plots.mayor`, and
-`towny-shop-plots.king` list allowed plot types by role.
+`towny-shop-plots.king` list allowed plot types by role. Use `RESIDENTIAL`
+for Towny’s Default plots and `COMMERCIAL` for Towny’s Shop plots. Each
+protection hook uses its own switch for shop creation and extension.
 `areashop-remove-shops` selects the AreaShop lifecycle events that remove
 shops; valid values are `DELETE`, `UNRENT`, `RESELL`, and `SELL`.
 

@@ -20,7 +20,7 @@ it automatically. Selling to shops remains available. See
 
 ## Compatibility and Administration
 
-This source targets Paper 26.3 STABLE build 241, with Java 25 plugin bytecode.
+This source targets Paper 26.3 STABLE build 263, with Java 25 plugin bytecode.
 Vault and a compatible economy provider are required. The `1.15.4-SNAPSHOT`
 documentation describes the prepared rollout; check the installed build before
 relying on newly introduced behavior.

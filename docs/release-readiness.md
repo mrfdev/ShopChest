@@ -40,9 +40,9 @@ and dated evidence.
 
 Complete these steps on one fixed commit:
 
-1. Finish the [Storefront beta test](storefront-beta-test.md), including rapid
-   trade and Storefront Display interaction checks with ordinary player
-   permissions.
+1. Check the Paper STABLE build and server checksum against the pinned 26.3
+   target. Confirm the intended plugin versions and obtain verified release
+   artifacts. Follow the [freshness preflight](build.md#paper-263-freshness-preflight).
 2. Review [commands](commands.md), [configuration](configuration.md),
    [permissions](permissions.md), [integrations](integrations.md), and
    [troubleshooting](troubleshooting.md) against that commit.
@@ -56,18 +56,21 @@ Complete these steps on one fixed commit:
    major version. Record actual paths and updates using [the build guide](build.md).
 4. Record the commit, complete artifact filename, and SHA-256 checksum in the
    release record. Do not rebuild after recording the checksum.
-5. Start a disposable Paper 26.3 build 241 STABLE test server with exactly the
-   candidate jar on Oracle JDK 27 and the intended live dependencies. Follow the
+5. Start a disposable Paper 26.3 build 263 STABLE test server with the frozen
+   candidate jar on Oracle JDK 27 and the intended dependency versions. Follow the
    [isolated verification instructions](build.md#disposable-paper-integration-tests)
    using only the runner command with the already-frozen artifact; do not repeat
    its build commands after recording the checksum. Stop the server cleanly
    after the final checks.
-6. Confirm that `/shops profile ` suggests profile actions and `shopowner`, and
+6. Finish the [Storefront beta test](storefront-beta-test.md) with the tested JAR,
+   including rapid trade and Storefront Display interaction checks with ordinary
+   player permissions.
+7. Confirm that `/shops profile ` suggests profile actions and `shopowner`, and
    that player names appear only after `/shops profile shopowner `.
-7. Confirm the selected `storefront-discovery.location-scope`. Test the actual
+8. Confirm the selected `storefront-discovery.location-scope`. Test the actual
    WorldGuard region when using `MARKETPLACE`; explicitly approve coordinate
    disclosure when using `GLOBAL`.
-8. Verify `/shops admin advertise currency status`. Recapture only if the
+9. Verify `/shops admin advertise currency status`. Recapture only if the
    authoritative AFK Shrine Token template is missing or intentionally changed.
 
 If code, defaults, permissions, command syntax, release metadata, or imported

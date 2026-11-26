@@ -18,7 +18,7 @@ Player-facing documentation is published at
 
 | Component | Supported target |
 | --- | --- |
-| Minecraft / Paper | Paper 26.3 build 241 stable |
+| Minecraft / Paper | Paper 26.3 build 263 stable |
 | Server runtime | Oracle JDK 27, disposable local verification |
 | Plugin bytecode | Java 25 |
 | Build toolchain | Gradle wrapper with Oracle JDK 25 |
@@ -34,10 +34,10 @@ compilation and Oracle JDK 27 for automated tests and server compatibility testi
 does not change ShopChest's separate pre-live snapshot status.
 
 `1.15.4-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
-Automated tests and local Paper smoke tests do not replace the complete
-live-server beta checklist, approval, backup, and controlled rollout.
+Complete the [connected-client beta checklist](docs/storefront-beta-test.md)
+on a private test server before approving a controlled rollout.
 
-The exact compile and test API is `26.3.build.241-stable`, pinned in
+The exact compile and test API is `26.3.build.263-stable`, pinned in
 [`gradle.properties`](gradle.properties) together with the server build and SHA-256. The deployable jar uses
 Paper APIs directly and does not contain version-specific NMS, CraftBukkit
 reflection, or legacy Spigot compatibility modules.
@@ -526,9 +526,9 @@ deployable `1MB-ShopChest-...jar`. Test reports are available under
 Local `servers/`, Gradle output, logs, and test-server jars are ignored and must
 not be committed.
 
-See the [build 798 verification](docs/verification/build-798-2026-11-04.md)
-for the candidate artifact checksum, selected compiler/test JVMs, clean build,
-and exact-artifact Paper/AutoSell results. The
+See the [build 817 verification](docs/verification/paper-263-build-817-2026-11-26.md)
+for the artifact checksum, selected compiler and test JVMs, and the
+disposable Paper compatibility matrix. The
 [Oracle toolchain verification](docs/verification/oracle-toolchains-2026-10-25.md)
 records the earlier toolchain migration and override probes. The
 [Paper, CMI and Java compatibility record](docs/verification/paper-cmi-java-2026-10-20.md)

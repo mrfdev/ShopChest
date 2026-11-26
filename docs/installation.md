@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Paper 26.3 build 241 stable as the pinned stable development and compatibility target
+- Paper 26.3 build 263 stable as the pinned stable development and compatibility target
 - Oracle JDK 27 for automated tests and disposable Paper 26.3 verification
 - Vault
 - A Vault-compatible economy provider registered before ShopChest enables
@@ -93,7 +93,7 @@ validated for the required Oracle vendor and Java major version.
 ## Compatibility Policy
 
 The project compiles against the exact stable Paper API coordinate
-`io.papermc.paper:paper-api:26.3.build.241-stable` and uses Paper APIs directly.
+`io.papermc.paper:paper-api:26.3.build.263-stable` and uses Paper APIs directly.
 It does not support Spigot or older Paper/Minecraft releases. A newer Paper
 release is considered compatible only after the platform contract tests, clean
 build, and test-server smoke checks pass; there is no version-specific NMS gate

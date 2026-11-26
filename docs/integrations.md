@@ -1,5 +1,8 @@
 # Integrations
 
+The [Paper 26.3 verification record](https://github.com/mrfdev/ShopChest/blob/master/docs/verification/paper-263-build-817-2026-11-26.md)
+lists exact dependency versions and which hooks were exercised.
+
 ## Required Economy Stack
 
 Vault is a hard dependency. ShopChest also requires an economy provider registered through Vault; Vault alone is not enough. All creation charges, refunds, buys, sells, balance checks, and displayed currency formatting use that provider.
@@ -34,7 +37,7 @@ The shipped English and German messages have defaults for existing language file
 
 ## Optional Protection and World Integrations
 
-| Plugin | Verified ShopChest behavior |
+| Plugin | ShopChest hook |
 | --- | --- |
 | WorldGuard | Registers `create-shop`, `use-shop`, and `use-admin-shop` state flags and checks them during creation and trading. It also supplies the region membership used by marketplace-scoped storefront discovery. |
 | Towny | Restricts shop creation to configured plot types according to resident, mayor, and king context. |
@@ -123,4 +126,10 @@ does not contact the original Spigot resource for update information. Plugin
 updates are distributed as reviewed 1MoreBlock builds through normal server
 maintenance.
 
-ShopChest does not provide a PlaceholderAPI expansion and does not integrate with mcMMO. Hologram placeholders are internal to ShopChest; external plugins should not treat the fake display entities as players.
+## Permissions and Placeholders
+
+LuckPerms can supply standard Bukkit permission grants. ShopChest checks those
+permissions through Bukkit and reports LuckPerms in `/shops debug status`.
+PlaceholderAPI can run alongside ShopChest and its status appears in the same
+report. Tokens in `hologram-format.yml` are resolved by ShopChest. ShopChest
+provides no PlaceholderAPI expansion or mcMMO hook.

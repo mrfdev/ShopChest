@@ -40,7 +40,7 @@ public class USkyBlockListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onExtendShop(ShopExtendEvent e) {
-        if (!Config.enablePlotsquaredIntegration)
+        if (!Config.enableUSkyblockIntegration)
             return;
 
         handleForLocation(e.getPlayer(), e.getNewChestLocation(), e);

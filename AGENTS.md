@@ -11,9 +11,11 @@ This repository uses a single-context domain-doc layout. See `docs/agents/domain
 ### Paper target and release checks
 
 - Read `docs/agents/test-server.md` and `docs/release-readiness.md` before building or deploying.
-- Maintain Paper 26.3 build 241 STABLE and API `26.3.build.241-stable`; consult the live
+- Maintain Paper 26.3 build 263 STABLE and API `26.3.build.263-stable`; consult the live
   PaperMC documentation index, official references, and exact-version Javadocs
   before changing the target. Use only verified STABLE builds for development.
+- Before compiling, check the latest STABLE build within 26.3 using the
+  [Paper freshness preflight](docs/build.md#paper-263-freshness-preflight).
 - Compile plugin and test sources with Oracle JDK 25 and `--release 25`; keep
   Gradle on Oracle JDK 25. Run all automated tests with Oracle JDK 27, including
   forked test JVMs and disposable Paper smoke servers.

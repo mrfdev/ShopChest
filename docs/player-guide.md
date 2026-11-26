@@ -281,14 +281,16 @@ of the three uses. `/shops advertise status` shows the current audience count
 and whether the six-player minimum is met.
 
 An advertisement sends online players a title, subtitle, chat message,
-configured sound, clickable storefront profile, and `/warp shops` link. Its
-text uses the storefront advertisement line first, then the description, then
-a neutral fallback.
+configured sound, and a clickable storefront profile. It includes a
+`/warp shops` link when the primary listing is at the marketplace. The message uses
+the storefront advertisement line first, then the description, then a neutral
+fallback.
 
 Only items that exactly match the administrator-captured AFK Shrine Token count
 toward a purchase. Plain or renamed dyes and copied name/lore lookalikes are not
-accepted. If pass delivery fails after tokens are removed, ShopChest restores
-the exact removed items before allowing another purchase attempt.
+accepted. If a purchase is interrupted, ShopChest uses the saved transaction to
+finish pass delivery or return the exact tokens. If recovery needs staff help,
+follow the status message before attempting another purchase.
 
 ## Commands
 

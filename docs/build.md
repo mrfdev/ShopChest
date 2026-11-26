@@ -34,6 +34,23 @@ shell `JAVA_HOME`, and rejection of conflicting selectors or missing JDK homes.
 | Unit/integration `Test` tasks and forked test workers | Oracle JDK 27 | Execute the Java 25 test classes |
 | Disposable Paper integration servers | Oracle JDK 27 | Execute the tested plugin and fixtures |
 
+## Paper 26.3 freshness preflight
+
+Before a new build, check the [official Paper download metadata](https://fill.papermc.io/v3/projects/paper/versions/26.3/builds)
+for the latest STABLE build in the 26.3 family. As of November 26, 2026 the pin is
+Paper 26.3 build 263 STABLE, with API `26.3.build.263-stable`. Verify the server
+JAR against the SHA-256 in `gradle.properties`. Use the [Paper documentation index](https://docs.papermc.io/llms.txt)
+to locate the current guides, roadmap, and configuration references. Review the
+[26.3 API Javadocs](https://jd.papermc.io/paper/26.3/) before changing API usage
+or upgrading the pin.
+
+If the 26.3 pin changes, update the API coordinate, Paper checksum, and current
+documentation together. Stage and verify the Paper JAR with PaperScript while
+the [maintained instance](agents/test-server.md) stays stopped. Run the clean
+build, Python checks, disposable integration suite, and documentation checks
+using the exact new target. A migration to another Minecraft family is a
+separate task.
+
 ## Documentation-only checks
 
 When only documentation changes, run:
@@ -117,8 +134,11 @@ major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
 though those test classes were compiled with JDK 25. Inspect project classes
 separately from bundled third-party dependencies, whose bytecode may be older.
 
-See the [build 802 verification](verification/world-reload-build-802-2026-11-15.md) for the
-latest candidate's selected installations, test results, and bytecode checks.
+The [build 817 verification](verification/paper-263-build-817-2026-11-26.md)
+records the current clean build and runtime matrix.
+The [build 802 verification](verification/world-reload-build-802-2026-11-15.md)
+records the selected installations, test results, and bytecode for the earlier
+world reload fix.
 The [2026-10-25 verification record](verification/oracle-toolchains-2026-10-25.md)
 retains the earlier toolchain migration and override probes.
 
@@ -129,19 +149,23 @@ lifecycle cases:
 
 ```bash
 python3 scripts/verification/run-paper-stable-smoke.py \
-  --paper-jar servers/Paper-26.3/Paper-26.3-241.jar \
-  --dependencies servers/Paper-26.3/plugins \
+  --paper-jar /path/to/paper-26.3-263.jar \
+  --dependencies /path/to/verified-plugin-jars \
   --copper-lifecycle
 ```
 
 The runner resolves and validates installed Oracle JDK 27 independently. It
 accepts `ONE_MB_TEST_JAVA_HOME`, or an explicit `--java-home` installed-home
-override. No patch version is required. It verifies the pinned Paper checksum,
-copies only JARs from the source instance, and creates fresh loopback-only
-worlds and plugin data under a new ignored `servers/paper-26.3-stable-*`
-directory. Its logs and `verification.json` record the runtime and results.
+override. It verifies the pinned Paper checksum, selects the freshly compiled
+ShopChest JAR by the version and build number in `gradle.properties`, and copies
+the selected JARs into a new ignored `servers/paper-26.3-stable-*` directory.
+Each disposable server binds to loopback and creates fresh worlds and plugin
+data. The logs and `verification.json` record the runtime and results.
 This suite covers initial startup, persisted-state restart, dependency reloads,
-database failure, missing economy, and clean shutdown.
+database failure, missing economy, and clean shutdown. Supply exactly one JAR
+for each of Vault, CMI, CMILib, LuckPerms, WorldEdit, and WorldGuard. Add
+`--placeholderapi` to include a verified PlaceholderAPI JAR from the same
+directory and check coexistence in the disposable stack.
 
 With `--copper-lifecycle`, it also creates a separate disposable world containing
 an admin minecart shop in an oxidized copper chest. It verifies cancelled unload,
@@ -162,10 +186,7 @@ purchase after the real `/autosell toggle` command and its save complete. CMI/Va
 AutoSell, ShopChest, and inventories are real; the player connection is synthetic.
 No maintained configuration, player records, worlds, or databases are reused.
 
-Keep the maintained `servers/Paper-26.3` instance and shared server stopped.
-The local maintained launcher also uses the disposable runner's Oracle JDK 27
-validator, including `ONE_MB_TEST_JAVA_HOME`. Its Java selection can be checked
-without launching the server; starting it remains a separate operation.
-This build workflow neither deploys artifacts nor changes global Java settings.
-See [the server guide](agents/test-server.md) and
+Keep the maintained `servers/Paper-26.3` instance stopped. Its launcher shares
+the disposable runner's Oracle JDK 27 validator and honors `ONE_MB_TEST_JAVA_HOME`.
+See [the local server guide](agents/test-server.md) for local staging and
 [release readiness](release-readiness.md) for the separate rollout process.
