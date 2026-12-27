@@ -9,7 +9,9 @@ import de.epiceric.shopchest.advertising.AdvertisingCurrencyMatcher;
 import de.epiceric.shopchest.advertising.AdvertisingCurrencyTemplateStore;
 import de.epiceric.shopchest.advertising.AdvertisingFeature;
 import de.epiceric.shopchest.advertising.AdvertisingPass;
+import de.epiceric.shopchest.advertising.AdvertisingAccount;
 import de.epiceric.shopchest.advertising.AdvertisingPassPurchase;
+import de.epiceric.shopchest.advertising.AdvertisingPassTerms;
 import de.epiceric.shopchest.advertising.AdvertisingPurchaseDeliveryRejectedException;
 import de.epiceric.shopchest.advertising.AdvertisingPurchaseStatus;
 import de.epiceric.shopchest.advertising.ExactStackRemovalPlanner;
@@ -39,16 +41,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Player-friendly purchase, preview, queue, status, and cancellation commands. */
-final class AdvertisingCommandHandler {
+public final class AdvertisingCommandHandler {
 
     private static final long DRAFT_TTL_MILLIS = 60_000L;
 
     private final ShopChest plugin;
     private final Map<UUID, ConfirmationDraft> drafts = new ConcurrentHashMap<>();
+    private final Set<UUID> pendingPreferences = ConcurrentHashMap.newKeySet();
     private final ExactStackRemovalPlanner<ItemStack> removalPlanner =
             new ExactStackRemovalPlanner<>(ItemStackStackSemantics.INSTANCE);
     private final AdvertisingCurrencyMatcher<ItemStack> currencyMatcher =
@@ -61,6 +65,164 @@ final class AdvertisingCommandHandler {
 
     void invalidateDrafts() {
         drafts.clear();
+    }
+
+    /** A GUI preview uses the same short-lived, one-use draft as command confirmations. */
+    public record MenuPreview(String title, List<String> details, String[] confirmation) {
+        public MenuPreview {
+            details = List.copyOf(details);
+            confirmation = confirmation.clone();
+        }
+        @Override public String[] confirmation() { return confirmation.clone(); }
+    }
+
+    public void prepareMenuPass(Player player,
+                                java.util.function.Consumer<MenuPreview> completion,
+                                java.util.function.Consumer<String> failure) {
+        if (!menuReady(player, failure)) return;
+        final Optional<ItemStack> template = feature().currencyStore().template();
+        if (template.isEmpty()) {
+            failure.accept("Staff must capture the genuine AFK Shrine Token before passes can be purchased.");
+            return;
+        }
+        feature().repository().findPass(player.getUniqueId(), new Callback<Optional<AdvertisingPass>>(plugin) {
+            @Override public void onResult(Optional<AdvertisingPass> result) {
+                if (!menuReady(player, failure)) return;
+                if (result.isPresent() && result.orElseThrow().isActiveAt(Instant.now())) {
+                    failure.accept("You already have an active Advertising Pass; passes do not stack.");
+                    return;
+                }
+                final String nonce = UUID.randomUUID().toString();
+                final Optional<ItemStack> currentTemplate = feature().currencyStore().template();
+                if (currentTemplate.isEmpty()) {
+                    failure.accept("The captured token template changed. Preview the purchase again.");
+                    return;
+                }
+                final MenuPassQuote quote = new MenuPassQuote(Config.advertisingTokenCost,
+                        feature().policy().terms(), currentTemplate.orElseThrow());
+                drafts.put(player.getUniqueId(), new ConfirmationDraft(
+                        DraftType.PASS, nonce, System.currentTimeMillis() + DRAFT_TTL_MILLIS, quote));
+                completion.accept(new MenuPreview("Confirm Advertising Pass", List.of(
+                        "Cost: " + quote.tokenCost() + " AFK Shrine Tokens",
+                        "Exact matching tokens: " + countExactTokens(player.getInventory(), currentTemplate.orElseThrow()),
+                        "Includes " + quote.terms().broadcastLimit() + " broadcasts",
+                        "Lasts " + quote.terms().duration().toDays() + " days",
+                        "Owner cooldown: " + quote.terms().ownerCooldown().toHours() + " hours",
+                        "Unused broadcasts return as ad credits after expiry.",
+                        "Purchases consume physical tokens.",
+                        "Confirmation expires in 60 seconds."),
+                        new String[]{"advertise", "pass", "confirm", nonce}));
+            }
+            @Override public void onError(Throwable throwable) {
+                plugin.debug(throwable);
+                failure.accept("Advertising could not load. Please try again.");
+            }
+        });
+    }
+
+    public void prepareMenuRequest(Player player,
+                                   java.util.function.Consumer<MenuPreview> completion,
+                                   java.util.function.Consumer<String> failure) {
+        if (!menuReady(player, failure)) return;
+        feature().repository().findPass(player.getUniqueId(), new Callback<Optional<AdvertisingPass>>(plugin) {
+            @Override public void onResult(Optional<AdvertisingPass> result) {
+                if (!menuReady(player, failure)) return;
+                if (result.isEmpty() || !result.orElseThrow().isActiveAt(Instant.now())
+                        || result.orElseThrow().openRequestId() != null
+                        || result.orElseThrow().unreservedBroadcasts() <= 0) {
+                    failure.accept("You need an active pass with an unused broadcast and no pending request.");
+                    return;
+                }
+                feature().buildPresentation(player.getUniqueId(), presentation -> {
+                    if (!menuReady(player, failure)) return;
+                    if (presentation.isEmpty() || !presentation.orElseThrow().ready()) {
+                        failure.accept("Select an eligible Featured Listing and stock its full bundle first.");
+                        return;
+                    }
+                    final String nonce = UUID.randomUUID().toString();
+                    drafts.put(player.getUniqueId(), new ConfirmationDraft(
+                            DraftType.REQUEST, nonce, System.currentTimeMillis() + DRAFT_TTL_MILLIS));
+                    final List<String> details = new ArrayList<>();
+                    for (var listing : presentation.orElseThrow().listings()) {
+                        var entry = listing.entry();
+                        details.add(entry.bundleAmount() + "x "
+                                + plugin.getLanguageManager().getItemNameManager().getItemName(entry.productTemplate()));
+                        details.add("Price: " + plugin.getEconomy().format(entry.customerBuyPrice()));
+                    }
+                    details.add("Reserves one pass broadcast.");
+                    details.add("Requires " + Config.advertisingMinimumOnlinePlayers + " online players to run.");
+                    details.add("At least 50% of online players must be non-AFK.");
+                    details.add("Waits for you unless offline advertising is enabled.");
+                    details.add("Confirmation expires in 60 seconds.");
+                    completion.accept(new MenuPreview("Queue advertisement", details,
+                            new String[]{"advertise", "confirm", nonce}));
+                }, throwable -> {
+                    plugin.debug(throwable);
+                    failure.accept("The advertisement preview could not load.");
+                });
+            }
+            @Override public void onError(Throwable throwable) {
+                plugin.debug(throwable);
+                failure.accept("Advertising could not load. Please try again.");
+            }
+        });
+    }
+
+    public void prepareMenuCredits(Player player,
+                                   java.util.function.Consumer<MenuPreview> completion,
+                                   java.util.function.Consumer<String> failure) {
+        if (!menuReady(player, failure)) return;
+        feature().repository().findAccount(player.getUniqueId(), new Callback<AdvertisingAccount>(plugin) {
+            @Override public void onResult(AdvertisingAccount account) {
+                if (!menuReady(player, failure)) return;
+                if (account.credits() == 0) {
+                    failure.accept("No saved ad credits yet. Unused broadcasts return after your pass expires.");
+                    return;
+                }
+                feature().repository().findPass(player.getUniqueId(), new Callback<Optional<AdvertisingPass>>(plugin) {
+                    @Override public void onResult(Optional<AdvertisingPass> pass) {
+                        if (!menuReady(player, failure)) return;
+                        if (pass.isPresent() && pass.orElseThrow().isActiveAt(Instant.now())) {
+                            failure.accept("Use your current week first. Saved credits remain available after it expires.");
+                            return;
+                        }
+                        final CreditQuote quote = new CreditQuote(account.credits(), feature().policy().terms());
+                        final String nonce = UUID.randomUUID().toString();
+                        drafts.put(player.getUniqueId(), new ConfirmationDraft(DraftType.CREDITS, nonce,
+                                System.currentTimeMillis() + DRAFT_TTL_MILLIS, null, quote));
+                        completion.accept(new MenuPreview("Start a week with ad credits", List.of(
+                                "Saved credits: " + quote.balance(),
+                                "Use " + quote.broadcasts() + " credits for " + quote.broadcasts() + " broadcasts",
+                                "Remain saved: " + (quote.balance() - quote.broadcasts()),
+                                "New window: " + quote.terms().duration().toDays() + " days from confirmation",
+                                "Your previous owner cooldown still applies.",
+                                "No tokens are charged. Unused credits return again.",
+                                "Confirmation expires in 60 seconds."),
+                                new String[]{"advertise", "credits", "confirm", nonce}));
+                    }
+                    @Override public void onError(Throwable throwable) {
+                        plugin.debug(throwable);
+                        failure.accept("Your current pass could not be read. Please try again.");
+                    }
+                });
+            }
+            @Override public void onError(Throwable throwable) {
+                plugin.debug(throwable);
+                failure.accept("Your saved ad credits could not be read. Please try again.");
+            }
+        });
+    }
+
+    private boolean menuReady(Player player, java.util.function.Consumer<String> failure) {
+        if (!player.isOnline() || !player.hasPermission(Permissions.ADVERTISE)) {
+            failure.accept("You cannot advertise a storefront right now.");
+            return false;
+        }
+        if (!Config.advertisingEnabled || !feature().isReady()) {
+            failure.accept("Advertising is disabled or still starting.");
+            return false;
+        }
+        return true;
     }
 
     boolean handlePlayer(CommandSender sender, String[] arguments) {
@@ -100,8 +262,87 @@ final class AdvertisingCommandHandler {
             status(player);
         } else if (command instanceof AdvertisingCommand.Cancel) {
             cancel(player);
+        } else if (command instanceof AdvertisingCommand.AllowOffline offline) {
+            saveMenuAllowOffline(player, offline.enabled(), () -> { });
+        } else if (command instanceof AdvertisingCommand.CreditsPreview) {
+            previewCredits(player);
+        } else if (command instanceof AdvertisingCommand.ConfirmCredits confirm) {
+            confirmCredits(player, confirm.nonce());
         }
         return true;
+    }
+
+    private void previewCredits(Player player) {
+        prepareMenuCredits(player, preview -> {
+            player.sendMessage(Component.text(preview.title(), NamedTextColor.GOLD, TextDecoration.BOLD));
+            preview.details().forEach(detail -> player.sendMessage(Component.text(detail, NamedTextColor.GRAY)));
+            player.sendMessage(Component.text("[Start this advertising week]", NamedTextColor.AQUA)
+                    .clickEvent(ClickEvent.runCommand("/" + Config.mainCommandName + " "
+                            + String.join(" ", preview.confirmation()))));
+        }, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)));
+    }
+
+    private void confirmCredits(Player player, String nonce) {
+        final ConfirmationDraft draft = drafts.remove(player.getUniqueId());
+        if (draft == null || draft.type() != DraftType.CREDITS || !draft.nonce().equals(nonce)
+                || draft.expired() || draft.creditQuote() == null) {
+            player.sendMessage(Component.text("That credit confirmation expired or was already used. Preview it again.", NamedTextColor.YELLOW));
+            return;
+        }
+        final CreditQuote quote = draft.creditQuote();
+        if (!menuReady(player, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)))) return;
+        if (!quote.terms().equals(feature().policy().terms())) {
+            player.sendMessage(Component.text("The advertising terms changed. Preview your credits again; none were spent.", NamedTextColor.YELLOW));
+            return;
+        }
+        if (!feature().tryLockPurchase(player.getUniqueId())) {
+            player.sendMessage(Component.text("Another advertising transaction is still in progress.", NamedTextColor.YELLOW));
+            return;
+        }
+        feature().repository().redeemCredits(player.getUniqueId(), UUID.fromString(nonce), quote.balance(),
+                Instant.now(), quote.terms(), new Callback<AdvertisingPass>(plugin) {
+                    @Override public void onResult(AdvertisingPass pass) {
+                        feature().unlockPurchase(player.getUniqueId());
+                        if (!player.isOnline()) return;
+                        player.sendMessage(Component.text("Started a new advertising week with "
+                                + pass.broadcastLimit() + " saved ad credits. No tokens were charged.", NamedTextColor.GREEN));
+                        renderPassStatus(player, pass);
+                        player.sendMessage(Component.text("Review your storefront, then use /" + Config.mainCommandName
+                                + " advertise to queue an advertisement.", NamedTextColor.GRAY));
+                    }
+                    @Override public void onError(Throwable throwable) {
+                        feature().unlockPurchase(player.getUniqueId());
+                        plugin.debug(throwable);
+                        player.sendMessage(Component.text("Credits could not be activated. Your pass or credit balance may have changed; check status and preview again.", NamedTextColor.YELLOW));
+                    }
+                });
+    }
+
+    /** Persist an explicit owner choice; rapid command and GUI writes share one guard. */
+    public void saveMenuAllowOffline(Player player, boolean enabled, Runnable completion) {
+        if (!menuReady(player, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)))) {
+            completion.run();
+            return;
+        }
+        if (!pendingPreferences.add(player.getUniqueId())) {
+            player.sendMessage(Component.text("Your advertising preference is still being saved.", NamedTextColor.YELLOW));
+            completion.run();
+            return;
+        }
+        feature().repository().setAllowOffline(player.getUniqueId(), enabled, new Callback<Void>(plugin) {
+            @Override public void onResult(Void ignored) {
+                pendingPreferences.remove(player.getUniqueId());
+                if (player.isOnline()) player.sendMessage(Component.text(enabled
+                        ? "Your advertisements may run while you are offline."
+                        : "Your advertisements will wait until you are online.", NamedTextColor.GREEN));
+                completion.run();
+            }
+            @Override public void onError(Throwable throwable) {
+                pendingPreferences.remove(player.getUniqueId());
+                commandError(player, throwable);
+                completion.run();
+            }
+        });
     }
 
     boolean handleAdmin(CommandSender sender, String[] arguments) {
@@ -172,14 +413,20 @@ final class AdvertisingCommandHandler {
                     NamedTextColor.YELLOW));
             return;
         }
+        loadAccount(player, account -> dashboard(player, account));
+    }
+
+    private void dashboard(Player player, AdvertisingAccount account) {
         feature().repository().findPass(player.getUniqueId(),
                 new Callback<Optional<AdvertisingPass>>(plugin) {
                     @Override
                     public void onResult(Optional<AdvertisingPass> result) {
+                        if (!player.isOnline() || !player.hasPermission(Permissions.ADVERTISE)) return;
                         player.sendMessage(Component.empty());
                         player.sendMessage(Component.text(
                                 "Storefront Advertising", NamedTextColor.GOLD,
                                 TextDecoration.BOLD));
+                        renderAccountStatus(player, account);
                         if (result.isEmpty() || !result.orElseThrow().isActiveAt(Instant.now())) {
                             player.sendMessage(Component.text(
                                     "Advertising Pass: none active", NamedTextColor.GRAY));
@@ -211,62 +458,13 @@ final class AdvertisingCommandHandler {
     }
 
     private void previewPass(Player player) {
-        final Optional<ItemStack> template = feature().currencyStore().template();
-        if (template.isEmpty()) {
-            player.sendMessage(Component.text(
-                    "Advertising purchases are not available yet: staff must capture"
-                            + " the genuine AFK Shrine Token first.",
-                    NamedTextColor.YELLOW));
-            return;
-        }
-        feature().repository().findPass(player.getUniqueId(),
-                new Callback<Optional<AdvertisingPass>>(plugin) {
-                    @Override
-                    public void onResult(Optional<AdvertisingPass> result) {
-                        if (result.isPresent() && result.orElseThrow().isActiveAt(Instant.now())) {
-                            player.sendMessage(Component.text(
-                                    "You already have an active Advertising Pass; passes do not stack.",
-                                    NamedTextColor.YELLOW));
-                            return;
-                        }
-                        final int exactTokens = countExactTokens(
-                                player.getInventory(), template.orElseThrow());
-                        final String nonce = UUID.randomUUID().toString();
-                        drafts.put(player.getUniqueId(), new ConfirmationDraft(
-                                DraftType.PASS,
-                                nonce,
-                                System.currentTimeMillis() + DRAFT_TTL_MILLIS));
-                        player.sendMessage(Component.empty());
-                        player.sendMessage(Component.text("Advertising Pass purchase", NamedTextColor.GOLD)
-                                .decorate(TextDecoration.BOLD));
-                        player.sendMessage(Component.text(
-                                "Cost: " + Config.advertisingTokenCost
-                                        + " exact AFK Shrine Tokens (you have " + exactTokens + ")",
-                                exactTokens >= Config.advertisingTokenCost
-                                        ? NamedTextColor.GREEN : NamedTextColor.RED));
-                        player.sendMessage(Component.text(
-                                "Includes: " + Config.advertisingBroadcastsPerPass
-                                        + " successful broadcasts over "
-                                        + Config.advertisingPassDays + " days, with a "
-                                        + Config.advertisingOwnerCooldownHours
-                                        + " hour owner cooldown.",
-                                NamedTextColor.GRAY));
-                        player.sendMessage(Component.text("[Confirm purchase]", NamedTextColor.AQUA)
-                                .decorate(TextDecoration.UNDERLINED)
-                                .hoverEvent(HoverEvent.showText(Component.text(
-                                        "Consumes only items exactly matching the captured template")))
-                                .clickEvent(ClickEvent.runCommand(
-                                        "/" + Config.mainCommandName
-                                                + " advertise pass confirm " + nonce)));
-                        player.sendMessage(Component.text(
-                                "This confirmation expires in 60 seconds.", NamedTextColor.DARK_GRAY));
-                    }
-
-                    @Override
-                    public void onError(Throwable throwable) {
-                        commandError(player, throwable);
-                    }
-                });
+        prepareMenuPass(player, preview -> {
+            player.sendMessage(Component.text(preview.title(), NamedTextColor.GOLD, TextDecoration.BOLD));
+            preview.details().forEach(detail -> player.sendMessage(Component.text(detail, NamedTextColor.GRAY)));
+            player.sendMessage(Component.text("[Confirm purchase]", NamedTextColor.AQUA)
+                    .clickEvent(ClickEvent.runCommand("/" + Config.mainCommandName + " "
+                            + String.join(" ", preview.confirmation()))));
+        }, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)));
     }
 
     private void confirmPass(Player player, String nonce) {
@@ -287,8 +485,15 @@ final class AdvertisingCommandHandler {
                 new Callback<Optional<AdvertisingPass>>(plugin) {
                     @Override
                     public void onResult(Optional<AdvertisingPass> currentPass) {
-                        if (!player.isOnline()) {
+                        if (!player.isOnline() || !player.hasPermission(Permissions.ADVERTISE)
+                                || !Config.advertisingEnabled || !feature().isReady()) {
                             feature().unlockPurchase(player.getUniqueId());
+                            return;
+                        }
+                        if (draft.quote() != null && !draft.quote().matches(Config.advertisingTokenCost,
+                                feature().policy().terms(), feature().currencyStore().template().orElse(null))) {
+                            feature().unlockPurchase(player.getUniqueId());
+                            player.sendMessage(Component.text("The pass price, terms or currency changed. Preview it again; nothing was charged.", NamedTextColor.YELLOW));
                             return;
                         }
                         if (currentPass.isPresent()
@@ -369,6 +574,7 @@ final class AdvertisingCommandHandler {
 
     private void previewRequest(Player player, AdvertisingPass pass) {
         feature().buildPresentation(player.getUniqueId(), presentation -> {
+            if (!menuReady(player, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)))) return;
             if (presentation.isEmpty()) {
                 player.sendMessage(Component.text(
                         "Choose at least one eligible Featured Listing first:",
@@ -408,8 +614,9 @@ final class AdvertisingCommandHandler {
                     NamedTextColor.GRAY));
             player.sendMessage(Component.text(
                     "Advertisements run only when at least "
-                            + Config.advertisingMinimumOnlinePlayers + " players are online.",
+                            + Config.advertisingMinimumOnlinePlayers + " players are online and at least half are non-AFK.",
                     NamedTextColor.GRAY));
+            player.sendMessage(Component.text("Your ads wait for you unless you enable advertising while offline.", NamedTextColor.GRAY));
             player.sendMessage(Component.text("[Queue this advertisement]", NamedTextColor.AQUA)
                     .decorate(TextDecoration.UNDERLINED)
                     .clickEvent(ClickEvent.runCommand(
@@ -430,6 +637,7 @@ final class AdvertisingCommandHandler {
                 new Callback<Optional<AdvertisingPass>>(plugin) {
                     @Override
                     public void onResult(Optional<AdvertisingPass> result) {
+                        if (!menuReady(player, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)))) return;
                         if (result.isEmpty()) {
                             player.sendMessage(Component.text(
                                     "You do not have an Advertising Pass.", NamedTextColor.RED));
@@ -447,6 +655,7 @@ final class AdvertisingCommandHandler {
 
     private void revalidateAndQueueRequest(Player player, AdvertisingPass pass) {
         feature().buildPresentation(player.getUniqueId(), presentation -> {
+            if (!menuReady(player, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)))) return;
             if (presentation.isEmpty() || !presentation.orElseThrow().ready()) {
                 player.sendMessage(Component.text(
                         "Your storefront, Featured Listings, or primary stock changed."
@@ -493,10 +702,17 @@ final class AdvertisingCommandHandler {
     }
 
     private void status(Player player) {
+        loadAccount(player, account -> status(player, account));
+    }
+
+    private void status(Player player, AdvertisingAccount account) {
         feature().repository().findPass(player.getUniqueId(),
                 new Callback<Optional<AdvertisingPass>>(plugin) {
                     @Override
                     public void onResult(Optional<AdvertisingPass> result) {
+                        if (!player.isOnline() || !player.hasPermission(Permissions.ADVERTISE)) return;
+                        renderAccountStatus(player, account);
+                        renderAudienceStatus(player);
                         if (result.isEmpty()) {
                             player.sendMessage(Component.text(
                                     "You do not have an Advertising Pass.", NamedTextColor.GRAY));
@@ -543,6 +759,7 @@ final class AdvertisingCommandHandler {
                 new Callback<Optional<AdvertisingPass>>(plugin) {
                     @Override
                     public void onResult(Optional<AdvertisingPass> passResult) {
+                        if (!menuReady(player, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)))) return;
                         if (passResult.isEmpty()) {
                             player.sendMessage(Component.text("Nothing is queued.", NamedTextColor.GRAY));
                             return;
@@ -552,6 +769,7 @@ final class AdvertisingCommandHandler {
                                 new Callback<Optional<AdvertisementRequest>>(plugin) {
                                     @Override
                                     public void onResult(Optional<AdvertisementRequest> requestResult) {
+                                        if (!menuReady(player, message -> player.sendMessage(Component.text(message, NamedTextColor.YELLOW)))) return;
                                         if (requestResult.isEmpty()) {
                                             player.sendMessage(Component.text("Nothing is queued.", NamedTextColor.GRAY));
                                             return;
@@ -599,6 +817,10 @@ final class AdvertisingCommandHandler {
     }
 
     private void renderPassStatus(Player player, AdvertisingPass pass) {
+        if (!pass.isActiveAt(Instant.now())) {
+            player.sendMessage(Component.text("Advertising Pass: expired. Its unused broadcasts are saved as ad credits.", NamedTextColor.YELLOW));
+            return;
+        }
         player.sendMessage(Component.text(
                 "Advertising Pass: " + pass.unreservedBroadcasts()
                         + " unreserved broadcast"
@@ -614,19 +836,36 @@ final class AdvertisingCommandHandler {
     }
 
     private void renderAudienceStatus(Player player) {
-        final int onlinePlayers = plugin.getServer().getOnlinePlayers().size();
+        final var audience = feature().audienceSnapshot();
         final int minimum = Config.advertisingMinimumOnlinePlayers;
-        if (onlinePlayers < minimum) {
-            player.sendMessage(Component.text(
-                    "Audience: " + onlinePlayers + "/" + minimum
-                            + " online; this request will stay queued.",
-                    NamedTextColor.YELLOW));
-            return;
-        }
         player.sendMessage(Component.text(
-                "Audience: " + onlinePlayers + " online; " + minimum
-                        + "-player minimum met.",
-                NamedTextColor.GREEN));
+                "Audience: " + audience.onlinePlayers() + "/" + minimum + " online; "
+                        + audience.activePlayers() + " non-AFK (need " + ((audience.onlinePlayers() + 1) / 2)
+                        + ", at least 50%).",
+                feature().canBroadcastAudience(audience) ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
+        if (!audience.known()) player.sendMessage(Component.text(audience.detail(), NamedTextColor.YELLOW));
+    }
+
+    private void loadAccount(Player player, java.util.function.Consumer<AdvertisingAccount> completion) {
+        feature().repository().findAccount(player.getUniqueId(), new Callback<AdvertisingAccount>(plugin) {
+            @Override public void onResult(AdvertisingAccount account) {
+                if (player.isOnline() && player.hasPermission(Permissions.ADVERTISE)) completion.accept(account);
+            }
+            @Override public void onError(Throwable throwable) { commandError(player, throwable); }
+        });
+    }
+
+    private void renderAccountStatus(Player player, AdvertisingAccount account) {
+        player.sendMessage(Component.text("Saved ad credits: " + account.credits()
+                + ". Unused weekly broadcasts return here; saved credits do not expire.", NamedTextColor.GRAY));
+        if (account.credits() > 0) player.sendMessage(Component.text("[Preview a week with saved credits]", NamedTextColor.AQUA)
+                .clickEvent(ClickEvent.runCommand("/" + Config.mainCommandName + " advertise credits")));
+        player.sendMessage(Component.text(account.allowOffline()
+                ? "Owner presence: your ads may run while you are offline."
+                : "Owner presence: your ads wait until you are online (default).", NamedTextColor.GRAY));
+        player.sendMessage(Component.text(account.allowOffline() ? "[Require me online]" : "[Allow ads while offline]", NamedTextColor.AQUA)
+                .clickEvent(ClickEvent.runCommand("/" + Config.mainCommandName + " advertise offline "
+                        + (account.allowOffline() ? "off" : "on"))));
     }
 
     private int countExactTokens(PlayerInventory inventory, ItemStack template) {
@@ -673,8 +912,15 @@ final class AdvertisingCommandHandler {
                                 "Affected inventory slots diverged before delivery"));
                 return;
             }
+            if (!player.hasPermission(Permissions.ADVERTISE)
+                    || !Config.advertisingEnabled || !feature().isReady()) {
+                stopPreparedPurchase(player, purchase, state,
+                        "Advertising is no longer available for this purchase.");
+                return;
+            }
             if (!feature().currencyStore().isCurrent(expectedAuthority)) {
-                authorityChangedBeforeCharge(player, purchase, state);
+                stopPreparedPurchase(player, purchase, state,
+                        "Staff changed the advertising token authority.");
                 return;
             }
             charged = state == PurchaseInventoryState.BEFORE
@@ -710,10 +956,11 @@ final class AdvertisingCommandHandler {
                 });
     }
 
-    private void authorityChangedBeforeCharge(
+    private void stopPreparedPurchase(
             Player player,
             AdvertisingPassPurchase purchase,
-            PurchaseInventoryState inventoryState
+            PurchaseInventoryState inventoryState,
+            String reason
     ) {
         if (inventoryState == PurchaseInventoryState.BEFORE) {
             feature().repository().markNotCharged(
@@ -723,8 +970,7 @@ final class AdvertisingCommandHandler {
                         public void onResult(Void ignored) {
                             feature().unlockPurchase(player.getUniqueId());
                             player.sendMessage(Component.text(
-                                    "Staff changed the advertising token authority;"
-                                            + " nothing was charged. Preview the purchase again.",
+                                    reason + " Nothing was charged. Preview the purchase again.",
                                     NamedTextColor.YELLOW));
                         }
 
@@ -738,7 +984,7 @@ final class AdvertisingCommandHandler {
         }
         feature().repository().markRefundPending(
                 purchase.nonce(),
-                "Advertising token authority changed during purchase",
+                reason,
                 new Callback<Void>(plugin) {
                     @Override
                     public void onResult(Void ignored) {
@@ -878,10 +1124,36 @@ final class AdvertisingCommandHandler {
 
     private enum DraftType {
         PASS,
-        REQUEST
+        REQUEST,
+        CREDITS
     }
 
-    private record ConfirmationDraft(DraftType type, String nonce, long expiresAt) {
+    record MenuPassQuote(int tokenCost, AdvertisingPassTerms terms, ItemStack template) {
+        MenuPassQuote {
+            template = template.clone();
+        }
+        @Override public ItemStack template() { return template.clone(); }
+        boolean matches(int currentCost, AdvertisingPassTerms currentTerms, ItemStack currentTemplate) {
+            return tokenCost == currentCost && terms.equals(currentTerms) && template.equals(currentTemplate);
+        }
+    }
+
+    record CreditQuote(int balance, AdvertisingPassTerms terms) {
+        CreditQuote {
+            if (balance <= 0) throw new IllegalArgumentException("Credit balance must be positive");
+            java.util.Objects.requireNonNull(terms, "terms");
+        }
+        int broadcasts() { return Math.min(balance, terms.broadcastLimit()); }
+    }
+
+    private record ConfirmationDraft(DraftType type, String nonce, long expiresAt, MenuPassQuote quote,
+                                     CreditQuote creditQuote) {
+        ConfirmationDraft(DraftType type, String nonce, long expiresAt) {
+            this(type, nonce, expiresAt, null, null);
+        }
+        ConfirmationDraft(DraftType type, String nonce, long expiresAt, MenuPassQuote quote) {
+            this(type, nonce, expiresAt, quote, null);
+        }
         boolean expired() {
             return System.currentTimeMillis() > expiresAt;
         }

@@ -31,24 +31,20 @@ public class Utils {
             return false;
         }
 
-        ItemMeta itemMeta1 = itemStack1.getItemMeta();
-        ItemMeta itemMeta2 = itemStack2.getItemMeta();
-
-        if (itemMeta1 instanceof BookMeta && itemMeta2 instanceof BookMeta) {
-            BookMeta bookMeta1 = (BookMeta) itemStack1.getItemMeta();
-            BookMeta bookMeta2 = (BookMeta) itemStack2.getItemMeta();
-
-            if (bookMeta1.getGeneration() == null) bookMeta1.setGeneration(BookMeta.Generation.ORIGINAL);
-            if (bookMeta2.getGeneration() == null) bookMeta2.setGeneration(BookMeta.Generation.ORIGINAL);
-
-            itemStack1.setItemMeta(bookMeta1);
-            itemStack2.setItemMeta(bookMeta2);
-
-            itemStack1 = decode(encode(itemStack1));
-            itemStack2 = decode(encode(itemStack2));
+        if (itemStack1.isSimilar(itemStack2)) return true;
+        if (itemStack1.getType() != Material.WRITTEN_BOOK || itemStack2.getType() != Material.WRITTEN_BOOK) {
+            return false;
         }
-
-        return itemStack1.isSimilar(itemStack2);
+        // Older shop records omit ORIGINAL. Normalize copies only, keeping all other components.
+        ItemStack first = itemStack1.clone();
+        ItemStack second = itemStack2.clone();
+        for (ItemStack book : List.of(first, second)) {
+            if (book.getItemMeta() instanceof BookMeta meta && meta.getGeneration() == null) {
+                meta.setGeneration(BookMeta.Generation.ORIGINAL);
+                book.setItemMeta(meta);
+            }
+        }
+        return first.isSimilar(second);
     }
 
     /**
@@ -89,6 +85,7 @@ public class Utils {
      * @return Amount of the given item, that fits in the given inventory
      */
     public static int getFreeSpaceForItem(Inventory inventory, ItemStack itemStack) {
+        if (!acceptsProduct(inventory, itemStack)) return 0;
         HashMap<Integer, Integer> slotFree = new HashMap<>();
 
         if (inventory instanceof PlayerInventory) {
@@ -109,6 +106,12 @@ public class Utils {
         }
 
         return freeAmount;
+    }
+
+    /** Direct slot writes bypass the normal shulker-in-shulker placement check. */
+    public static boolean acceptsProduct(Inventory inventory, ItemStack item) {
+        return inventory instanceof PlayerInventory || !(inventory.getHolder(false) instanceof org.bukkit.block.ShulkerBox)
+                || !org.bukkit.Tag.ITEMS_SHULKER_BOXES.isTagged(item.getType());
     }
 
     private static void addFreeSpace(Map<Integer, Integer> slotFree, int slot, ItemStack currentItem, ItemStack targetItem) {
@@ -159,15 +162,10 @@ public class Utils {
      * @return Whether a player has an axe in one of his hands
      */
     public static boolean hasAxeInHand(Player p) {
-        List<String> axes = Arrays.asList("WOODEN_AXE", "STONE_AXE", "IRON_AXE", "GOLDEN_AXE",
-                "DIAMOND_AXE", "NETHERITE_AXE");
-
-        ItemStack item = getItemInMainHand(p);
-        if (item == null || !axes.contains(item.getType().toString())) {
-            item = getItemInOffHand(p);
-        }
-
-        return item != null && axes.contains(item.getType().toString());
+        ItemStack main = getItemInMainHand(p);
+        if (main != null && org.bukkit.Tag.ITEMS_AXES.isTagged(main.getType())) return true;
+        ItemStack off = getItemInOffHand(p);
+        return off != null && org.bukkit.Tag.ITEMS_AXES.isTagged(off.getType());
     }
 
     /**

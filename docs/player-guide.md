@@ -4,18 +4,68 @@
 
 ShopChest lets players turn supported storage containers into shops. A shop can sell items to other players, buy items from them, or do both. The floating item shows the product, while the hologram shows the owner, quantity, active prices, and useful enchantment or potion details.
 
+## Shop Menu
+
+Run `/shops` for your dashboard, or look at a shop and run `/shops menu` to
+open that shop's details. When you are not looking at a shop, `/shops menu`
+opens the dashboard. `/shops help` still shows the command reference in chat.
+
+The dashboard brings together your shops, shops needing attention, recent
+transactions, Storefront Profile settings, advertising and help. Lists have
+page controls. The blue border surrounds the content; the bottom row has your
+player head to return home, a back arrow, page arrows when needed, a help book,
+a Nether Star for the server's `/menu`, and a Barrier to close.
+Gold lines in item lore highlight click instructions; ordinary details stay gray.
+
+Click one of your shops to see its product, bundle prices, location and stock.
+Shops in unloaded chunks are labelled unchecked rather than guessed to be empty. The attention
+view highlights out-of-stock shops, full containers, unavailable containers
+and blocked display space. These are observations when the page opens; refresh
+or reopen it after restocking. Viewing a menu does not load remote chunks.
+
+Your loaded shop's details include owner controls for bundle amount, buy and sell
+prices, and hologram orientation. Use Face me while in that shop's world, or
+choose a fixed compass direction or automatic facing.
+Other players see information without those controls. Existing shop commands
+remain available, and their permission and ownership requirements still apply.
+
+Discover shops accepts a product name through private chat input and opens the
+existing clickable search results in chat.
+
+Storefront settings show the current name, advertisement line, description,
+directions, Featured Listings and Storefront Display. These profile fields
+describe your storefront as a whole, rather than renaming individual products.
+Choose a text field and follow the private chat prompt; `cancel` abandons the
+edit. The same text limits and publication rules apply as with profile commands.
+
+Advertising shows the current pass and pending request alongside eligibility
+and missing requirements. Purchases and advertisement requests require a
+separate confirmation. The menu uses the existing AFK Shrine Token currency,
+pass allowance, queue and cooldown rules.
+
+Staff with relevant permissions also see an administration button. It is hidden
+from ordinary players, and each staff action checks its own permission.
+Left-click controls with an empty cursor. Menu icons cannot be taken, moved,
+swapped or used as storage.
+
 ## Quick Start
 
 1. Place a supported container with open space directly above it.
 2. Hold the exact item you want the shop to trade.
 3. Run `/shops create <amount> <buy-price> <sell-price>`.
 4. Click the container within 15 seconds.
-5. Put stock in the container when players should be able to buy from you. Leave room in it when players should be able to sell to you.
+5. Wait for the saved-shop confirmation before adding stock. Put stock in the container when players should be able to buy from you. Leave room in it when players should be able to sell to you.
 
 Supported containers are normal and trapped chests, barrels, undyed and dyed
 shulker boxes, and every copper chest oxidation and waxed variant available in
-Paper 26.3. Ender chests, hoppers, furnaces, and other inventory blocks are not
-shop containers.
+Paper 26.4.1. Ender chests, hoppers, furnaces, and other inventory blocks are not
+shop containers. Use an ordinary chest or barrel to buy shulker boxes from
+other players. A shulker box cannot accept another shulker box as stock.
+
+To remove a shop, run `/shops remove` and click its container. Sneaking with
+an axe also requests removal when you break the last shop block. Wait for
+confirmation, then break the ordinary container if you want to take it.
+Breaking one half of a double chest keeps the shop on the other half.
 
 When an enabled buy side cannot supply the full configured purchase amount, its
 hologram price changes to `[Out of stock]`. A separately enabled sell side
@@ -76,6 +126,13 @@ exact `north`, `south`, `east`, or `west` direction. Use
 ## How Players Use It
 
 By default, right-click buys from a shop and left-click sells to it. The server can invert those controls. Sneak while clicking to trade up to one full item stack instead of the shop's normal bundle size. A shop cannot complete a trade when the buyer, vendor, container, or inventory lacks the required money, items, or space.
+
+Wait for the result of a trade before clicking again. Stay close to the same
+shop and keep your inventory available. ShopChest checks your permissions,
+the offer and available stock again before payment. A cancelled purchase
+moves no money. If a delivery fails after payment, look for a confirmed refund
+or a trade reference. Give that reference to staff and wait for them to check
+the trade before trying again.
 
 The default setup charges 5 economy units to create a normal shop and allows 5 normal shops per player. Server ranks and configuration may change both values. Admin shops are not counted toward player limits and have unlimited stock and funds.
 
@@ -255,8 +312,26 @@ trades. With the default beta settings, one Advertising Pass costs 5 exact
 tokens, lasts 7 days, and includes 3 successful public broadcasts. Passes do
 not stack, a seller can broadcast at most once every 24 hours, and the whole
 server waits at least 30 minutes between advertisements. An advertisement runs
-only while at least 6 players are online; with a smaller audience it stays
-queued and does not spend the reserved broadcast.
+only while at least 16 players are online and at least half are non-AFK according
+to CMI: 8 active players at 16 online, 9 at 17, and so on. With a smaller or
+unverified audience it waits without spending the reserved broadcast.
+
+By default, you must also be online. The advertising menu has an **Allow ads
+while offline** toggle, also available through `/shops advertise offline on`.
+Use `off` to require your presence again. This choice is saved for your account;
+allowing offline ads never bypasses the audience, stock or cooldown requirements.
+
+The pass has a firm one-week deadline. Every unused broadcast, including a
+waiting request, becomes a saved **Advertising Credit** when the window ends.
+If one of three broadcasts ran, you retain two credits. Credits do not expire
+while saved and are separate from physical AFK Shrine Tokens.
+
+Rebuild or restock your storefront, then choose **Use saved credits** in the
+advertising menu or preview `/shops advertise credits`. Confirming starts a new
+week using your saved allowance, up to three broadcasts with the default
+settings. Two credits give two broadcasts, not a new set of three. Extra credits
+remain saved, and your existing owner cooldown is preserved. No new tokens are
+charged. Unused credits can carry forward again after that week.
 
 Start with `/shops advertise`. The command shows the pass or queue state and
 clickable previews. A purchase preview never charges automatically: its
@@ -270,6 +345,9 @@ one durable queued request.
 /shops advertise pass
 /shops advertise status
 /shops advertise cancel
+/shops advertise credits
+/shops advertise offline on
+/shops advertise offline off
 ```
 
 The primary Featured Listing must have one complete exact bundle in stock when
@@ -277,8 +355,10 @@ you queue the advertisement and is checked again before broadcast. A temporarily
 out-of-stock primary listing waits in the queue; an invalid or expired request
 closes without spending its reserved broadcast. Cancelling a waiting request
 returns the reservation to the pass. Only a successful broadcast consumes one
-of the three uses. `/shops advertise status` shows the current audience count
-and whether the six-player minimum is met.
+of the three uses. If a committed advertisement is withheld before sending
+because eligibility changed, its allowance is returned as one saved credit.
+`/shops advertise status` shows saved credits, your offline preference, the
+online audience and active-player requirement.
 
 An advertisement sends online players a title, subtitle, chat message,
 configured sound, and a clickable storefront profile. It includes a
@@ -294,7 +374,9 @@ follow the status message before attempting another purchase.
 
 ## Commands
 
-- `/shops` or `/shops help` - Show the player commands available to you. Permitted staff actions appear in a separate section.
+- `/shops` - Open your shop dashboard.
+- `/shops menu` - Open the targeted shop's details, or your dashboard when no shop is targeted.
+- `/shops help` - Show the player commands available to you. Permitted staff actions appear in a separate section.
 - `/shops info` - Show a short introduction, numbered creation instructions, the installed version, and clickable links to your shop health and this guide.
 - `/shops create <amount> <buy-price> <sell-price>` - Prepare a shop using the held item, then click a supported container within 15 seconds.
 - `/shops edit <amount|buy|sell> <value>` - Change one setting, then click one of your shops within 15 seconds.

@@ -20,12 +20,12 @@ import de.epiceric.shopchest.utils.ClickType.CreateClickType;
 import de.epiceric.shopchest.utils.ClickType.EditClickType;
 import fr.xephi.authme.api.v3.AuthMeApi;
 import net.milkbowl.vault.economy.Economy;
-import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.block.Block;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
@@ -34,29 +34,42 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.inventory.DoubleChestInventory;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import de.epiceric.shopchest.event.ShopBuySellEvent.Type;
+import de.epiceric.shopchest.shop.ShopTerms;
+import de.epiceric.shopchest.sql.TradeReceipt;
+import de.epiceric.shopchest.trade.InventoryTransfer;
+import de.epiceric.shopchest.trade.TradeSettlement;
+import static de.epiceric.shopchest.trade.TradeSettlement.Status.*;
 import org.codemc.worldguardwrapper.WorldGuardWrapper;
 import org.codemc.worldguardwrapper.flag.IWrappedFlag;
 import org.codemc.worldguardwrapper.flag.WrappedState;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.util.*;
 
 public class ShopInteractListener implements Listener {
 
-    private ShopChest plugin;
-    private Economy econ;
-    private Database database;
-    private ShopUtils shopUtils;
+    private final ShopChest plugin;
+    private final Economy econ;
+    private final Database database;
+    private final ShopUtils shopUtils;
     private final AutoSellPurchaseGuard autoSellPurchaseGuard;
+    private final ShopFees fees;
+    private final Map<UUID, Trade> pendingTrades = new HashMap<>();
+    private final Set<Integer> pendingShops = new HashSet<>();
     private final ShopInteractionCooldown tradeInteractionCooldown = new ShopInteractionCooldown();
     private final TradeConfirmationGuard<Shop, ItemStack> tradeConfirmations =
             new TradeConfirmationGuard<>();
@@ -67,6 +80,41 @@ public class ShopInteractListener implements Listener {
         this.database = plugin.getShopDatabase();
         this.shopUtils = plugin.getShopUtils();
         this.autoSellPurchaseGuard = new AutoSellPurchaseGuard(plugin);
+        this.fees = new ShopFees(plugin);
+    }
+
+    private boolean stockLocked(Shop shop) {
+        return !shop.hasId() || shopUtils.isRemoving(shop) || pendingShops.contains(shop.getID())
+                || database.isShopHeld(shop.getID());
+    }
+
+    private boolean unauthorized(Player player) {
+        return Config.enableAuthMeIntegration && plugin.hasAuthMe() && !AuthMeApi.getInstance().isAuthenticated(player);
+    }
+
+    // A view can outlive a permission grant, or be open before the container becomes a shop.
+    private boolean stockDenied(Shop shop, HumanEntity viewer) {
+        return !(viewer instanceof Player player) || stockLocked(shop) || unauthorized(player)
+                || (!shop.getVendor().getUniqueId().equals(player.getUniqueId())
+                    && !player.hasPermission(Permissions.OPEN_OTHER));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void guardOpen(InventoryOpenEvent event) {
+        Shop shop = shopUtils.getShopByInventory(event.getInventory());
+        if (shop != null && stockDenied(shop, event.getPlayer())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void guardStock(InventoryClickEvent event) {
+        Shop shop = shopUtils.getShopByInventory(event.getView().getTopInventory());
+        if (shop != null && stockDenied(shop, event.getWhoClicked())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void guardStock(InventoryDragEvent event) {
+        Shop shop = shopUtils.getShopByInventory(event.getView().getTopInventory());
+        if (shop != null && stockDenied(shop, event.getWhoClicked())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -100,7 +148,7 @@ public class ShopInteractListener implements Listener {
 
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
 
-        if (e.getAction() != Action.RIGHT_CLICK_BLOCK)
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getHand() != EquipmentSlot.HAND)
             return;
 
         if (!(ClickType.getPlayerClickType(p) instanceof CreateClickType))
@@ -153,8 +201,7 @@ public class ShopInteractListener implements Listener {
             return true;
         }
 
-        final ItemStack productIdentity = new ItemStack(
-                shop.getProduct().getItemStack());
+        final ItemStack productIdentity = shop.getProduct().getItemStack().clone();
         productIdentity.setAmount(1);
 
         final TradeConfirmationGuard.Proposal<Shop, ItemStack> proposal =
@@ -183,13 +230,13 @@ public class ShopInteractListener implements Listener {
         Player p = e.getPlayer();
         boolean inverted = Config.invertMouseButtons;
 
-        if (e.getHand() == EquipmentSlot.OFF_HAND)
+        if (e.getHand() != EquipmentSlot.HAND)
             return;
 
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK && e.getAction() != Action.LEFT_CLICK_BLOCK)
             return;
         
-        if (!ShopContainer.isSupported(b.getType()))
+        if (b == null || !ShopContainer.isSupported(b.getType()))
             return;
         
         ClickType clickType = ClickType.getPlayerClickType(p);
@@ -235,6 +282,12 @@ public class ShopInteractListener implements Listener {
             if (shop == null)
                 return;
 
+            if (advertisingLocked(p.getUniqueId())) {
+                tradeConfirmations.clear(p.getUniqueId());
+                e.setCancelled(true);
+                return;
+            }
+
             if (e.getAction() == Action.LEFT_CLICK_BLOCK && p.isSneaking() && Utils.hasAxeInHand(p)) {
                 return;
             }
@@ -278,173 +331,64 @@ public class ShopInteractListener implements Listener {
                 return;
             }
 
-            if ((e.getAction() == Action.RIGHT_CLICK_BLOCK && !inverted) || (e.getAction() == Action.LEFT_CLICK_BLOCK && inverted)) {
-                e.setCancelled(true);
-
-                if (shop.getShopType() == ShopType.ADMIN || !shop.getVendor().getUniqueId().equals(p.getUniqueId())) {
-                    plugin.debug(p.getName() + " wants to buy");
-
-                    if (shop.getBuyPrice() > 0) {
-                        if (p.hasPermission(Permissions.BUY)) {
-                            // TODO: Outsource shop use external permission
-                            boolean externalPluginsAllowed = true;
-
-                            if (plugin.hasPlotSquared() && Config.enablePlotsquaredIntegration) {
-                                try {
-                                    Class.forName("com.plotsquared.core.PlotSquared");
-                                    com.plotsquared.core.location.Location plotLocation =
-                                            com.plotsquared.core.location.Location.at(b.getWorld().getName(), b.getX(), b.getY(), b.getZ());
-                                    com.plotsquared.core.plot.Plot plot = plotLocation.getOwnedPlot();
-                                    externalPluginsAllowed = PlotSquaredShopFlag.isFlagAllowedOnPlot(plot, PlotSquaredShopFlag.USE_SHOP, p);
-                                } catch (ClassNotFoundException ex) {
-                                    com.github.intellectualsites.plotsquared.plot.object.Location plotLocation =
-                                            new com.github.intellectualsites.plotsquared.plot.object.Location(b.getWorld().getName(), b.getX(), b.getY(), b.getZ());
-                                    com.github.intellectualsites.plotsquared.plot.object.Plot plot = plotLocation.getOwnedPlot();
-                                    externalPluginsAllowed = PlotSquaredOldShopFlag.isFlagAllowedOnPlot(plot, PlotSquaredOldShopFlag.USE_SHOP, p);
-                                }
-                            }
-
-                            if (externalPluginsAllowed && plugin.hasWorldGuard() && Config.enableWorldGuardIntegration) {
-                                String flagName = (shop.getShopType() == ShopType.ADMIN ? "use-admin-shop" : "use-shop");
-                                WorldGuardWrapper wgWrapper = WorldGuardWrapper.getInstance();
-                                Optional<IWrappedFlag<WrappedState>> flag = wgWrapper.getFlag(flagName, WrappedState.class);
-                                if (!flag.isPresent()) plugin.debug("WorldGuard flag '" + flagName + "' is not present!");
-                                WrappedState state = flag.map(f -> wgWrapper.queryFlag(p, b.getLocation(), f).orElse(WrappedState.DENY)).orElse(WrappedState.DENY);
-                                externalPluginsAllowed = state == WrappedState.ALLOW;
-                            }
-                            
-                            if (shop.getShopType() == ShopType.ADMIN) {
-                                if (externalPluginsAllowed || p.hasPermission(Permissions.BYPASS_EXTERNAL_PLUGIN)) {
-                                    buy(p, shop, p.isSneaking());
-                                } else {
-                                    plugin.debug(p.getName() + " doesn't have external plugin's permission");
-                                    p.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_BUY_HERE));
-                                    TradeFeedback.failure(p, shop);
-                                }
-                            } else {
-                                if (externalPluginsAllowed || p.hasPermission(Permissions.BYPASS_EXTERNAL_PLUGIN)) {
-                                    Inventory shopInventory = getShopInventory(p, shop);
-                                    if (shopInventory == null) {
-                                        return;
-                                    }
-                                    ItemStack itemStack = shop.getProduct().getItemStack();
-                                    boolean stack = p.isSneaking();
-                                    int amount = (stack ? itemStack.getMaxStackSize() : shop.getProduct().getAmount());
-
-                                    if (Utils.getAmount(shopInventory, itemStack) >= amount) {
-                                        buy(p, shop, stack);
-                                    } else {
-                                        if (Config.autoCalculateItemAmount && Utils.getAmount(shopInventory, itemStack) > 0) {
-                                            buy(p, shop, stack);
-                                        } else {
-                                            p.sendMessage(messageRegistry.getMessage(Message.OUT_OF_STOCK));
-                                            TradeFeedback.failure(p, shop);
-                                            if (shop.getVendor().isOnline() && Config.enableVendorMessages) {
-                                                shop.getVendor().getPlayer().sendMessage(messageRegistry.getMessage(Message.VENDOR_OUT_OF_STOCK,
-                                                        new Replacement(Placeholder.AMOUNT, String.valueOf(shop.getProduct().getAmount())),
-                                                        new Replacement(Placeholder.ITEM_NAME, shop.getProduct().getLocalizedName())));
-                                            } else if(!shop.getVendor().isOnline() && Config.enableVendorBungeeMessages){
-                                                String message = messageRegistry.getMessage(Message.VENDOR_OUT_OF_STOCK,
-                                                        new Replacement(Placeholder.AMOUNT, String.valueOf(shop.getProduct().getAmount())),
-                                                        new Replacement(Placeholder.ITEM_NAME, shop.getProduct().getLocalizedName()));
-                                                sendBungeeMessage(shop.getVendor().getName(), message);
-                                            }
-                                            plugin.debug("Shop is out of stock");
-                                        }
-                                    }
-                                } else {
-                                    plugin.debug(p.getName() + " doesn't have external plugin's permission");
-                                    p.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_BUY_HERE));
-                                    TradeFeedback.failure(p, shop);
-                                }
-                            }
-                        } else {
-                            p.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_BUY));
-                            TradeFeedback.failure(p, shop);
-                            plugin.debug(p.getName() + " is not permitted to buy");
-                        }
-                    } else {
-                        p.sendMessage(messageRegistry.getMessage(Message.BUYING_DISABLED));
-                        TradeFeedback.failure(p, shop);
-                        plugin.debug("Buying is disabled");
-                    }
-                }
-
-            } else if ((e.getAction() == Action.LEFT_CLICK_BLOCK && !inverted) || (e.getAction() == Action.RIGHT_CLICK_BLOCK && inverted)) {
-                e.setCancelled(true);
-
-                if ((shop.getShopType() == ShopType.ADMIN) || (!shop.getVendor().getUniqueId().equals(p.getUniqueId()))) {
-                    plugin.debug(p.getName() + " wants to sell");
-
-                    if (shop.getSellPrice() > 0) {
-                        if (p.hasPermission(Permissions.SELL)) {
-                            // TODO: Outsource shop use external permission
-                            boolean externalPluginsAllowed = true;
-
-                            if (plugin.hasPlotSquared() && Config.enablePlotsquaredIntegration) {
-                                try {
-                                    Class.forName("com.plotsquared.core.PlotSquared");
-                                    com.plotsquared.core.location.Location plotLocation =
-                                            com.plotsquared.core.location.Location.at(b.getWorld().getName(), b.getX(), b.getY(), b.getZ());
-                                    com.plotsquared.core.plot.Plot plot = plotLocation.getOwnedPlot();
-                                    externalPluginsAllowed = PlotSquaredShopFlag.isFlagAllowedOnPlot(plot, PlotSquaredShopFlag.USE_SHOP, p);
-                                } catch (ClassNotFoundException ex) {
-                                    com.github.intellectualsites.plotsquared.plot.object.Location plotLocation =
-                                            new com.github.intellectualsites.plotsquared.plot.object.Location(b.getWorld().getName(), b.getX(), b.getY(), b.getZ());
-                                    com.github.intellectualsites.plotsquared.plot.object.Plot plot = plotLocation.getOwnedPlot();
-                                    externalPluginsAllowed = PlotSquaredOldShopFlag.isFlagAllowedOnPlot(plot, PlotSquaredOldShopFlag.USE_SHOP, p);
-                                }
-                            }
-
-                            if (externalPluginsAllowed && plugin.hasWorldGuard() && Config.enableWorldGuardIntegration) {
-                                String flagName = (shop.getShopType() == ShopType.ADMIN ? "use-admin-shop" : "use-shop");
-                                WorldGuardWrapper wgWrapper = WorldGuardWrapper.getInstance();
-                                Optional<IWrappedFlag<WrappedState>> flag = wgWrapper.getFlag(flagName, WrappedState.class);
-                                if (!flag.isPresent()) plugin.debug("WorldGuard flag '" + flagName + "' is not present!");
-                                WrappedState state = flag.map(f -> wgWrapper.queryFlag(p, b.getLocation(), f).orElse(WrappedState.DENY)).orElse(WrappedState.DENY);
-                                externalPluginsAllowed = state == WrappedState.ALLOW;
-                            }
-
-                            ItemStack itemStack = shop.getProduct().getItemStack();
-
-                            if (externalPluginsAllowed || p.hasPermission(Permissions.BYPASS_EXTERNAL_PLUGIN)) {
-                                boolean stack = p.isSneaking() && !Utils.hasAxeInHand(p);
-                                int amount = stack ? itemStack.getMaxStackSize() : shop.getProduct().getAmount();
-
-                                if (Utils.getAmount(p.getInventory(), itemStack) >= amount) {
-                                    sell(p, shop, stack);
-                                } else {
-                                    if (Config.autoCalculateItemAmount && Utils.getAmount(p.getInventory(), itemStack) > 0) {
-                                        sell(p, shop, stack);
-                                    } else {
-                                        p.sendMessage(messageRegistry.getMessage(Message.NOT_ENOUGH_ITEMS));
-                                        TradeFeedback.failure(p, shop);
-                                        plugin.debug(p.getName() + " doesn't have enough items");
-                                    }
-                                }
-                            } else {
-                                plugin.debug(p.getName() + " doesn't have external plugin's permission");
-                                p.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_SELL_HERE));
-                                TradeFeedback.failure(p, shop);
-                            }
-                        } else {
-                            p.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_SELL));
-                            TradeFeedback.failure(p, shop);
-                            plugin.debug(p.getName() + " is not permitted to sell");
-                        }
-                    } else {
-                        p.sendMessage(messageRegistry.getMessage(Message.SELLING_DISABLED));
-                        TradeFeedback.failure(p, shop);
-                        plugin.debug("Selling is disabled");
-                    }
-                }
+            e.setCancelled(true);
+            if (shop.getShopType() == ShopType.NORMAL && shop.getVendor().getUniqueId().equals(p.getUniqueId())) return;
+            boolean buying = (e.getAction() == Action.RIGHT_CLICK_BLOCK) != inverted;
+            boolean stack = p.isSneaking() && (buying || !Utils.hasAxeInHand(p));
+            try {
+                requestTrade(p, shop, b, buying, stack);
+            } catch (RuntimeException | LinkageError error) {
+                plugin.debug(error);
+                error(p, "Trade could not be prepared");
             }
         }
     }
 
-    @EventHandler
+    private boolean allowedAt(Player p, Shop shop, Block b) {
+        boolean externalPluginsAllowed = true;
+
+        if (plugin.hasPlotSquared() && Config.enablePlotsquaredIntegration) {
+            try {
+                Class.forName("com.plotsquared.core.PlotSquared");
+                com.plotsquared.core.location.Location plotLocation =
+                        com.plotsquared.core.location.Location.at(b.getWorld().getName(), b.getX(), b.getY(), b.getZ());
+                com.plotsquared.core.plot.Plot plot = plotLocation.getOwnedPlot();
+                externalPluginsAllowed = PlotSquaredShopFlag.isFlagAllowedOnPlot(plot, PlotSquaredShopFlag.USE_SHOP, p);
+            } catch (ClassNotFoundException ex) {
+                com.github.intellectualsites.plotsquared.plot.object.Location plotLocation =
+                        new com.github.intellectualsites.plotsquared.plot.object.Location(b.getWorld().getName(), b.getX(), b.getY(), b.getZ());
+                com.github.intellectualsites.plotsquared.plot.object.Plot plot = plotLocation.getOwnedPlot();
+                externalPluginsAllowed = PlotSquaredOldShopFlag.isFlagAllowedOnPlot(plot, PlotSquaredOldShopFlag.USE_SHOP, p);
+            }
+        }
+
+        if (externalPluginsAllowed && plugin.hasWorldGuard() && Config.enableWorldGuardIntegration) {
+            String flagName = (shop.getShopType() == ShopType.ADMIN ? "use-admin-shop" : "use-shop");
+            WorldGuardWrapper wgWrapper = WorldGuardWrapper.getInstance();
+            Optional<IWrappedFlag<WrappedState>> flag = wgWrapper.getFlag(flagName, WrappedState.class);
+            if (!flag.isPresent()) plugin.debug("WorldGuard flag '" + flagName + "' is not present!");
+            WrappedState state = flag.map(f -> wgWrapper.queryFlag(p, b.getLocation(), f).orElse(WrappedState.DENY)).orElse(WrappedState.DENY);
+            externalPluginsAllowed = state == WrappedState.ALLOW;
+        }
+        return externalPluginsAllowed || p.hasPermission(Permissions.BYPASS_EXTERNAL_PLUGIN);
+    }
+
+    private boolean advertisingLocked(UUID customer) {
+        var advertising = plugin.getAdvertisingFeature();
+        return advertising != null && advertising.isPurchaseLocked(customer);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerInteract(PlayerInteractEvent e) {
-        if (Config.enableAuthMeIntegration && plugin.hasAuthMe() && !AuthMeApi.getInstance().isAuthenticated(e.getPlayer())) return;
+        // Paper decides block use and hand use separately. A prior block denial is authoritative.
+        if (e.useInteractedBlock() == Event.Result.DENY) {
+            if (e.getHand() == EquipmentSlot.HAND) tradeConfirmations.clear(e.getPlayer().getUniqueId());
+            return;
+        }
+        if (e.getHand() != EquipmentSlot.HAND || unauthorized(e.getPlayer())) {
+            if (e.getClickedBlock() != null && shopUtils.isShop(e.getClickedBlock().getLocation())) e.setCancelled(true);
+            return;
+        }
         handleInteractEvent(e);
     }
 
@@ -452,16 +396,45 @@ public class ShopInteractListener implements Listener {
     public void onPlayerQuit(PlayerQuitEvent e) {
         final UUID playerId = e.getPlayer().getUniqueId();
         tradeInteractionCooldown.clear(playerId);
+        invalidate(playerId);
+    }
+
+    @EventHandler
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        invalidate(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDeath(PlayerDeathEvent event) {
+        invalidate(event.getEntity().getUniqueId());
+    }
+
+    private void invalidate(UUID playerId) {
+        fees.invalidate(playerId);
         tradeConfirmations.clear(playerId);
+        Trade trade = pendingTrades.get(playerId);
+        if (trade != null) trade.invalidated = true;
+    }
+
+    public boolean isShopBusy(Shop shop) {
+        var owner = shop.getVendor().getUniqueId();
+        return stockLocked(shop) || pendingTrades.containsKey(owner)
+                || pendingTrades.values().stream().anyMatch(t -> !t.receipt.admin() && t.receipt.vendor().equals(owner));
+    }
+
+    public boolean hasPendingTrade(UUID playerId) {
+        return pendingTrades.containsKey(playerId);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onShopReload(ShopReloadEvent e) {
-        tradeConfirmations.clearAll();
+        invalidateTradeConfirmations();
     }
 
     public void invalidateTradeConfirmations() {
+        fees.invalidateAll();
         tradeConfirmations.clearAll();
+        pendingTrades.values().forEach(trade -> trade.invalidated = true);
     }
 
     /**
@@ -479,43 +452,14 @@ public class ShopInteractListener implements Listener {
 
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
 
-        if (!executor.hasPermission(Permissions.CREATE)) {
+        if ((shopType == ShopType.ADMIN && !executor.hasPermission(Permissions.CREATE_ADMIN))
+                || !Utils.hasPermissionToCreateShop(executor, product.getItemStack(), buyPrice > 0, sellPrice > 0)) {
             executor.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_CREATE));
             plugin.debug(executor.getName() + " is not permitted to create the shop");
             return;
         }
 
-        double creationPrice = (shopType == ShopType.NORMAL) ? Config.shopCreationPriceNormal : Config.shopCreationPriceAdmin;
-        Shop shop = new Shop(plugin, executor, product, location, buyPrice, sellPrice, shopType);
-
-        ShopCreateEvent event = new ShopCreateEvent(executor, shop, creationPrice);
-        Bukkit.getPluginManager().callEvent(event);
-        if (event.isCancelled() && !executor.hasPermission(Permissions.CREATE_PROTECTED)) {
-            plugin.debug("Create event cancelled");
-            executor.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_CREATE_PROTECTED));
-            return;
-        }
-
-        if (creationPrice > 0) {
-            EconomyResponse r = plugin.getEconomy().withdrawPlayer(executor, location.getWorld().getName(), creationPrice);
-            if (!r.transactionSuccess()) {
-                plugin.debug("Economy transaction failed: " + r.errorMessage);
-                executor.sendMessage(messageRegistry.getMessage(Message.ERROR_OCCURRED, new Replacement(Placeholder.ERROR, r.errorMessage)));
-                return;
-            }
-        }
-
-        ShopContainer.rememberVerticalDisplayFacing(
-                plugin,
-                location.getBlock(),
-                executor.getFacing().getOppositeFace());
-        shop.create(true);
-
-        plugin.debug("Shop created");
-        shopUtils.addShop(shop, true);
-
-        Message message = shopType == ShopType.ADMIN ? Message.ADMIN_SHOP_CREATED : Message.SHOP_CREATED;
-        executor.sendMessage(messageRegistry.getMessage(message, new Replacement(Placeholder.CREATION_PRICE, creationPrice)));
+        fees.create(executor, new Shop(plugin, executor, product, location, buyPrice, sellPrice, shopType));
     }
 
     /**
@@ -537,33 +481,7 @@ public class ShopInteractListener implements Listener {
             return;
         }
 
-        plugin.debug(executor.getName() + " is removing " + shop.getVendor().getName() + "'s shop (#" + shop.getID() + ")");
-        ShopRemoveEvent event = new ShopRemoveEvent(executor, shop);
-        Bukkit.getPluginManager().callEvent(event);
-        if (event.isCancelled()) {
-            plugin.debug("Remove event cancelled (#" + shop.getID() + ")");
-            return;
-        }
-
-        double creationPrice = shop.getShopType() == ShopType.ADMIN ? Config.shopCreationPriceAdmin : Config.shopCreationPriceNormal;
-        if (creationPrice > 0 && Config.refundShopCreation && executor.getUniqueId().equals(shop.getVendor().getUniqueId())) {
-            EconomyResponse r = plugin.getEconomy().depositPlayer(executor, shop.getLocation().getWorld().getName(), creationPrice);
-            if (!r.transactionSuccess()) {
-                plugin.debug("Economy transaction failed: " + r.errorMessage);
-                executor.sendMessage(messageRegistry.getMessage(Message.ERROR_OCCURRED,
-                        new Replacement(Placeholder.ERROR, r.errorMessage)));
-                executor.sendMessage(messageRegistry.getMessage(Message.SHOP_REMOVED_REFUND,
-                        new Replacement(Placeholder.CREATION_PRICE, 0)));
-            } else {
-                executor.sendMessage(messageRegistry.getMessage(Message.SHOP_REMOVED_REFUND,
-                        new Replacement(Placeholder.CREATION_PRICE, creationPrice)));
-            }
-        } else {
-            executor.sendMessage(messageRegistry.getMessage(Message.SHOP_REMOVED));
-        }
-
-        shopUtils.removeShop(shop, true);
-        plugin.debug("Removed shop (#" + shop.getID() + ")");
+        ShopFees.remove(plugin, executor, shop);
     }
 
     private Inventory getShopInventory(Player executor, Shop shop) {
@@ -605,530 +523,306 @@ public class ShopInteractListener implements Listener {
         if (inventory == null) {
             return;
         }
-        executor.openInventory(inventory);
+        if (shopUtils.getShopByInventory(inventory) != shop || stockDenied(shop, executor)
+                || executor.openInventory(inventory) == null) return;
         plugin.debug("Opened shop (#" + shop.getID() + ")");
         if (message) executor.sendMessage(messageRegistry.getMessage(Message.OPENED_SHOP,
                 new Replacement(Placeholder.VENDOR, shop.getVendor().getName())));
     }
 
-    /**
-     * A player buys from a shop
-     * @param executor Player, who executed the command and will buy the product
-     * @param shop Shop, from which the player buys
-     * @param stack Whether a whole stack should be bought
-     */
-    private void buy(Player executor, final Shop shop, boolean stack) {
-        final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
-
-        AutoSellPurchaseGuard.Result autoSell = autoSellPurchaseGuard.check(executor);
-        if (autoSell != AutoSellPurchaseGuard.Result.ALLOWED) {
-            tradeConfirmations.clear(executor.getUniqueId());
-            Message message = switch (autoSell) {
-                case ENABLED -> Message.AUTOSELL_BUY_BLOCKED;
-                case BUSY -> Message.AUTOSELL_BUY_BUSY;
-                default -> Message.AUTOSELL_BUY_UNAVAILABLE;
-            };
-            executor.sendMessage(messageRegistry.getMessage(message));
-            TradeFeedback.failure(executor, shop);
+    private void requestTrade(Player player, Shop shop, Block block, boolean buying, boolean stack) {
+        if (hasPendingTrade(player.getUniqueId()) || pendingShops.contains(shop.getID()) || shopUtils.isRemoving(shop)) {
+            error(player, "Trade in progress");
+            return;
+        }
+        double unitOffer = buying ? shop.getBuyPrice() : shop.getSellPrice();
+        int bundle = shop.getProduct().getAmount();
+        if (!Double.isFinite(unitOffer) || unitOffer <= 0 || bundle <= 0) {
+            deny(player, shop, buying ? Message.BUYING_DISABLED : Message.SELLING_DISABLED);
+            return;
+        }
+        if (!player.hasPermission(buying ? Permissions.BUY : Permissions.SELL)) {
+            deny(player, shop, buying ? Message.NO_PERMISSION_BUY : Message.NO_PERMISSION_SELL);
+            return;
+        }
+        if (!allowedAt(player, shop, block)) {
+            deny(player, shop, buying ? Message.NO_PERMISSION_BUY_HERE : Message.NO_PERMISSION_SELL_HERE);
+            return;
+        }
+        if (buying && !purchaseAllowed(player, shop)) return;
+        Inventory stock = getShopInventory(player, shop);
+        if (stock == null) return;
+        boolean admin = shop.getShopType() == ShopType.ADMIN;
+        ItemStack item = shop.getProduct().getItemStack();
+        int requested = stack ? item.getMaxStackSize() : bundle;
+        int available = buying && admin ? requested : Utils.getAmount(buying ? stock : player.getInventory(), item);
+        int minimum = Config.autoCalculateItemAmount ? 1 : requested;
+        if (available < minimum) {
+            deny(player, shop, buying ? Message.OUT_OF_STOCK : Message.NOT_ENOUGH_ITEMS);
+            if (buying) notifyVendor(shop, null, Message.VENDOR_OUT_OF_STOCK,
+                    new Replacement(Placeholder.AMOUNT, String.valueOf(bundle)),
+                    new Replacement(Placeholder.ITEM_NAME, shop.getProduct().getLocalizedName()));
+            return;
+        }
+        int capacity = !buying && admin ? requested : Utils.getFreeSpaceForItem(buying ? player.getInventory() : stock, item);
+        if (capacity < minimum) {
+            deny(player, shop, buying ? Message.NOT_ENOUGH_INVENTORY_SPACE : Message.CHEST_NOT_ENOUGH_INVENTORY_SPACE);
             return;
         }
 
-        plugin.debug(executor.getName() + " is buying (#" + shop.getID() + ")");
-
-        ItemStack itemStack = shop.getProduct().getItemStack();
-        int amount = shop.getProduct().getAmount();
-        if (stack) amount = itemStack.getMaxStackSize();
-
-        String worldName = shop.getLocation().getWorld().getName();
-
-        double price = shop.getBuyPrice();
-        if (stack) price = (price / shop.getProduct().getAmount()) * amount;
-
-        if (econ.getBalance(executor, worldName) >= price || Config.autoCalculateItemAmount) {
-
-            int amountForMoney = (int) (amount / price * econ.getBalance(executor, worldName));
-
-            if (amountForMoney == 0 && Config.autoCalculateItemAmount) {
-                executor.sendMessage(messageRegistry.getMessage(Message.NOT_ENOUGH_MONEY));
-                TradeFeedback.failure(executor, shop);
+        int amount = Math.min(requested, Math.min(available, capacity));
+        OfflinePlayer payer = buying ? player : admin ? null : shop.getVendor();
+        if (payer != null) {
+            double balance = econ.getBalance(payer, shop.getLocation().getWorld().getName());
+            if (!Double.isFinite(balance) || balance < 0) {
+                deny(player, shop, buying ? Message.NOT_ENOUGH_MONEY : Message.VENDOR_NOT_ENOUGH_MONEY);
                 return;
             }
-
-            plugin.debug(executor.getName() + " has enough money for " + amountForMoney + " item(s) (#" + shop.getID() + ")");
-
-            Inventory shopInventory = getShopInventory(executor, shop);
-            if (shopInventory == null) {
+            if (Config.autoCalculateItemAmount && balance < priceFor(unitOffer, bundle, amount)) {
+                amount = BigDecimal.valueOf(balance).multiply(BigDecimal.valueOf(bundle))
+                        .divideToIntegralValue(BigDecimal.valueOf(unitOffer))
+                        .min(BigDecimal.valueOf(amount)).intValueExact();
+            }
+            if (amount < minimum || balance < priceFor(unitOffer, bundle, amount)) {
+                deny(player, shop, buying ? Message.NOT_ENOUGH_MONEY : Message.VENDOR_NOT_ENOUGH_MONEY);
                 return;
             }
+        }
+        double price = priceFor(unitOffer, bundle, amount);
+        if (amount <= 0 || !Double.isFinite(price) || price <= 0) {
+            error(player, "Invalid trade amount or price");
+            return;
+        }
+        if (!confirmTrade(player, shop, buying ? TradeConfirmationGuard.Direction.BUY
+                : TradeConfirmationGuard.Direction.SELL, stack, amount, price)) return;
+        if (!shop.hasId() || !database.isInitialized() || database.isShopHeld(shop.getID())) {
+            error(player, "Shop storage is unavailable");
+            return;
+        }
+        var product = new ShopProduct(item, amount);
+        var receipt = TradeReceipt.capture(plugin, player, shop, product, price, buying ? Type.BUY : Type.SELL);
+        new Trade(player, shop, block.getLocation(), stock, product, receipt).start();
+    }
 
-            int amountForChestItems = Utils.getAmount(shopInventory, itemStack);
+    private static double priceFor(double price, int bundle, int amount) {
+        // A decimal quote such as 0.30 for three items must stay 0.20 for two.
+        return bundle == amount ? price : BigDecimal.valueOf(price).multiply(BigDecimal.valueOf(amount))
+                .divide(BigDecimal.valueOf(bundle), MathContext.DECIMAL128).doubleValue();
+    }
 
-            if (amountForChestItems == 0 && shop.getShopType() != ShopType.ADMIN) {
-                executor.sendMessage(messageRegistry.getMessage(Message.OUT_OF_STOCK));
-                TradeFeedback.failure(executor, shop);
-                return;
-            }
+    private boolean purchaseAllowed(Player player, Shop shop) {
+        var decision = autoSellPurchaseGuard.check(player);
+        if (decision == AutoSellPurchaseGuard.Result.ALLOWED) return true;
+        tradeConfirmations.clear(player.getUniqueId());
+        deny(player, shop, switch (decision) {
+            case ENABLED -> Message.AUTOSELL_BUY_BLOCKED;
+            case BUSY -> Message.AUTOSELL_BUY_BUSY;
+            default -> Message.AUTOSELL_BUY_UNAVAILABLE;
+        });
+        return false;
+    }
 
-            ItemStack product = new ItemStack(itemStack);
-            if (stack) product.setAmount(amount);
+    private void deny(Player player, Shop shop, Message message) {
+        player.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(message));
+        TradeFeedback.failure(player, shop);
+    }
 
-            Inventory inventory = executor.getInventory();
+    private void error(Player player, String reason) {
+        player.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(
+                Message.ERROR_OCCURRED, new Replacement(Placeholder.ERROR, reason)));
+    }
 
-            int freeSpace = Utils.getFreeSpaceForItem(inventory, product);
+    static boolean sameInventory(Inventory first, Inventory second) {
+        if (first instanceof DoubleChestInventory a && second instanceof DoubleChestInventory b) {
+            return a.getLeftSide().equals(b.getLeftSide()) && a.getRightSide().equals(b.getRightSide());
+        }
+        return first != null && first.equals(second);
+    }
 
-            if (freeSpace == 0) {
-                executor.sendMessage(messageRegistry.getMessage(Message.NOT_ENOUGH_INVENTORY_SPACE));
-                TradeFeedback.failure(executor, shop);
-                return;
-            }
+    /** The receipt is the only part sent to JDBC. Every continuation here runs on the server thread. */
+    private final class Trade {
+        private final Player player;
+        private final Shop shop;
+        private final Location clicked;
+        private final Location anchor;
+        private final ShopTerms terms;
+        private final Inventory quotedStock;
+        private final Inventory quotedBag;
+        private final ShopProduct product;
+        private final TradeReceipt receipt;
+        private final boolean buying;
+        private final long started = System.nanoTime();
+        private boolean invalidated;
+        private boolean consumed;
 
-            int newAmount = amount;
+        Trade(Player player, Shop shop, Location clicked, Inventory stock, ShopProduct product, TradeReceipt receipt) {
+            this.player = player;
+            quotedStock = stock;
+            quotedBag = player.getInventory();
+            this.shop = shop;
+            this.clicked = clicked;
+            this.product = product;
+            this.receipt = receipt;
+            buying = receipt.type() == TradeReceipt.Action.BUY;
+            anchor = shop.getLocation().clone();
+            terms = ShopTerms.from(shop);
+        }
 
-            if (Config.autoCalculateItemAmount) {
-                if (shop.getShopType() == ShopType.ADMIN)
-                    newAmount = Math.min(amountForMoney, freeSpace);
-                else
-                    newAmount = Math.min(Math.min(amountForMoney, amountForChestItems), freeSpace);
-            }
-
-            if (newAmount > amount) newAmount = amount;
-
-            ShopProduct newProduct = new ShopProduct(product, newAmount);
-            double newPrice = (price / amount) * newAmount;
-
-            if (freeSpace >= newAmount) {
-                plugin.debug(executor.getName() + " has enough inventory space for " + freeSpace + " items (#" + shop.getID() + ")");
-
-                if (!confirmTrade(
-                        executor,
-                        shop,
-                        TradeConfirmationGuard.Direction.BUY,
-                        stack,
-                        newAmount,
-                        newPrice)) {
-                    return;
-                }
-
-                EconomyResponse r = econ.withdrawPlayer(executor, worldName, newPrice);
-
-                if (r.transactionSuccess()) {
-                    EconomyResponse r2 = (shop.getShopType() != ShopType.ADMIN) ? econ.depositPlayer(shop.getVendor(), worldName, newPrice) : null;
-
-                    if (r2 != null) {
-                        if (r2.transactionSuccess()) {
-                            ShopBuySellEvent event = new ShopBuySellEvent(executor, shop, ShopBuySellEvent.Type.BUY, newAmount, newPrice);
-                            Bukkit.getPluginManager().callEvent(event);
-
-                            if (event.isCancelled()) {
-                                econ.depositPlayer(executor, worldName, newPrice);
-                                econ.withdrawPlayer(shop.getVendor(), worldName, newPrice);
-                                plugin.debug("Buy event cancelled (#" + shop.getID() + ")");
-                                TradeFeedback.failure(executor, shop);
-                                return;
-                            }
-
-                            database.logEconomy(executor, shop, newProduct, newPrice, ShopBuySellEvent.Type.BUY, null);
-
-                            addToInventory(inventory, newProduct);
-                            removeFromInventory(shopInventory, newProduct);
-                            executor.updateInventory();
-
-                            new BukkitRunnable() {
-                                @Override
-                                public void run() {
-                                    if (plugin.getHologramFormat().isDynamic()) {
-                                        shop.updateHologramText();
-                                    }
-                                }
-                            }.runTaskLater(plugin, 1L);
-
-                            String vendorName = (shop.getVendor().getName() == null ? shop.getVendor().getUniqueId().toString() : shop.getVendor().getName());
-                            executor.sendMessage(messageRegistry.getMessage(Message.BUY_SUCCESS, new Replacement(Placeholder.AMOUNT, String.valueOf(newAmount)),
-                                    new Replacement(Placeholder.ITEM_NAME, newProduct.getLocalizedName()), new Replacement(Placeholder.BUY_PRICE, String.valueOf(newPrice)),
-                                    new Replacement(Placeholder.VENDOR, vendorName)));
-                            TradeFeedback.success(executor, shop);
-
-                            plugin.debug(executor.getName() + " successfully bought (#" + shop.getID() + ")");
-
-                            if (shop.getVendor().isOnline() && Config.enableVendorMessages) {
-                                shop.getVendor().getPlayer().sendMessage(messageRegistry.getMessage(Message.SOMEONE_BOUGHT, new Replacement(Placeholder.AMOUNT, String.valueOf(newAmount)),
-                                        new Replacement(Placeholder.ITEM_NAME, newProduct.getLocalizedName()), new Replacement(Placeholder.BUY_PRICE, String.valueOf(newPrice)),
-                                        new Replacement(Placeholder.PLAYER, executor.getName())));
-                            } else if(!shop.getVendor().isOnline() && Config.enableVendorBungeeMessages){
-                                String message = messageRegistry.getMessage(Message.SOMEONE_BOUGHT, new Replacement(Placeholder.AMOUNT, String.valueOf(newAmount)),
-                                        new Replacement(Placeholder.ITEM_NAME, newProduct.getLocalizedName()), new Replacement(Placeholder.BUY_PRICE, String.valueOf(newPrice)),
-                                        new Replacement(Placeholder.PLAYER, executor.getName()));
-                                sendBungeeMessage(shop.getVendor().getName(),message);
-                            }
-
-                        } else {
-                            plugin.debug("Economy transaction failed (r2): " + r2.errorMessage + " (#" + shop.getID() + ")");
-                            executor.sendMessage(messageRegistry.getMessage(Message.ERROR_OCCURRED, new Replacement(Placeholder.ERROR, r2.errorMessage)));
-                            econ.withdrawPlayer(shop.getVendor(), worldName, newPrice);
-                            econ.depositPlayer(executor, worldName, newPrice);
-                            TradeFeedback.failure(executor, shop);
-                        }
-                    } else {
-                        ShopBuySellEvent event = new ShopBuySellEvent(executor, shop, ShopBuySellEvent.Type.BUY, newAmount, newPrice);
-                        Bukkit.getPluginManager().callEvent(event);
-
-                        if (event.isCancelled()) {
-                            econ.depositPlayer(executor, worldName, newPrice);
-                            plugin.debug("Buy event cancelled (#" + shop.getID() + ")");
-                            TradeFeedback.failure(executor, shop);
+        void start() {
+            pendingTrades.put(receipt.customer(), this);
+            pendingShops.add(receipt.shopId());
+            try {
+                database.reserveTrade(receipt, new Callback<>(plugin) {
+                    @Override public void onResult(Boolean reserved) {
+                        if (consumed || pendingTrades.get(receipt.customer()) != Trade.this) return;
+                        consumed = true;
+                        if (!reserved) {
+                            release();
+                            if (player.isOnline()) error(player, "Shop or account has a pending trade");
                             return;
                         }
-
-                        database.logEconomy(executor, shop, newProduct, newPrice, ShopBuySellEvent.Type.BUY, null);
-
-                        addToInventory(inventory, newProduct);
-                        executor.updateInventory();
-
-                        new BukkitRunnable() {
-                            @Override
-                            public void run() {
-                                if (plugin.getHologramFormat().isDynamic()) {
-                                    shop.updateHologramText();
-                                }
-                            }
-                        }.runTaskLater(plugin, 1L);
-
-                        executor.sendMessage(messageRegistry.getMessage(Message.BUY_SUCCESS_ADMIN, new Replacement(Placeholder.AMOUNT, String.valueOf(newAmount)),
-                                new Replacement(Placeholder.ITEM_NAME, newProduct.getLocalizedName()), new Replacement(Placeholder.BUY_PRICE, String.valueOf(newPrice))));
-                        TradeFeedback.success(executor, shop);
-
-                        plugin.debug(executor.getName() + " successfully bought (#" + shop.getID() + ")");
+                        complete();
                     }
-                } else {
-                    plugin.debug("Economy transaction failed (r): " + r.errorMessage + " (#" + shop.getID() + ")");
-                    executor.sendMessage(messageRegistry.getMessage(Message.ERROR_OCCURRED, new Replacement(Placeholder.ERROR, r.errorMessage)));
-                    econ.depositPlayer(executor, worldName, newPrice);
-                    TradeFeedback.failure(executor, shop);
-                }
-            } else {
-                executor.sendMessage(messageRegistry.getMessage(Message.NOT_ENOUGH_INVENTORY_SPACE));
-                TradeFeedback.failure(executor, shop);
+
+                    @Override public void onError(Throwable cause) { storageFailure("reservation", cause); }
+                });
+            } catch (RuntimeException failure) {
+                storageFailure("reservation", failure);
             }
-        } else {
-            executor.sendMessage(messageRegistry.getMessage(Message.NOT_ENOUGH_MONEY));
-            TradeFeedback.failure(executor, shop);
+        }
+
+        private boolean valid() {
+            if (invalidated || System.nanoTime() - started > 10_000_000_000L
+                    || !ShopFees.current(plugin, econ, database)
+                    || !player.isOnline() || player.isDead() || !player.getUniqueId().equals(receipt.customer())
+                    || player.getGameMode() == GameMode.CREATIVE || player.getGameMode() == GameMode.SPECTATOR
+                    || !player.hasPermission(buying ? Permissions.BUY : Permissions.SELL)
+                    || !clicked.isWorldLoaded() || player.getWorld() != clicked.getWorld()
+                    || player.getLocation().distanceSquared(clicked) > 64
+                    || !clicked.getWorld().isChunkLoaded(clicked.getBlockX() >> 4, clicked.getBlockZ() >> 4)
+                    || !anchor.getWorld().isChunkLoaded(anchor.getBlockX() >> 4, anchor.getBlockZ() >> 4)
+                    || shopUtils.isRemoving(shop) || shopUtils.getShop(clicked) != shop || shopUtils.getShop(anchor) != shop
+                    || !anchor.equals(shop.getLocation()) || !shop.hasId() || shop.getID() != receipt.shopId()
+                    || !sameInventory(quotedStock, shop.getInventory()) || !sameInventory(quotedBag, player.getInventory())
+                    || !shop.getVendor().getUniqueId().equals(receipt.vendor())
+                    || (shop.getShopType() == ShopType.ADMIN) != receipt.admin()
+                    || !terms.equals(ShopTerms.from(shop))
+                    || !shop.getProduct().getItemStack().equals(product.getItemStack())
+                    || advertisingLocked(receipt.customer()) || ClickType.getPlayerClickType(player) != null) return false;
+            if (unauthorized(player)) return false;
+            return allowedAt(player, shop, clicked.getBlock()) && (!buying || purchaseAllowed(player, shop));
+        }
+
+        private TradeSettlement.Result execute() {
+            if (!valid()) return new TradeSettlement.Result(FAILED, "stale");
+            Inventory stock = quotedStock;
+            if (shopUtils.getShopByInventory(stock) != shop) {
+                return new TradeSettlement.Result(FAILED, "container");
+            }
+            Inventory chest = receipt.admin() ? null : stock;
+            Inventory bag = quotedBag;
+            var items = InventoryTransfer.plan(buying ? chest : bag, buying ? bag : chest,
+                    product.getItemStack(), receipt.amount());
+            if (items.isEmpty()) return new TradeSettlement.Result(FAILED, "inventory");
+            OfflinePlayer vendor = receipt.admin() ? null : shop.getVendor();
+            OfflinePlayer payer = buying ? player : vendor;
+            if (payer != null && !(econ.getBalance(payer, receipt.world()) >= receipt.price())) {
+                return new TradeSettlement.Result(FAILED, "balance");
+            }
+            // Give integrations a veto before the first payment or item write.
+            var event = new ShopBuySellEvent(player, shop, buying ? Type.BUY : Type.SELL, receipt.amount(), receipt.price());
+            Bukkit.getPluginManager().callEvent(event);
+            if (event.isCancelled()) return new TradeSettlement.Result(FAILED, "cancelled");
+            return TradeSettlement.settle(econ, payer, buying ? vendor : player, receipt.world(),
+                    receipt.price(), items.get(), this::valid);
+        }
+
+        private void complete() {
+            TradeSettlement.Result result;
+            try {
+                result = execute();
+            } catch (RuntimeException | LinkageError failure) {
+                plugin.debug(failure);
+                result = new TradeSettlement.Result(REVIEW, "exception");
+            }
+            persist(result);
+        }
+
+        private void persist(TradeSettlement.Result result) {
+            if (result.status() == REVIEW) {
+                plugin.getLogger().severe("Trade " + receipt.id() + " requires review at " + result.stage()
+                        + ". The shop and accounts remain held. Do not retry automatically.");
+            }
+            try {
+                database.finishTrade(receipt, result, new Callback<>(plugin) {
+                    @Override public void onResult(Void ignored) {
+                        release();
+                        if (result.status() == FINALIZED) {
+                            success();
+                        } else if (player.isOnline() && !invalidated) {
+                            error(player, switch (result.status()) {
+                                case REFUNDED -> "Trade reversed and payment refunded";
+                                case REVIEW -> "Ask staff to review trade " + receipt.id();
+                                default -> "Trade cancelled";
+                            });
+                            TradeFeedback.failure(player, shop);
+                        }
+                    }
+
+                    @Override public void onError(Throwable cause) { storageFailure(result.toString(), cause); }
+                });
+            } catch (RuntimeException failure) {
+                storageFailure(result.toString(), failure);
+            }
+        }
+
+        private void release() {
+            if (pendingTrades.remove(receipt.customer(), this)) pendingShops.remove(receipt.shopId());
+        }
+
+        private void storageFailure(String stage, Throwable error) {
+            release();
+            plugin.debug(error);
+            plugin.getLogger().severe("Verify trade " + receipt.id() + " after storage failure at " + stage
+                    + ". Check the journal before any manual recovery.");
+            if (player.isOnline()) error(player, "Storage error. Ask staff to check trade " + receipt.id());
+        }
+
+        private void success() {
+            if (shopUtils.getShop(anchor) == shop && plugin.getHologramFormat().isDynamic()) {
+                shop.updateHologramText();
+            }
+            var quantity = new Replacement(Placeholder.AMOUNT, String.valueOf(receipt.amount()));
+            var item = new Replacement(Placeholder.ITEM_NAME, receipt.productName());
+            var price = new Replacement(buying ? Placeholder.BUY_PRICE : Placeholder.SELL_PRICE,
+                    String.valueOf(receipt.price()));
+            if (player.isOnline() && !invalidated) {
+                player.updateInventory();
+                Message message = buying
+                        ? receipt.admin() ? Message.BUY_SUCCESS_ADMIN : Message.BUY_SUCCESS
+                        : receipt.admin() ? Message.SELL_SUCCESS_ADMIN : Message.SELL_SUCCESS;
+                player.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(message,
+                        quantity, item, price, new Replacement(Placeholder.VENDOR, receipt.vendorName())));
+                TradeFeedback.success(player, shop);
+            }
+            if (!receipt.admin()) {
+                notifyVendor(shop, receipt.vendorName(), buying ? Message.SOMEONE_BOUGHT : Message.SOMEONE_SOLD,
+                        quantity, item, price, new Replacement(Placeholder.PLAYER, receipt.customerName()));
+            }
         }
     }
 
-    /**
-     * A player sells to a shop
-     * @param executor Player, who executed the command and will sell the product
-     * @param shop Shop, to which the player sells
-     */
-    private void sell(Player executor, final Shop shop, boolean stack) {
-        final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
-
-        plugin.debug(executor.getName() + " is selling (#" + shop.getID() + ")");
-
-        ItemStack itemStack = shop.getProduct().getItemStack();
-        int amount = shop.getProduct().getAmount();
-        if (stack) amount = itemStack.getMaxStackSize();
-
-        double price = shop.getSellPrice();
-        if (stack) price = (price / shop.getProduct().getAmount()) * amount;
-
-        String worldName = shop.getLocation().getWorld().getName();
-
-        if (shop.getShopType() == ShopType.ADMIN || econ.getBalance(shop.getVendor(), worldName) >= price || Config.autoCalculateItemAmount) {
-            int amountForMoney = 1;
-            
-            if (shop.getShopType() != ShopType.ADMIN) {
-                 amountForMoney = (int) (amount / price * econ.getBalance(shop.getVendor(), worldName));
-            }
-
-            plugin.debug("Vendor has enough money for " + amountForMoney + " item(s) (#" + shop.getID() + ")");
-
-            if (amountForMoney == 0 && Config.autoCalculateItemAmount && shop.getShopType() != ShopType.ADMIN) {
-                executor.sendMessage(messageRegistry.getMessage(Message.VENDOR_NOT_ENOUGH_MONEY));
-                TradeFeedback.failure(executor, shop);
-                return;
-            }
-
-            Inventory shopInventory = getShopInventory(executor, shop);
-            if (shopInventory == null) {
-                return;
-            }
-
-            int amountForItemCount = Utils.getAmount(executor.getInventory(), itemStack);
-
-            if (amountForItemCount == 0) {
-                executor.sendMessage(messageRegistry.getMessage(Message.NOT_ENOUGH_ITEMS));
-                TradeFeedback.failure(executor, shop);
-                return;
-            }
-
-            ItemStack product = new ItemStack(itemStack);
-            if (stack) product.setAmount(amount);
-
-            Inventory inventory = shopInventory;
-
-            int freeSpace = Utils.getFreeSpaceForItem(inventory, product);
-
-            if (freeSpace == 0 && shop.getShopType() != ShopType.ADMIN) {
-                executor.sendMessage(messageRegistry.getMessage(Message.CHEST_NOT_ENOUGH_INVENTORY_SPACE));
-                TradeFeedback.failure(executor, shop);
-                return;
-            }
-
-            int newAmount = amount;
-
-            if (Config.autoCalculateItemAmount) {
-                if (shop.getShopType() == ShopType.ADMIN)
-                    newAmount = amountForItemCount;
-                else
-                    newAmount = Math.min(Math.min(amountForMoney, amountForItemCount), freeSpace);
-            }
-
-            if (newAmount > amount) newAmount = amount;
-
-            ShopProduct newProduct = new ShopProduct(product, newAmount);
-            double newPrice = (price / amount) * newAmount;
-
-            if (freeSpace >= newAmount || shop.getShopType() == ShopType.ADMIN) {
-                plugin.debug("Chest has enough inventory space for " + freeSpace + " items (#" + shop.getID() + ")");
-
-                if (!confirmTrade(
-                        executor,
-                        shop,
-                        TradeConfirmationGuard.Direction.SELL,
-                        stack,
-                        newAmount,
-                        newPrice)) {
-                    return;
-                }
-
-                EconomyResponse r = econ.depositPlayer(executor, worldName, newPrice);
-
-                if (r.transactionSuccess()) {
-                    EconomyResponse r2 = (shop.getShopType() != ShopType.ADMIN) ? econ.withdrawPlayer(shop.getVendor(), worldName, newPrice) : null;
-
-                    if (r2 != null) {
-                        if (r2.transactionSuccess()) {
-                            ShopBuySellEvent event = new ShopBuySellEvent(executor, shop, ShopBuySellEvent.Type.SELL, newAmount, newPrice);
-                            Bukkit.getPluginManager().callEvent(event);
-
-                            if (event.isCancelled()) {
-                                econ.withdrawPlayer(executor, worldName, newPrice);
-                                econ.depositPlayer(shop.getVendor(), worldName, newPrice);
-                                plugin.debug("Sell event cancelled (#" + shop.getID() + ")");
-                                TradeFeedback.failure(executor, shop);
-                                return;
-                            }
-
-                            database.logEconomy(executor, shop, newProduct, newPrice, ShopBuySellEvent.Type.SELL, null);
-
-                            addToInventory(inventory, newProduct);
-                            removeFromInventory(executor.getInventory(), newProduct);
-                            executor.updateInventory();
-
-                            new BukkitRunnable() {
-                                @Override
-                                public void run() {
-                                    if (plugin.getHologramFormat().isDynamic()) {
-                                        shop.updateHologramText();
-                                    }
-                                }
-                            }.runTaskLater(plugin, 1L);
-
-                            String vendorName = (shop.getVendor().getName() == null ? shop.getVendor().getUniqueId().toString() : shop.getVendor().getName());
-                            executor.sendMessage(messageRegistry.getMessage(Message.SELL_SUCCESS, new Replacement(Placeholder.AMOUNT, String.valueOf(newAmount)),
-                                    new Replacement(Placeholder.ITEM_NAME, newProduct.getLocalizedName()), new Replacement(Placeholder.SELL_PRICE, String.valueOf(newPrice)),
-                                    new Replacement(Placeholder.VENDOR, vendorName)));
-                            TradeFeedback.success(executor, shop);
-
-                            plugin.debug(executor.getName() + " successfully sold (#" + shop.getID() + ")");
-
-                            if (shop.getVendor().isOnline() && Config.enableVendorMessages) {
-                                shop.getVendor().getPlayer().sendMessage(messageRegistry.getMessage(Message.SOMEONE_SOLD, new Replacement(Placeholder.AMOUNT, String.valueOf(newAmount)),
-                                        new Replacement(Placeholder.ITEM_NAME, newProduct.getLocalizedName()), new Replacement(Placeholder.SELL_PRICE, String.valueOf(newPrice)),
-                                        new Replacement(Placeholder.PLAYER, executor.getName())));
-                            } else if(!shop.getVendor().isOnline() && Config.enableVendorBungeeMessages){
-                                String message = messageRegistry.getMessage(Message.SOMEONE_SOLD, new Replacement(Placeholder.AMOUNT, String.valueOf(newAmount)),
-                                        new Replacement(Placeholder.ITEM_NAME, newProduct.getLocalizedName()), new Replacement(Placeholder.SELL_PRICE, String.valueOf(newPrice)),
-                                        new Replacement(Placeholder.PLAYER, executor.getName()));
-                                sendBungeeMessage(shop.getVendor().getName(),message);
-                            }
-
-                        } else {
-                            plugin.debug("Economy transaction failed (r2): " + r2.errorMessage + " (#" + shop.getID() + ")");
-                            executor.sendMessage(messageRegistry.getMessage(Message.ERROR_OCCURRED, new Replacement(Placeholder.ERROR, r2.errorMessage)));
-                            econ.withdrawPlayer(executor, worldName, newPrice);
-                            econ.depositPlayer(shop.getVendor(), worldName, newPrice);
-                            TradeFeedback.failure(executor, shop);
-                        }
-
-                    } else {
-                        ShopBuySellEvent event = new ShopBuySellEvent(executor, shop, ShopBuySellEvent.Type.SELL, newAmount, newPrice);
-                        Bukkit.getPluginManager().callEvent(event);
-
-                        if (event.isCancelled()) {
-                            econ.withdrawPlayer(executor, worldName, newPrice);
-                            plugin.debug("Sell event cancelled (#" + shop.getID() + ")");
-                            TradeFeedback.failure(executor, shop);
-                            return;
-                        }
-
-                        database.logEconomy(executor, shop, newProduct, newPrice, ShopBuySellEvent.Type.SELL, null);
-
-                        removeFromInventory(executor.getInventory(), newProduct);
-                        executor.updateInventory();
-
-                        new BukkitRunnable() {
-                            @Override
-                            public void run() {
-                                if (plugin.getHologramFormat().isDynamic()) {
-                                    shop.updateHologramText();
-                                }
-                            }
-                        }.runTaskLater(plugin, 1L);
-
-                        executor.sendMessage(messageRegistry.getMessage(Message.SELL_SUCCESS_ADMIN, new Replacement(Placeholder.AMOUNT, String.valueOf(newAmount)),
-                                new Replacement(Placeholder.ITEM_NAME, newProduct.getLocalizedName()), new Replacement(Placeholder.SELL_PRICE, String.valueOf(newPrice))));
-                        TradeFeedback.success(executor, shop);
-
-                        plugin.debug(executor.getName() + " successfully sold (#" + shop.getID() + ")");
-                    }
-
-                } else {
-                    plugin.debug("Economy transaction failed (r): " + r.errorMessage + " (#" + shop.getID() + ")");
-                    executor.sendMessage(messageRegistry.getMessage(Message.ERROR_OCCURRED, new Replacement(Placeholder.ERROR, r.errorMessage)));
-                    econ.withdrawPlayer(executor, worldName, newPrice);
-                    TradeFeedback.failure(executor, shop);
-                }
-
-            } else {
-                executor.sendMessage(messageRegistry.getMessage(Message.CHEST_NOT_ENOUGH_INVENTORY_SPACE));
-                TradeFeedback.failure(executor, shop);
-            }
-
-        } else {
-            executor.sendMessage(messageRegistry.getMessage(Message.VENDOR_NOT_ENOUGH_MONEY));
-            TradeFeedback.failure(executor, shop);
-        }
-    }
-
-    /**
-     * Adds items to an inventory
-     * @param inventory The inventory, to which the items will be added
-     * @param itemStack Items to add
-     * @return Whether all items were added to the inventory
-     */
-    private boolean addToInventory(Inventory inventory, ShopProduct product) {
-        plugin.debug("Adding items to inventory...");
-
-        HashMap<Integer, ItemStack> inventoryItems = new HashMap<>();
-        ItemStack itemStack = product.getItemStack();
-        int amount = product.getAmount();
-        int added = 0;
-
-        if (inventory instanceof PlayerInventory) {
-            inventoryItems.put(40, inventory.getItem(40));
-
-            for (int i = 0; i < 36; i++) {
-                inventoryItems.put(i, inventory.getItem(i));
-            }
-
-        } else {
-            for (int i = 0; i < inventory.getSize(); i++) {
-                inventoryItems.put(i, inventory.getItem(i));
+    private void notifyVendor(Shop shop, String name, Message key, Replacement... replacements) {
+        var owner = shop.getVendor();
+        var online = owner.getPlayer();
+        if (online != null && Config.enableVendorMessages) {
+            online.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(key, replacements));
+        } else if (online == null && Config.enableVendorBungeeMessages) {
+            if (name == null) name = new LocalOwnerNames(plugin).apply(owner.getUniqueId());
+            if (name != null && !name.equals(owner.getUniqueId().toString())) {
+                sendBungeeMessage(name, plugin.getLanguageManager().getMessageRegistry().getMessage(key, replacements));
             }
         }
-
-        slotLoop:
-        for (int slot : inventoryItems.keySet()) {
-            while (added < amount) {
-                ItemStack item = inventory.getItem(slot);
-
-                if (item != null && item.getType() != Material.AIR) {
-                    if (Utils.isItemSimilar(item, itemStack)) {
-                        if (item.getAmount() != item.getMaxStackSize()) {
-                            ItemStack newItemStack = new ItemStack(item);
-                            newItemStack.setAmount(item.getAmount() + 1);
-                            inventory.setItem(slot, newItemStack);
-                            added++;
-                        } else {
-                            continue slotLoop;
-                        }
-                    } else {
-                        continue slotLoop;
-                    }
-                } else {
-                    ItemStack newItemStack = new ItemStack(itemStack);
-                    newItemStack.setAmount(1);
-                    inventory.setItem(slot, newItemStack);
-                    added++;
-                }
-            }
-        }
-
-        return (added == amount);
-    }
-
-    /**
-     * Removes items to from an inventory
-     * @param inventory The inventory, from which the items will be removed
-     * @param itemStack Items to remove
-     * @return Whether all items were removed from the inventory
-     */
-    private boolean removeFromInventory(Inventory inventory, ShopProduct product) {
-        plugin.debug("Removing items from inventory...");
-
-        HashMap<Integer, ItemStack> inventoryItems = new HashMap<>();
-        ItemStack itemStack = product.getItemStack();
-        int amount = product.getAmount();
-        int removed = 0;
-
-        if (inventory instanceof PlayerInventory) {
-            inventoryItems.put(40, inventory.getItem(40));
-
-            for (int i = 0; i < 36; i++) {
-                inventoryItems.put(i, inventory.getItem(i));
-            }
-
-        } else {
-            for (int i = 0; i < inventory.getSize(); i++) {
-                inventoryItems.put(i, inventory.getItem(i));
-            }
-        }
-
-        slotLoop:
-        for (int slot : inventoryItems.keySet()) {
-            while (removed < amount) {
-                ItemStack item = inventory.getItem(slot);
-
-                if (item != null && item.getType() != Material.AIR) {
-                    if (Utils.isItemSimilar(item, itemStack)) {
-                        if (item.getAmount() > 0) {
-                            int newAmount = item.getAmount() - 1;
-
-                            ItemStack newItemStack = new ItemStack(item);
-                            newItemStack.setAmount(newAmount);
-
-                            if (newAmount == 0)
-                                inventory.setItem(slot, null);
-                            else
-                                inventory.setItem(slot, newItemStack);
-
-                            removed++;
-                        } else {
-                            continue slotLoop;
-                        }
-                    } else {
-                        continue slotLoop;
-                    }
-                } else {
-                    continue slotLoop;
-                }
-
-            }
-        }
-
-        return (removed == amount);
     }
 
     public void sendBungeeMessage(String player, String message) {
@@ -1141,10 +835,8 @@ public class ShopInteractListener implements Listener {
             out.writeUTF(message);
 
             if (!plugin.getServer().getOnlinePlayers().isEmpty()) {
-                plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-                    Player p = plugin.getServer().getOnlinePlayers().iterator().next();
-                    p.sendPluginMessage(plugin, "BungeeCord", b.toByteArray());
-                });
+                Player p = plugin.getServer().getOnlinePlayers().iterator().next();
+                p.sendPluginMessage(plugin, "BungeeCord", b.toByteArray());
             }
         } catch (Exception e) {
             plugin.debug("Failed to send bungee message");

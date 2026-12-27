@@ -46,14 +46,14 @@ final class StorefrontDisplayIcon {
                     entity.setInterpolationDuration(StorefrontDisplayEffects.UPDATE_INTERVAL_TICKS);
                     entity.setDisplayWidth(DISPLAY_BOUND);
                     entity.setDisplayHeight(DISPLAY_BOUND);
-                    entity.setItemStack(new ItemStack(material));
+                    entity.setItemStack(ItemStack.of(material));
                 });
         this.animationPhase = StorefrontDisplayEffects.phaseFor(ownerId);
     }
 
     void refresh(Material material, Location location, long elapsedTicks) {
         if (display.getItemStack().getType() != material) {
-            display.setItemStack(new ItemStack(material));
+            display.setItemStack(ItemStack.of(material));
         }
         display.teleport(location);
         applyAnimation(elapsedTicks);

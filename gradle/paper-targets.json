@@ -1,0 +1,16 @@
+{
+  "version": "26.4.1",
+  "channel": "BETA",
+  "compatibility": {
+    "build": 90,
+    "sha256": "4fe63c65668d856c61fb827bdeaaad4388b3ef42a5ee7be0b49bf7aebe0dc52d"
+  },
+  "library": {
+    "build": 91,
+    "sha256": "c96f71504de828fc0faa5999668722d7b9c895959880eb29661a35916200ca8f"
+  },
+  "reviewedOnly": {
+    "build": 92,
+    "sha256": "e8771bf0b351d6c88977b00e019ce9f3a1c0ccbb7b0f2b42afefd99917cdceda"
+  }
+}

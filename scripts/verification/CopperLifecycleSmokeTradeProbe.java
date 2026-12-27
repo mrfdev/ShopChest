@@ -52,11 +52,45 @@ public final class CopperLifecycleSmokeTradeProbe {
     private final List<String> messages = new ArrayList<>();
     private int assertions;
 
-    public static int verify(JavaPlugin fixture, ShopChest plugin, Shop shop) {
-        return new CopperLifecycleSmokeTradeProbe().run(fixture, plugin, shop);
+    private JavaPlugin fixture;
+    private ShopInteractListener handler;
+    private java.util.function.Consumer<Throwable> failed;
+    private Runnable cleanup = () -> {};
+    private boolean cancel, revoke, dead, rejectWrite, distant, sneaking;
+    private de.epiceric.shopchest.advertising.AdvertisingFeature advertising;
+    private boolean ownsAdvertisingLock;
+
+    public static void verify(JavaPlugin fixture, ShopChest plugin, Shop shop, boolean extended,
+                              java.util.function.IntConsumer done, java.util.function.Consumer<Throwable> failed) {
+        var probe = new CopperLifecycleSmokeTradeProbe();
+        probe.fixture = fixture;
+        probe.failed = failed;
+        probe.guarded(() -> probe.run(plugin, shop, extended, done));
     }
 
-    private int run(JavaPlugin fixture, ShopChest plugin, Shop shop) {
+    private void guarded(Runnable next) {
+        try {
+            next.run();
+        } catch (Throwable failure) {
+            cleanup.run();
+            failed.accept(failure);
+        }
+    }
+
+    private void settled(Runnable next) {
+        require(handler.hasPendingTrade(BUYER), "Confirmed trade reserves its server session");
+        poll(240, next);
+    }
+
+    private void poll(int attempts, Runnable next) {
+        Bukkit.getScheduler().runTaskLater(fixture, () -> guarded(() -> {
+            require(attempts > 0, "Asynchronous trade reached a terminal state");
+            if (handler.hasPendingTrade(BUYER)) poll(attempts - 1, next);
+            else next.run();
+        }), 1L);
+    }
+
+    private void run(ShopChest plugin, Shop shop, boolean extended, java.util.function.IntConsumer done) {
         require(Bukkit.isPrimaryThread(), "Trade probe runs on the server thread");
         require(Bukkit.getOnlinePlayers().isEmpty(), "Synthetic trades require no connected players");
         require(shop.getLocation().getWorld().getName().equals("stable-fixture"), "Disposable world only");
@@ -71,37 +105,54 @@ public final class CopperLifecycleSmokeTradeProbe {
         Inventory backing = Bukkit.createInventory(null, 45);
         PlayerInventory inventory = playerInventory(backing);
         Player player = player(shop, inventory);
-        ShopInteractListener handler = registeredHandler(plugin);
+        handler = registeredHandler(plugin);
         Listener observer = new Listener() { };
+        Bukkit.getPluginManager().registerEvent(ShopBuySellEvent.class, observer, EventPriority.HIGH,
+                (listener, event) -> {
+                    if (cancel && event instanceof ShopBuySellEvent trade && trade.getPlayer() == player) {
+                        trade.setCancelled(true);
+                    }
+                }, fixture);
         Bukkit.getPluginManager().registerEvent(ShopBuySellEvent.class, observer, EventPriority.MONITOR,
                 (listener, event) -> {
                     if (event instanceof ShopBuySellEvent trade && trade.getPlayer() == player) events.add(trade);
                 }, fixture);
 
+        advertising = plugin.getAdvertisingFeature();
+        boolean partial = Config.autoCalculateItemAmount;
         boolean worldGuard = Config.enableWorldGuardIntegration;
         boolean confirmation = Config.confirmShopping;
         int cooldown = Config.tradeInteractionCooldownMillis;
-        try {
-            // Synchronous scope only: isolate player-boundary adapters and pacing,
-            // leaving ShopChest's actual trade, item, event, and economy code intact.
-            Config.enableWorldGuardIntegration = false;
-            Config.confirmShopping = false;
-            Config.tradeInteractionCooldownMillis = 0;
-            Inventory stock = Objects.requireNonNull(shop.getInventory());
-            ItemStack item = shop.getProduct().getItemStack();
-            int amount = shop.getProduct().getAmount();
-            ItemStack[] originalStock = snapshot(stock);
-            int originalCount = Utils.getAmount(stock, item);
-            require(originalCount >= amount, "Enough authoritative stock for the positive trade");
-            String world = shop.getLocation().getWorld().getName();
-            double originalBuyerBalance = economy.getBalance(player, world);
-            double originalOwnerBalance = economy.getBalance(shop.getVendor(), world);
-            fund(economy, player, world, shop.getBuyPrice() * 4 + 100);
-            fund(economy, shop.getVendor(), world, shop.getSellPrice() * 4 + 100);
-            double buyerBefore = economy.getBalance(player, world);
-            double ownerBefore = economy.getBalance(shop.getVendor(), world);
+        cleanup = () -> {
+            if (ownsAdvertisingLock) advertising.unlockPurchase(BUYER);
+            Config.autoCalculateItemAmount = partial;
+            Config.enableWorldGuardIntegration = worldGuard;
+            Config.confirmShopping = confirmation;
+            Config.tradeInteractionCooldownMillis = cooldown;
+            HandlerList.unregisterAll(observer);
+        };
+        // Isolated fixture only, no connected players. Keep the synthetic permission
+        // adapter in force until both JDBC callbacks have completed.
+        Config.enableWorldGuardIntegration = false;
+        Config.confirmShopping = false;
+        Config.tradeInteractionCooldownMillis = 0;
+        Inventory stock = Objects.requireNonNull(shop.getInventory());
+        ItemStack item = shop.getProduct().getItemStack();
+        int amount = shop.getProduct().getAmount();
+        ItemStack[] originalStock = snapshot(stock);
+        int originalCount = Utils.getAmount(stock, item);
+        require(originalCount >= amount, "Enough authoritative stock for the positive trade");
+        String world = shop.getLocation().getWorld().getName();
+        double originalBuyerBalance = economy.getBalance(player, world);
+        double originalOwnerBalance = economy.getBalance(shop.getVendor(), world);
+        fund(economy, player, world, shop.getBuyPrice() * 4 + 100);
+        fund(economy, shop.getVendor(), world, shop.getSellPrice() * 4 + 100);
+        double buyerBefore = economy.getBalance(player, world);
+        double ownerBefore = economy.getBalance(shop.getVendor(), world);
 
-            interact(handler, player, shop, true);
+        interact(handler, player, shop, true);
+        interact(handler, player, shop, true); // Rapid duplicate cannot queue a second settlement.
+        settled(() -> {
             assertEvent(0, ShopBuySellEvent.Type.BUY, shop, amount, shop.getBuyPrice());
             require(Utils.getAmount(stock, item) == originalCount - amount, "Buy removes exact matching stock");
             require(Utils.getAmount(inventory, item) == amount, "Buy delivers exact component-rich product");
@@ -113,69 +164,153 @@ public final class CopperLifecycleSmokeTradeProbe {
             require(nonProductContentsEqual(originalStock, snapshot(stock), item), "Buy preserves unrelated metadata stock");
 
             interact(handler, player, shop, false);
-            assertEvent(1, ShopBuySellEvent.Type.SELL, shop, amount, shop.getSellPrice());
-            require(Utils.getAmount(inventory, item) == 0 && total(inventory) == 0, "Sell consumes only delivered items");
-            require(Arrays.equals(originalStock, snapshot(stock)), "Buy/sell round trip restores exact stock naturally");
-            double buyerAfter = buyerBefore - shop.getBuyPrice() + shop.getSellPrice();
-            double ownerAfter = ownerBefore + shop.getBuyPrice() - shop.getSellPrice();
-            balance(economy, player, world, buyerAfter, "Sell credits the customer");
-            balance(economy, shop.getVendor(), world, ownerAfter, "Sell debits the owner");
-            require(economy.getBalance(player, world) + economy.getBalance(shop.getVendor(), world)
-                    == buyerBefore + ownerBefore, "Sell conserves combined balances");
+            settled(() -> {
+                assertEvent(1, ShopBuySellEvent.Type.SELL, shop, amount, shop.getSellPrice());
+                require(Utils.getAmount(inventory, item) == 0 && total(inventory) == 0, "Sell consumes only delivered items");
+                require(Arrays.equals(originalStock, snapshot(stock)), "Buy/sell round trip restores exact stock naturally");
+                double buyerAfter = buyerBefore - shop.getBuyPrice() + shop.getSellPrice();
+                double ownerAfter = ownerBefore + shop.getBuyPrice() - shop.getSellPrice();
+                balance(economy, player, world, buyerAfter, "Sell credits the customer");
+                balance(economy, shop.getVendor(), world, ownerAfter, "Sell debits the owner");
+                require(economy.getBalance(player, world) + economy.getBalance(shop.getVendor(), world)
+                        == buyerBefore + ownerBefore, "Sell conserves combined balances");
 
-            // Full inventory denial must reach the real failure path, with no event,
-            // money movement, or item mutation. The offhand is included in capacity.
-            for (int i = 0; i < 36; i++) backing.setItem(i, new ItemStack(Material.BARRIER, 64));
-            backing.setItem(40, new ItemStack(Material.BARRIER, 64));
-            ItemStack[] fullInventory = snapshot(inventory);
-            messages.clear();
-            interact(handler, player, shop, true);
-            require(messages.contains(plugin.getLanguageManager().getMessageRegistry()
-                    .getMessage(Message.NOT_ENOUGH_INVENTORY_SPACE)), "Full inventory reaches the intended denial");
-            require(events.size() == 2, "Full inventory creates no trade event");
-            require(Arrays.equals(fullInventory, snapshot(inventory)), "Full inventory denial leaves customer inventory intact");
-            require(Arrays.equals(originalStock, snapshot(stock)), "Full inventory denial leaves stock intact");
-            balance(economy, player, world, buyerAfter, "Full inventory denial leaves customer balance intact");
-            balance(economy, shop.getVendor(), world, ownerAfter, "Full inventory denial leaves owner balance intact");
-            backing.clear();
-
-            // Remove only the fixture's matching stock as negative-test setup.
-            // Always undo that setup; never reset a failed positive transaction.
-            try {
-                for (int i = 0; i < stock.getSize(); i++) {
-                    if (Utils.isItemSimilar(stock.getItem(i), item)) stock.setItem(i, null);
-                }
-                ItemStack[] unavailable = snapshot(stock);
+                // Full inventory denial must reach the real failure path, with no event,
+                // money movement, or item mutation. The offhand is included in capacity.
+                for (int i = 0; i < 36; i++) backing.setItem(i, new ItemStack(Material.BARRIER, 64));
+                backing.setItem(40, new ItemStack(Material.BARRIER, 64));
+                ItemStack[] fullInventory = snapshot(inventory);
                 messages.clear();
                 interact(handler, player, shop, true);
                 require(messages.contains(plugin.getLanguageManager().getMessageRegistry()
-                        .getMessage(Message.OUT_OF_STOCK)), "Empty stock reaches the intended denial");
-                require(events.size() == 2, "Empty stock creates no trade event");
-                require(Arrays.equals(unavailable, snapshot(stock)), "Empty stock denial preserves remaining metadata items");
-                require(total(inventory) == 0, "Empty stock cannot deliver an item");
-                balance(economy, player, world, buyerAfter, "Empty stock denial leaves customer balance intact");
-                balance(economy, shop.getVendor(), world, ownerAfter, "Empty stock denial leaves owner balance intact");
-            } finally {
-                stock.setContents(originalStock);
-            }
-            require(Arrays.equals(originalStock, snapshot(stock)), "Negative stock setup is fully restored");
+                        .getMessage(Message.NOT_ENOUGH_INVENTORY_SPACE)), "Full inventory reaches the intended denial");
+                require(events.size() == 2, "Full inventory creates no trade event");
+                require(Arrays.equals(fullInventory, snapshot(inventory)), "Full inventory denial leaves customer inventory intact");
+                require(Arrays.equals(originalStock, snapshot(stock)), "Full inventory denial leaves stock intact");
+                balance(economy, player, world, buyerAfter, "Full inventory denial leaves customer balance intact");
+                balance(economy, shop.getVendor(), world, ownerAfter, "Full inventory denial leaves owner balance intact");
+                backing.clear();
 
-            // Explicit fixture funding/compensation happens only after all trade
-            // assertions pass, and is verified separately from trade correctness.
-            restoreBalance(economy, player, world, originalBuyerBalance);
-            restoreBalance(economy, shop.getVendor(), world, originalOwnerBalance);
-            fixture.getLogger().info("COPPER_TRADE_PASS shopId=" + shop.getID()
-                    + " material=" + shop.getLocation().getBlock().getType()
-                    + " buy=" + shop.getBuyPrice() + " sell=" + shop.getSellPrice()
-                    + " amount=" + amount + " events=2 negatives=full-inventory,empty-stock"
-                    + " boundary=synthetic-player actual=registered-handler,CMI,Vault,Bukkit-inventories");
-            return assertions;
-        } finally {
-            Config.enableWorldGuardIntegration = worldGuard;
-            Config.confirmShopping = confirmation;
-            Config.tradeInteractionCooldownMillis = cooldown;
-            HandlerList.unregisterAll(observer);
+                // Remove only the fixture's matching stock as negative-test setup.
+                // Always undo that setup; never reset a failed positive transaction.
+                try {
+                    for (int i = 0; i < stock.getSize(); i++) {
+                        if (Utils.isItemSimilar(stock.getItem(i), item)) stock.setItem(i, null);
+                    }
+                    ItemStack[] unavailable = snapshot(stock);
+                    messages.clear();
+                    interact(handler, player, shop, true);
+                    require(messages.contains(plugin.getLanguageManager().getMessageRegistry()
+                            .getMessage(Message.OUT_OF_STOCK)), "Empty stock reaches the intended denial");
+                    require(events.size() == 2, "Empty stock creates no trade event");
+                    require(Arrays.equals(unavailable, snapshot(stock)), "Empty stock denial preserves remaining metadata items");
+                    require(total(inventory) == 0, "Empty stock cannot deliver an item");
+                    balance(economy, player, world, buyerAfter, "Empty stock denial leaves customer balance intact");
+                    balance(economy, shop.getVendor(), world, ownerAfter, "Empty stock denial leaves owner balance intact");
+                } finally {
+                    stock.setContents(originalStock);
+                }
+                require(Arrays.equals(originalStock, snapshot(stock)), "Negative stock setup is fully restored");
+
+                Runnable finish = () -> {
+                    // Explicit fixture funding/compensation happens only after all trade
+                    // assertions pass, and is verified separately from trade correctness.
+                    restoreBalance(economy, player, world, originalBuyerBalance);
+                    restoreBalance(economy, shop.getVendor(), world, originalOwnerBalance);
+                    fixture.getLogger().info("COPPER_TRADE_PASS shopId=" + shop.getID()
+                            + " material=" + shop.getLocation().getBlock().getType()
+                            + " buy=" + shop.getBuyPrice() + " sell=" + shop.getSellPrice()
+                            + " amount=" + amount + " successfulEvents=2 negatives=full-inventory,empty-stock"
+                            + " boundary=synthetic-player actual=registered-handler,CMI,Vault,Bukkit-inventories");
+                    cleanup.run();
+                    done.accept(assertions);
+                };
+                if (extended) adversarial(player, shop, inventory, stock, originalStock, economy, world,
+                        buyerAfter, ownerAfter, 0, finish);
+                else finish.run();
+            });
+        });
+    }
+
+    private void adversarial(Player player, Shop shop, Inventory bag, Inventory stock, ItemStack[] expected,
+                             Economy vault, String world, double buyer, double owner, int step, Runnable finish) {
+        if (step == 9) {
+            fixture.getLogger().info("TRADE_PROTECTION_PASS rapid,cancel,permission,death,reload,write-failure,"
+                    + "world-change,advertising-lock,reconnect,distance");
+            partialTrade(player, shop, bag, stock, expected, vault, world, buyer, owner, finish);
+            return;
         }
+        int before = events.size();
+        interact(handler, player, shop, true);
+        switch (step) {
+            case 0 -> cancel = true;
+            case 1 -> revoke = true;
+            case 2 -> dead = true;
+            case 3 -> handler.invalidateTradeConfirmations();
+            case 4 -> rejectWrite = true;
+            case 5 -> handler.onWorldChange(new org.bukkit.event.player.PlayerChangedWorldEvent(player, player.getWorld()));
+            case 6 -> {
+                ownsAdvertisingLock = advertising.tryLockPurchase(BUYER);
+                require(ownsAdvertisingLock, "Use the real advertising escrow lock while the trade is reserved");
+            }
+            case 7 -> handler.onPlayerQuit(new org.bukkit.event.player.PlayerQuitEvent(player,
+                    net.kyori.adventure.text.Component.empty(),
+                    org.bukkit.event.player.PlayerQuitEvent.QuitReason.DISCONNECTED));
+            case 8 -> distant = true;
+        }
+        settled(() -> {
+            cancel = revoke = dead = rejectWrite = distant = false;
+            if (ownsAdvertisingLock) {
+                advertising.unlockPurchase(BUYER);
+                ownsAdvertisingLock = false;
+            }
+            require(events.size() == before + (step == 0 || step == 4 ? 1 : 0), "Event count at boundary " + step);
+            if (step == 0) require(events.get(before).isCancelled(), "External listener veto was delivered");
+            require(Arrays.equals(expected, snapshot(stock)) && total(bag) == 0, "Exact stock and inventory at boundary " + step);
+            balance(vault, player, world, buyer, "Customer unchanged at boundary " + step);
+            balance(vault, shop.getVendor(), world, owner, "Vendor unchanged at boundary " + step);
+            adversarial(player, shop, bag, stock, expected, vault, world, buyer, owner, step + 1, finish);
+        });
+    }
+
+    private void partialTrade(Player player, Shop shop, Inventory bag, Inventory stock, ItemStack[] expected,
+                              Economy vault, String world, double buyer, double owner, Runnable finish) {
+        Config.autoCalculateItemAmount = true;
+        Config.confirmShopping = true;
+        sneaking = true;
+        bag.setItem(40, ItemStack.of(Material.COPPER_AXE));
+        require(Utils.hasAxeInHand(player), "A copper axe in the offhand is recognized");
+        bag.setItem(40, null);
+        // A single item of a two-item bundle remains. Only the offhand can accept it.
+        ItemStack single = expected[0].asQuantity(1);
+        stock.setItem(0, single.clone());
+        for (int i = 0; i < 36; i++) bag.setItem(i, ItemStack.of(Material.BARRIER, 64));
+        ItemStack[] full = snapshot(bag);
+        int before = events.size();
+        interact(handler, player, shop, true);
+        require(!handler.hasPendingTrade(BUYER) && events.size() == before, "First partial quote only confirms");
+        interact(handler, player, shop, true);
+        settled(() -> {
+            assertEvent(before, ShopBuySellEvent.Type.BUY, shop, 1, 6.75);
+            require(single.equals(bag.getItem(40)) && stock.getItem(0) == null, "Exact partial delivery to offhand");
+            balance(vault, player, world, buyer - 6.75, "Partial debit");
+            balance(vault, shop.getVendor(), world, owner + 6.75, "Partial credit");
+            interact(handler, player, shop, false);
+            require(!handler.hasPendingTrade(BUYER), "Partial sale also requires confirmation");
+            interact(handler, player, shop, false);
+            settled(() -> {
+                assertEvent(before + 1, ShopBuySellEvent.Type.SELL, shop, 1, 2.125);
+                balance(vault, player, world, buyer - 4.625, "Exact three-decimal CMI payout");
+                balance(vault, shop.getVendor(), world, owner + 4.625, "Exact three-decimal vendor debit");
+                require(Arrays.equals(full, snapshot(bag)) && single.equals(stock.getItem(0)),
+                        "Offhand sale preserves all other slots");
+                for (int i = 0; i < 36; i++) bag.setItem(i, null);
+                stock.setItem(0, expected[0].clone());
+                require(Arrays.equals(expected, snapshot(stock)), "Partial test setup restored");
+                fixture.getLogger().info("PARTIAL_TRADE_PASS stack=true amount=1 buy=6.75 sell=2.125 offhand=true");
+                finish.run();
+            });
+        });
     }
 
     private void cacheAccount(UUID uuid, String name) {
@@ -209,7 +344,7 @@ public final class CopperLifecycleSmokeTradeProbe {
                 rightClick ? Action.RIGHT_CLICK_BLOCK : Action.LEFT_CLICK_BLOCK,
                 null, shop.getLocation().getBlock(), BlockFace.UP, EquipmentSlot.HAND);
         handler.onPlayerInteract(event);
-        require(event.isCancelled(), "ShopChest consumed the interaction");
+        require(event.useInteractedBlock() == org.bukkit.event.Event.Result.DENY, "ShopChest consumed the interaction");
     }
 
     private void assertEvent(int index, ShopBuySellEvent.Type type, Shop shop, int amount, double price) {
@@ -252,13 +387,16 @@ public final class CopperLifecycleSmokeTradeProbe {
                     case "getWorld" -> shop.getLocation().getWorld();
                     case "getLocation" -> {
                         if (args != null && args.length != 0) throw unsupported(method.toString());
-                        yield shop.getLocation().clone().add(0.5, 1, 1.5);
+                        yield shop.getLocation().clone().add(distant ? 40 : 0.5, 1, 1.5);
                     }
                     case "getGameMode" -> GameMode.SURVIVAL;
-                    case "isSneaking", "isOnline", "isOp" -> false;
+                    case "isSneaking" -> sneaking;
+                    case "isOp" -> false;
+                    case "isOnline" -> true;
+                    case "isDead" -> dead;
                     case "hasPermission" -> {
                         String permission = args[0] instanceof Permission p ? p.getName() : (String) args[0];
-                        yield permission.equals(Permissions.BUY) || permission.equals(Permissions.SELL);
+                        yield !revoke && (permission.equals(Permissions.BUY) || permission.equals(Permissions.SELL));
                     }
                     case "sendMessage" -> {
                         if (args.length == 1 && args[0] instanceof String message) messages.add(message);
@@ -282,12 +420,13 @@ public final class CopperLifecycleSmokeTradeProbe {
                     }
                     case "setItem" -> {
                         if (!(args[0] instanceof Integer slot)) throw unsupported(method.toString());
-                        backing.setItem(slot, (ItemStack) args[1]);
+                        if (!rejectWrite) backing.setItem(slot, (ItemStack) args[1]);
                         yield null;
                     }
                     case "getStorageContents" -> Arrays.copyOf(backing.getContents(), 36);
                     case "getContents" -> Arrays.copyOf(backing.getContents(), 41);
                     case "getSize" -> 41;
+                    case "getMaxStackSize" -> backing.getMaxStackSize();
                     case "getItemInMainHand" -> airIfEmpty(backing.getItem(0));
                     case "getItemInOffHand" -> airIfEmpty(backing.getItem(40));
                     case "hashCode" -> System.identityHashCode(proxy);

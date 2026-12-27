@@ -77,7 +77,7 @@ class ShopTabCompleter implements TabCompleter {
                     return profileSubcommandCompletions(args[1]);
                 } else if (args[0].equalsIgnoreCase("advertise")) {
                     return filterCompletions(
-                            Arrays.asList("pass", "status", "cancel"), args[1]);
+                            Arrays.asList("pass", "credits", "status", "cancel", "offline"), args[1]);
                 } else if (args[0].equalsIgnoreCase("edit")) {
                     return filterCompletions(editFields, args[1]);
                 } else if (args[0].equalsIgnoreCase("debug")
@@ -124,6 +124,10 @@ class ShopTabCompleter implements TabCompleter {
                 if (args[0].equalsIgnoreCase("edit")
                         && args[1].equalsIgnoreCase("holograms")) {
                     return filterCompletions(editHologramOrientations, args[2]);
+                } else if (args[0].equalsIgnoreCase("advertise")
+                        && args[1].equalsIgnoreCase("offline")
+                        && sender.hasPermission(Permissions.ADVERTISE)) {
+                    return filterCompletions(List.of("on", "off"), args[2]);
                 } else if (args[0].equalsIgnoreCase("admin")
                         && args[1].equalsIgnoreCase("list")
                         && sender.hasPermission(Permissions.ADMIN_LIST)) {

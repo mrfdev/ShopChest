@@ -203,6 +203,30 @@ class ShopWorldLifecycleTest {
     }
 
     @Test
+    void delayedReadCannotResurrectAnAlreadyDeletedShop() {
+        World world = world("santa", WORLD_ID);
+        bukkit.when(() -> Bukkit.getWorld(WORLD_ID)).thenReturn(world);
+        Shop original = shop(world, 1967);
+        when(original.hasId()).thenReturn(true);
+        when(original.getShopType()).thenReturn(Shop.ShopType.ADMIN);
+        shops.addShop(original, false);
+        shops.loadShops(chunk(world), null);
+        var delete = new ArrayList<Callback<Void>>();
+        doAnswer(call -> { delete.add(call.getArgument(1)); return null; })
+                .when(database).removeShop(eq(original), any());
+        shops.retireShop(original, null, new Callback<Void>(plugin) {});
+        delete.getFirst().onResult(null);
+        Shop stale = shop(world, 1967);
+        queries.getFirst().onResult(List.of(stale));
+        assertNull(shops.getShop(original.getLocation()));
+        verify(stale, never()).create(anyBoolean());
+        shops.loadShops(chunk(world), null);
+        Shop replacement = shop(world, 2001);
+        queries.getLast().onResult(List.of(replacement));
+        assertSame(replacement, shops.getShop(replacement.getLocation()));
+    }
+
+    @Test
     void callbacksAfterWorldOrChunkUnloadDoNotCreateDisplays() {
         World world = world("santa", WORLD_ID);
         bukkit.when(() -> Bukkit.getWorld(WORLD_ID)).thenReturn(world);

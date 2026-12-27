@@ -3,7 +3,10 @@ package de.epiceric.shopchest.advertising;
 public enum AdvertisementRequestStatus {
     QUEUED(true),
     CANCELLED(false),
-    BROADCAST(false);
+    CLAIMED(false),
+    BROADCAST(false),
+    EXPIRED(false),
+    UNDELIVERED(false);
 
     private final boolean open;
 

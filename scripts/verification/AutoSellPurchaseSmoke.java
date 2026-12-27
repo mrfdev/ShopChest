@@ -2,6 +2,16 @@ import com.Zrips.CMI.CMI;
 import com.Zrips.CMI.Containers.CMIUser;
 import de.epiceric.shopchest.ShopChest;
 import de.epiceric.shopchest.config.Config;
+import de.epiceric.shopchest.config.Placeholder;
+import de.epiceric.shopchest.event.ShopCreateEvent;
+import de.epiceric.shopchest.event.ShopRemoveEvent;
+import de.epiceric.shopchest.listeners.ChestProtectListener;
+import de.epiceric.shopchest.trade.InventoryTransfer;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.inventory.meta.BlockStateMeta;
+import org.bukkit.persistence.PersistentDataType;
+import de.epiceric.shopchest.language.Replacement;
+import de.epiceric.shopchest.utils.ClickType;
 import de.epiceric.shopchest.event.ShopBuySellEvent;
 import de.epiceric.shopchest.external.AutoSellPurchaseGuard;
 import de.epiceric.shopchest.language.Message;
@@ -43,7 +53,10 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
     private Economy economy;
     private World world;
     private boolean sneaking, running, oldConfirmation, oldWorldGuard;
-    private int oldCooldown, events, assertions, blocked;
+    private int oldCooldown, events, assertions, blocked, creations;
+    private double oldFee;
+    private boolean oldRefund, veto;
+    private int removalProposals;
 
     @Override public void onEnable() {
         Objects.requireNonNull(getCommand("autosellpurchasesmoke")).setExecutor((sender, command, label, args) -> {
@@ -76,6 +89,8 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         oldConfirmation = Config.confirmShopping;
         oldWorldGuard = Config.enableWorldGuardIntegration;
         oldCooldown = Config.tradeInteractionCooldownMillis;
+        oldFee = Config.shopCreationPriceNormal;
+        oldRefund = Config.refundShopCreation;
         running = true;
         Config.confirmShopping = false;
         Config.enableWorldGuardIntegration = false;
@@ -113,15 +128,27 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         backing.setItem(0, new ItemStack(Material.DIAMOND, 1));
         double beforeSell = economy.getBalance(player, world.getName());
         click(false);
-        require(inventory.getItem(0) == null, "Selling consumes the offered item while AutoSell is on");
-        require(events == 1 && economy.getBalance(player, world.getName()) == beforeSell + 2,
-                "Selling still pays the customer");
-        require(guard.check(player) == AutoSellPurchaseGuard.Result.ENABLED, "Purchases never toggle AutoSell off");
+        awaitTrade(0, () -> {
+            require(inventory.getItem(0) == null, "Selling consumes the offered item while AutoSell is on");
+            require(events == 1 && economy.getBalance(player, world.getName()) == beforeSell + 2,
+                    "Selling still pays the customer");
+            require(guard.check(player) == AutoSellPurchaseGuard.Result.ENABLED, "Purchases never toggle AutoSell off");
 
-        // Execute the real documented command, then wait for its durable safe-off save.
-        require(Objects.requireNonNull(autoSell.getCommand("autosell")).execute(player, "autosell", new String[]{"toggle"}),
-                "Real /autosell toggle accepted");
-        waitForOff(0);
+            // Execute the real documented command, then wait for its durable safe-off save.
+            require(Objects.requireNonNull(autoSell.getCommand("autosell")).execute(player, "autosell", new String[]{"toggle"}),
+                    "Real /autosell toggle accepted");
+            waitForOff(0);
+        });
+    }
+
+    private void awaitTrade(int attempt, Runnable next) {
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            try {
+                require(attempt < 240, "Trade journal completion");
+                if (handler.hasPendingTrade(BUYER)) awaitTrade(attempt + 1, next);
+                else next.run();
+            } catch (Throwable failure) { fail(failure); }
+        }, 1L);
     }
 
     private void waitForOff(int attempt) {
@@ -134,17 +161,206 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
                 double buyerBefore = economy.getBalance(player, world.getName());
                 double ownerBefore = economy.getBalance(shop.getVendor(), world.getName());
                 click(true);
-                require(events == 2 && Utils.getAmount(inventory, new ItemStack(Material.DIAMOND)) == 1,
-                        "AutoSell off delivers the purchased item exactly once");
-                require(Utils.getAmount(shop.getInventory(), new ItemStack(Material.DIAMOND)) == stockBefore - 1,
-                        "Successful purchase consumes one stock item");
-                require(economy.getBalance(player, world.getName()) == buyerBefore - 10
-                        && economy.getBalance(shop.getVendor(), world.getName()) == ownerBefore + 10,
-                        "Successful purchase moves exactly the agreed price");
-                cleanup();
-                getLogger().info("AUTOSELL_PURCHASE_SMOKE_PASS assertions=" + assertions + " blocked=" + blocked
-                        + " containers=28 normal-and-admin bundle-and-stack rapid-and-full-inventory sell-on buy-after-toggle"
-                        + " boundary=synthetic-player actual=AutoSell,ShopChest,CMI,Vault,Bukkit-inventories");
+                awaitTrade(0, () -> {
+                    require(events == 2 && Utils.getAmount(inventory, new ItemStack(Material.DIAMOND)) == 1,
+                            "AutoSell off delivers the purchased item exactly once");
+                    require(Utils.getAmount(shop.getInventory(), new ItemStack(Material.DIAMOND)) == stockBefore - 1,
+                            "Successful purchase consumes one stock item");
+                    require(economy.getBalance(player, world.getName()) == buyerBefore - 10
+                            && economy.getBalance(shop.getVendor(), world.getName()) == ownerBefore + 10,
+                            "Successful purchase moves exactly the agreed price");
+                    adminStack();
+                });
+            } catch (Throwable failure) { fail(failure); }
+        }, 1L);
+    }
+
+    private void adminStack() {
+        removeShop();
+        createShop(Material.CHEST, Shop.ShopType.ADMIN);
+        sneaking = true;
+        ItemStack[] unchanged = snapshot(shop.getInventory());
+        var item = ItemStack.of(Material.DIAMOND);
+        var name = world.getName();
+        double customer = economy.getBalance(player, name);
+        double vendor = economy.getBalance(shop.getVendor(), name);
+        click(true);
+        awaitTrade(0, () -> {
+            require(events == 3 && Utils.getAmount(inventory, item) == 65,
+                    "Admin stack fills the existing stack and one free slot");
+            require(economy.getBalance(player, name) == customer - 640, "Admin customer pays for a full stack");
+            require(economy.getBalance(shop.getVendor(), name) == vendor
+                    && Arrays.equals(unchanged, snapshot(shop.getInventory())), "Admin source is unlimited");
+            click(false);
+            awaitTrade(0, () -> {
+                require(events == 4 && Utils.getAmount(inventory, item) == 1, "Admin sale consumes exactly one stack");
+                require(economy.getBalance(player, name) == customer - 512, "Admin payout equals 64 times 2");
+                require(economy.getBalance(shop.getVendor(), name) == vendor
+                        && Arrays.equals(unchanged, snapshot(shop.getInventory())), "Admin vendor and stock unchanged");
+                containerSafety();
+            });
+        });
+    }
+
+    private void containerSafety() {
+        removeShop();
+        sneaking = false;
+        backing.clear();
+        Location at = new Location(world, 20, 100, 20);
+        ItemStack boxed = ItemStack.of(Material.BLUE_SHULKER_BOX);
+        boxed.editMeta(BlockStateMeta.class, meta -> {
+            var box = (org.bukkit.block.ShulkerBox) meta.getBlockState();
+            ItemStack nested = ItemStack.of(Material.GOLD_INGOT, 7);
+            nested.editMeta(inner -> inner.getPersistentDataContainer().set(
+                    new NamespacedKey("foreign_plugin", "receipt"), PersistentDataType.STRING, "preserve"));
+            box.getInventory().setItem(3, nested);
+            meta.setBlockState(box);
+        });
+        backing.setItem(0, boxed.clone());
+        double buyer = economy.getBalance(player, world.getName());
+        var owner = Bukkit.getOfflinePlayer(OWNER);
+        double vendor = economy.getBalance(owner, world.getName());
+        at.getBlock().setType(Material.RED_SHULKER_BOX, false);
+        shop = new Shop(-30001, shops, owner, new ShopProduct(boxed), at, 10, 2, Shop.ShopType.NORMAL);
+        shops.getShopUtils().addShop(shop, false);
+        require(InventoryTransfer.plan(inventory, shop.getInventory(), boxed, 1).isEmpty(), "Direct writes cannot nest shulkers");
+        click(false);
+        require(!handler.hasPendingTrade(BUYER) && events == 4 && boxed.equals(backing.getItem(0))
+                && shop.getInventory().isEmpty() && economy.getBalance(player, world.getName()) == buyer
+                && economy.getBalance(owner, world.getName()) == vendor, "No nested box sale or payment");
+        removeShop();
+        at.getBlock().setType(Material.CHEST, false);
+        shop = new Shop(-30002, shops, owner, new ShopProduct(boxed), at, 10, 2, Shop.ShopType.NORMAL);
+        shops.getShopUtils().addShop(shop, false);
+        var off = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, at.getBlock(),
+                BlockFace.UP, EquipmentSlot.OFF_HAND);
+        handler.onPlayerInteract(off);
+        require(off.useInteractedBlock() == Event.Result.DENY && !handler.hasPendingTrade(BUYER), "Offhand use cannot open a shop");
+        click(false);
+        require(handler.hasPendingTrade(BUYER), "Sale awaits durable hold");
+        at.getBlock().setType(Material.AIR, false);
+        at.getBlock().setType(Material.CHEST, false);
+        awaitTrade(0, () -> {
+            require(events == 4 && boxed.equals(backing.getItem(0)) && shop.getInventory().isEmpty()
+                    && economy.getBalance(player, world.getName()) == buyer && economy.getBalance(owner, world.getName()) == vendor,
+                    "Replacement chest at same coordinates invalidates the quote");
+            click(false);
+            awaitTrade(0, () -> {
+                require(events == 5 && backing.getItem(0) == null && boxed.equals(shop.getInventory().getItem(0))
+                        && economy.getBalance(player, world.getName()) == buyer + 2, "Box with nested PDC delivered to ordinary chest");
+                click(true);
+                awaitTrade(0, () -> {
+                    require(events == 6 && boxed.equals(backing.getItem(0)) && shop.getInventory().isEmpty()
+                            && economy.getBalance(player, world.getName()) == buyer - 8
+                            && economy.getBalance(owner, world.getName()) == vendor + 8, "Nested PDC returned intact on purchase");
+                    getLogger().info("CONTAINER_SAFETY_PASS offhand replacement no-nesting nested-pdc-roundtrip");
+                    creationAndRefund();
+                });
+            });
+        });
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void remove(ShopRemoveEvent event) {
+        if (event.getPlayer() != player) return;
+        removalProposals++;
+        if (veto) event.setCancelled(true);
+    }
+
+    private void axe(Location at) {
+        sneaking = true;
+        backing.setItem(0, ItemStack.of(Material.COPPER_AXE));
+        var event = new BlockBreakEvent(at.getBlock(), player);
+        var listener = HandlerList.getRegisteredListeners(shops).stream()
+                .map(registration -> registration.getListener())
+                .filter(ChestProtectListener.class::isInstance).map(ChestProtectListener.class::cast)
+                .findFirst().orElseThrow();
+        listener.onBlockBreak(event);
+        require(event.isCancelled() && at.getBlock().getType() == Material.CHEST, "Final chest stays until removal commits");
+        sneaking = false;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void create(ShopCreateEvent event) {
+        if (event.getPlayer() != player) return;
+        creations++;
+        if (veto) event.setCancelled(true);
+    }
+
+    private void creationAndRefund() {
+        removeShop();
+        sneaking = false;
+        Config.shopCreationPriceNormal = 5;
+        Config.refundShopCreation = true;
+        Location at = new Location(world, 20, 100, 20);
+        at.getBlock().setType(Material.CHEST, false);
+        double initial = economy.getBalance(player, world.getName());
+        var language = shops.getLanguageManager().getMessageRegistry();
+        var fee = new Replacement(Placeholder.CREATION_PRICE, 5.0);
+        String created = language.getMessage(Message.SHOP_CREATED, fee);
+        String refunded = language.getMessage(Message.SHOP_REMOVED_REFUND, fee);
+        veto = true;
+        messages.clear();
+        createClick(at);
+        awaitMessage(language.getMessage(Message.NO_PERMISSION_CREATE_PROTECTED), 0, () -> {
+            require(creations == 1 && shops.getShopUtils().getShop(at) == null
+                    && economy.getBalance(player, world.getName()) == initial, "Veto cannot debit the owner");
+            veto = false;
+            messages.clear();
+            createClick(at);
+            createClick(at);
+            require(!messages.contains(created) && economy.getBalance(player, world.getName()) == initial,
+                    "No debit or success before the reservation");
+            awaitMessage(created, 0, () -> {
+                var saved = shops.getShopUtils().getShop(at);
+                require(creations == 2 && Collections.frequency(messages, created) == 1
+                        && saved != null && saved.hasId() && saved.getID() > 0
+                        && economy.getBalance(player, world.getName()) == initial - 5, "Exactly one paid and saved shop");
+                messages.clear();
+                veto = true;
+                axe(at);
+                require(removalProposals == 1 && !shops.isShopBusy(saved), "A veto also blocks an axe removal");
+                veto = false;
+                axe(at);
+                require(removalProposals == 2 && shops.isShopBusy(saved) && shops.getShopUtils().getShop(at) == saved,
+                        "Authorized axe removal preserves protection during SQL");
+                for (int i = 0; i < 2; i++) {
+                    ClickType.setPlayerClickType(player, new ClickType(ClickType.EnumClickType.REMOVE));
+                    handler.onPlayerInteract(interact(at));
+                }
+                require(!messages.contains(refunded) && economy.getBalance(player, world.getName()) == initial - 5,
+                        "No refund before the conditional delete");
+                awaitMessage(refunded, 0, () -> {
+                    require(removalProposals == 2 && Collections.frequency(messages, refunded) == 1
+                            && shops.getShopUtils().getShop(at) == null
+                            && economy.getBalance(player, world.getName()) == initial, "Exactly one owner refund");
+                    at.getBlock().setType(Material.AIR, false);
+                    cleanup();
+                    getLogger().info("SHOP_FEES_PASS veto axe-veto duplicate-create duplicate-removal charge=5 refund=5");
+                    getLogger().info("AUTOSELL_PURCHASE_SMOKE_PASS assertions=" + assertions + " blocked=" + blocked
+                            + " containers=28 normal-and-admin bundle-and-stack rapid-and-full-inventory sell-on buy-after-toggle"
+                            + " admin-stack-roundtrip boundary=synthetic-player actual=AutoSell,ShopChest,CMI,Vault,Bukkit-inventories");
+                });
+            });
+        });
+    }
+
+    private PlayerInteractEvent interact(Location at) {
+        return new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, at.getBlock(), BlockFace.UP, EquipmentSlot.HAND);
+    }
+
+    private void createClick(Location at) {
+        ClickType.setPlayerClickType(player, new ClickType.CreateClickType(
+                new ShopProduct(ItemStack.of(Material.DIAMOND)), 10, 2, Shop.ShopType.NORMAL));
+        handler.onPlayerInteractCreate(interact(at));
+    }
+
+    private void awaitMessage(String expected, int ticks, Runnable next) {
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            try {
+                require(ticks < 200, "Shop fee completion, received " + messages + " after " + creations + " events");
+                if (messages.contains(expected)) next.run();
+                else awaitMessage(expected, ticks + 1, next);
             } catch (Throwable failure) { fail(failure); }
         }, 1L);
     }
@@ -199,6 +415,9 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class}, (proxy, method, args) -> switch (method.getName()) {
             case "getUniqueId" -> BUYER;
             case "getName" -> "AutoSellProbe";
+            case "getPlayer" -> proxy;
+            case "getEffectivePermissions" -> Set.of();
+            case "getFacing" -> BlockFace.NORTH;
             case "getInventory" -> inventory;
             case "getWorld" -> world;
             case "getLocation" -> new Location(world, 20.5, 101, 21.5);
@@ -208,7 +427,8 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
             case "isOp", "isDead" -> false;
             case "hasPermission" -> {
                 String permission = args[0] instanceof Permission p ? p.getName() : (String) args[0];
-                yield Set.of("shopchest.buy", "shopchest.sell", "onembcmi.autosell.use", "onembcmi.autosell.toggle").contains(permission);
+                yield Set.of("shopchest.buy", "shopchest.sell", "shopchest.create.buy", "shopchest.create.sell",
+                        "onembcmi.autosell.use", "onembcmi.autosell.toggle").contains(permission);
             }
             case "sendMessage" -> { if (args[args.length - 1] instanceof String text) messages.add(text); yield null; }
             case "sendActionBar", "updateInventory", "spawnParticle", "playSound" -> null;
@@ -226,6 +446,7 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
             case "getStorageContents" -> Arrays.copyOf(backing.getContents(), 36);
             case "getContents" -> Arrays.copyOf(backing.getContents(), 41);
             case "getSize" -> 41;
+            case "getMaxStackSize" -> backing.getMaxStackSize();
             case "getItemInMainHand" -> Objects.requireNonNullElseGet(backing.getItem(0), () -> new ItemStack(Material.AIR));
             case "getItemInOffHand" -> Objects.requireNonNullElseGet(backing.getItem(40), () -> new ItemStack(Material.AIR));
             case "getHeldItemSlot" -> 0;
@@ -245,6 +466,9 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         Config.confirmShopping = oldConfirmation;
         Config.enableWorldGuardIntegration = oldWorldGuard;
         Config.tradeInteractionCooldownMillis = oldCooldown;
+        Config.shopCreationPriceNormal = oldFee;
+        Config.refundShopCreation = oldRefund;
+        if (player != null) ClickType.removePlayerClickType(player);
         HandlerList.unregisterAll((Listener) this);
         running = false;
     }

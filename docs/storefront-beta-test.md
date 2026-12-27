@@ -1,8 +1,52 @@
 # Storefront Beta Test Checklist
 
-Use a private test server and disposable shop/token data. Test with at least two
-ordinary players plus one staff account so permission boundaries and queue
-ordering are visible.
+Use a private test server and disposable shop/token data. Most checks need at
+least two ordinary players plus one staff account so permission boundaries and
+queue ordering are visible. The default audience boundary checks need up to 17
+online accounts; the automated fixture separately verifies the policy with
+synthetic audience snapshots.
+
+## Menu and Client Input
+
+Use both a Java player and a Floodgate/Bedrock player for this section. These
+connected-client checks supplement the automated inventory/event checks.
+
+1. Open `/shops`; check the blue border, readable icon names/lore, own player
+   head, back/page controls, help book, `/menu` star and close barrier. Browse
+   more than one page of shops and recent transactions.
+2. Point at your shop and run `/shops menu`. Verify product, bundle prices,
+   location, stock and hologram controls. Check all six orientations, including
+   reset. Repeat with another owner's shop and confirm editing is unavailable.
+3. Restock an empty shop, fill a customer-sell container and unload a shop's
+   chunk. Refresh the list; distinguish out of stock, full and unchecked.
+4. With a second player watching chat and CMI chat formatting enabled, edit a
+   shop price (for example `500`) and each profile text field. Valid replies,
+   invalid replies and `cancel` must never appear to the other player while a
+   prompt is active. Each valid reply applies once. Let a prompt expire or
+   reopen another page before replying; ordinary chat must resume and the old
+   setting must not change. Confirm current values, Featured Listings and
+   Storefront Display state after saving, removing and reconnecting.
+   Repeat the privacy checks with CMI's `Chat.UsePaperType` set to `false`, then
+   `true`, then back to `false`, restarting the private test server between modes.
+   Do not change ShopChest settings between these runs.
+5. Review advertising with missing requirements, no currency authority, no
+   pass, an active pass, an open request and an expired confirmation. Rapidly
+   click confirm with a full inventory and then disconnect during purchase;
+   verify the existing durable transaction recovery and exact token accounting.
+6. Try shift-click, number keys, offhand swap, double-click, drag across both
+   inventories, outside clicks, Q/drop and creative middle-click/insertion.
+   Repeat while holding a valuable component-rich item on the cursor and with a
+   full inventory. No menu item may enter a player inventory or the world, and
+   player items must remain unchanged.
+7. Close, quit, kick, die, change world and reload while a page or text prompt is
+   active. A stale click or database reply must not reopen a previous page or
+   apply an unintended action. Confirm navigation cannot act twice from rapid
+   repeated clicks.
+8. Verify ordinary players cannot see the staff entry. Open it as staff, revoke
+   the relevant permission and click an old button; the action must be denied.
+   Confirm player management targets the displayed authoritative owner UUID.
+
+Do not install these fixtures or test changes on the live server.
 
 ## 1. Staff Setup
 
@@ -50,6 +94,34 @@ shop, including owner/admin shops and either half of a double chest. Check
 unchanged item counts/components and no transfer-triggered hologram updates after
 repeated blocked attempts. Confirm ordinary container transfers still work. Repeat after shop
 creation, extension, splitting, chunk unload/reload, removal and a clean restart.
+
+### Payment and inventory recovery
+
+Use a fresh private fixture with two accounts. Record balances and exact slot
+contents before each case, including the offhand and nested item components.
+
+1. Repeat create, buy, sell and remove clicks rapidly. A veto must cost nothing.
+   Verify a single charge per saved shop and, with refunds enabled, one refund
+   after deletion. Break the last shop block with an axe while sneaking and
+   confirm the container survives until a separate ordinary break.
+2. While the reservation is outstanding, try disconnect, world change, death,
+   permission loss, an inventory swap, a block replacement and a reload.
+   Verify the original shop and item identity before any settlement.
+3. Try offhand opening, unauthorized inventory access and a shulker product
+   inside a shulker shop. Round-trip a component-rich box through an ordinary
+   chest and compare its nested items and foreign PDC.
+4. Force a provider rejection, lost response, write failure and interrupted
+   reservation in separate fixtures. Inspect the journal after restart.
+   Revoke `shopchest.openOther` with stock open. Check that the existing
+   viewer cannot click, swap, drop, shift-click, drag or reopen the stock.
+   Confirm that held shops refuse changes, including staff removal. Check
+   both balances and all affected slots before accepting a reversal.
+5. Check the optional Creative item selector with a blocked game mode reset,
+   disconnect, login, world change and expiry. Never expose an unrestricted
+   temporary Creative inventory. Retain the operator's production setting.
+
+Follow [trade recovery](release-readiness.md#trade-recovery) for ambiguous
+cases. Reconcile accounts and inventory together before clearing a hold.
 
 ### 1MB AutoSell Purchase Protection
 
@@ -308,10 +380,19 @@ test. Verify FIFO eligible order and at least one minute between title/chat/soun
 broadcasts. A successful message should link both the seller profile and
 `/warp shops`, and decrement exactly one use.
 
-With only five players online, confirm an eligible request stays queued, status
-shows `5/6`, and no pass use or owner/global cooldown begins. Bring a sixth
-player online and confirm the next eligible queue poll can broadcast exactly
-once. Restore `advertising.minimum-online-players` to `6` if it was changed.
+With 15 players online, confirm an eligible request stays queued and no pass use
+or owner/global cooldown begins. With 16 online and only 7 non-AFK according to
+CMI, it must still wait; 8 non-AFK meets the requirement. At 17 online, verify
+that 8 non-AFK waits and 9 meets the requirement. Check the displayed online and
+active counts, and confirm unavailable or unknown CMI AFK state postpones
+dispatch. Restore `advertising.minimum-online-players` to `16` if it was changed.
+
+With an otherwise eligible audience, disconnect the owner and verify the default
+preference keeps the ad queued. Reconnect, enable **Allow ads while offline** or
+run `/shops advertise offline on`, then disconnect again. The ad may now run
+once while the audience remains eligible. Repeat with too few active players to
+confirm the preference cannot bypass the audience rule. Use `offline off` to
+restore the default, and verify both saved preference values across a restart.
 
 After one owner broadcasts, confirm a new request respects the configured owner
 cooldown. Cancel a waiting request with `/shops advertise cancel`; its reserved
@@ -319,6 +400,30 @@ use should return. Make a queued primary temporarily out of stock and confirm
 it waits rather than spends a use. Restore stock and verify a later poll can
 broadcast it. Exercise request expiry on disposable data and verify the
 reservation returns.
+
+On disposable data, expire a default seven-day pass after one of its three
+broadcasts, with a second request still queued. Verify that the pass cannot
+broadcast beyond its deadline, the queue slot is released, and exactly two
+credits are saved. Repeat settlement and restart; neither may add more credits
+or reopen the old request. Review `/shops advertise status` and the GUI for the
+same balance and expiry explanation.
+
+Preview `/shops advertise credits` and confirm the quoted two credits start a
+fresh seven-day pass with two broadcasts, no token charge, and the existing
+owner cooldown. Reuse the confirmation and confirm it cannot spend twice.
+Change the saved balance after preview and require a fresh confirmation. Verify
+that activating more than three saved credits uses only three with default
+terms and leaves the remainder saved. Expiry can return the unused portion
+again, but must never increase the paid allowance.
+
+Use the disposable `AdvertisingFairnessSmoke` fixture for persistence and
+interrupted-delivery checks. A claim withheld before sending receives one
+credit. An unacknowledged `CLAIMED` request at least five minutes old must become
+`UNDELIVERED`, receive one credit, and never replay its public message. Repeat
+recovery and restart to verify the credit remains one-time. A crash after sending
+but before acknowledgment may grant a courtesy credit; it must not send the same
+request again. The fixture's `seed` and `verify` phases use dedicated synthetic
+owners, actual asynchronous repository calls, and the CMI audience adapter.
 
 ## 7. Website Snapshot Export
 
@@ -353,6 +458,7 @@ Before handing the test server back, restore:
 ```text
 /shops config set storefront-discovery.location-scope MARKETPLACE
 /shops config set advertising.global-cooldown-minutes 30
+/shops config set advertising.minimum-online-players 16
 /shops reload
 ```
 

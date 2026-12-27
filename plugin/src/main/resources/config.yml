@@ -18,6 +18,11 @@ language-file: "en_US"
 # You can set this to an empty string ("") to disable this feature.
 shop-info-item: "STICK"
 
+# Wrap ShopChest GUI tooltips automatically on Minecraft 26.4+. Leave false
+# to keep the menu's authored lore lines.
+gui:
+  auto-wrap-tooltips: false
+
 # Set whether buys or sells need a second matching click within 60 seconds.
 # Changing the direction, product, amount, price, or stack mode prompts again.
 confirm-shopping: false
@@ -297,7 +302,9 @@ advertising:
   broadcasts-per-pass: 3
   owner-cooldown-hours: 24
   global-cooldown-minutes: 30
-  minimum-online-players: 6
+  # At least half of the online audience must also be non-AFK according to CMI.
+  # Owners must be online unless they explicitly allow offline advertising.
+  minimum-online-players: 16
   request-ttl-hours: 48
   poll-seconds: 15
   sound: minecraft:block.amethyst_block.chime

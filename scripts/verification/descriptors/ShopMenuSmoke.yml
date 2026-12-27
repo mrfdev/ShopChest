@@ -1,0 +1,8 @@
+name: ShopMenuSmoke
+version: '1.0'
+main: ShopMenuSmoke
+api-version: '${paperVersion}'
+depend: [ShopChest]
+commands:
+  shopmenusmoke:
+    description: Disposable synthetic shop menu checks

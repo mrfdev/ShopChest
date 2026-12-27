@@ -6,8 +6,9 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 
 | Command | Description | Permission |
 | --- | --- | --- |
-| `/shops` | Shows the commands available to the sender, grouped into player and permitted staff actions. | None |
-| `/shops help` | Explicit alias for the same permission-aware command index. | None |
+| `/shops` | Opens the player's shop dashboard. Console senders receive the command index. | None |
+| `/shops menu` | Opens details for the shop in sight, or the dashboard when no shop is targeted. | None; each action retains its existing permission and ownership checks |
+| `/shops help` | Shows the permission-aware command index in chat. | None |
 | `/shops info` | Shows a short introduction, numbered shop-creation instructions, installed version, clickable shop-health shortcut, and player-guide link. | None |
 | `/shops create <amount> <buy-price> <sell-price> [normal]` | Selects the held product and starts a 15-second supported-container selection. A `0` price disables that trade direction. | `shopchest.create`, or the applicable directional/material permissions |
 | `/shops edit <amount\|buy\|sell> <value>` | Starts a 15-second selection and changes one setting on a shop owned by the player. A price of `0` disables that direction. | The creation permissions required by the resulting trade directions and material |
@@ -29,6 +30,8 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 | `/shops advertise pass` | Previews the configured exact-token cost and creates a one-use 60-second purchase confirmation. | `shopchest.advertise` (granted by default) |
 | `/shops advertise status` | Shows pass expiry, unreserved broadcasts, owner cooldown, and open queue request. | `shopchest.advertise` (granted by default) |
 | `/shops advertise cancel` | Cancels the player's waiting request and returns its reserved broadcast to the pass. | `shopchest.advertise` (granted by default) |
+| `/shops advertise credits` | Previews using saved unused broadcasts in a fresh pass window, without another token charge. | `shopchest.advertise` (granted by default) |
+| `/shops advertise offline <on\|off>` | Saves whether ads may run while the owner is offline. Defaults to `off`. | `shopchest.advertise` (granted by default) |
 | `/shops inspect` | Immediately inspects the shop in sight; otherwise starts a 15-second selection. Owners and staff see its unique ID. | None |
 | `/shops info shop` | Compatibility alias for `/shops inspect`. | None |
 | `/shops open` | Starts a 15-second selection to open a shop container. Owners need no extra permission. | `shopchest.openOther` for another player's shop |
@@ -130,27 +133,48 @@ effects have dedicated `storefront-display.*` live configuration controls.
 
 The dashboard's clickable confirmations run hidden nonce-bearing forms of
 `/shops advertise pass confirm <nonce>` and
-`/shops advertise confirm <nonce>`. They are intentionally not ordinary manual
+`/shops advertise confirm <nonce>` and `/shops advertise credits confirm <nonce>`.
+They are intentionally not ordinary manual
 workflow commands: each nonce belongs to one player, is accepted once, and
 expires after 60 seconds.
 
 With defaults, a non-stacking pass costs 5 exact captured AFK Shrine Tokens,
 lasts 7 days, and allows 3 successful broadcasts. A player may keep one open
 request. The first broadcast is immediately owner-eligible; later broadcasts
-wait 24 hours after that owner's previous broadcast. The durable FIFO queue,
+wait 24 hours after that owner's previous broadcast. The durable queue,
 hard-capped at 100 open requests, also enforces a 30-minute global interval. A
 request that cannot run immediately waits instead of creating chat spam.
+Requests are ordered by their eligible time, then submission time; parked
+requests yield to other ready requests.
+
+Pass expiry is a firm deadline, including for requests already queued. Unused
+allowance is returned once as Advertising Credits, with the reservation released
+in the same transaction. Saved credits do not expire. Credit activation starts
+a new configured window with at most the configured broadcasts-per-pass, using
+only the credits owned; extra credits remain saved. It preserves the prior
+owner cooldown and does not consume physical tokens. Existing retained expired
+passes are settled too; already overwritten historical passes are not inferred.
 
 Preview and dispatch both require an eligible first Featured Listing. It must
 have at least one complete exact bundle in stock. Dispatch revalidates the live
 profile, featured shops, scope, shop state, and primary stock. Temporary stock
 failure parks the request for a later retry. Fewer than the configured minimum
-online players leaves it queued without spending a use. Invalid, cancelled, or
-expired requests release their reservation; only an atomically committed successful
-broadcast increments the pass usage. The request is durably claimed before
-chat, title, and sound are emitted so a crash cannot duplicate an ad. In the
-narrow opposite failure window, a committed use can be lost before players see
-the message; external Minecraft effects cannot join the database transaction.
+online players (default 16), fewer than 50% confirmed non-AFK players, or unknown
+CMI AFK state leaves it queued without spending a use. The active requirement
+rounds up: 8 at 16 online, 9 at 17. The owner must also be online unless their
+saved offline-advertising preference is enabled. Invalid, cancelled, or expired
+requests release their reservation.
+
+An atomic claim reserves the dispatch and increments pass usage before chat,
+title, and sound are emitted. Successful emission is then acknowledged as
+`BROADCAST`. A claim withheld before emission because eligibility changed returns
+one saved credit exactly once. An unacknowledged `CLAIMED` request at least five
+minutes old is recovered as `UNDELIVERED` with one credit and is never publicly
+replayed. Both recovery paths preserve the conservative dispatch cooldowns. If
+the server crashes after sending but before acknowledgment, recovery may grant
+one courtesy credit for an advertisement players already saw. Minecraft effects
+cannot join the database transaction; the recovery favors preserving paid value
+without repeating the public message.
 
 The default advertisement presents a title, subtitle, player-local sound, and
 chat line to online players. It links to
@@ -177,7 +201,7 @@ the primary listing is at the marketplace. Public text prefers the
 | `/shops debug permissions [page]` | Lists declared permissions, defaults, descriptions, and dynamic permission patterns. | `shopchest.admin.debug` |
 | `/shops debug placeholders [page]` | Lists internal `hologram-format.yml` placeholders and clearly identifies that they are not PlaceholderAPI tokens. | `shopchest.admin.debug` |
 | `/shops admin debug` | Compatibility alias for `/shops debug status`. | `shopchest.admin.debug` |
-| `/shops removeall <player>` | Removes every normal and admin shop owned by the named player. | `shopchest.remove.other` |
+| `/shops removeall <player>` | Removes normal and admin shops for a locally known player or UUID. Reports held or failed removals separately. | `shopchest.remove.other` |
 | `/shops reload` | Reloads config, language, hologram format, shop visibility tasks, database connection, and shops in loaded chunks. | `shopchest.reload` |
 | `/shops config set <property> <value>` | Sets a configuration value and reloads in-memory configuration. | `shopchest.config` |
 | `/shops config add <property> <value>` | Adds a scalar to a configuration list. | `shopchest.config` |

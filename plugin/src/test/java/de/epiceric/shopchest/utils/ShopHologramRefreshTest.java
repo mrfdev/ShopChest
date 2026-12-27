@@ -241,7 +241,6 @@ class ShopHologramRefreshTest {
         fixture.ticks(40);
         setField(ShopChest.class, fixture.plugin, "shopUtils", fixture.shops);
         setField(ShopChest.class, fixture.plugin, "updater", fixture.updater);
-        setField(ShopChest.class, fixture.plugin, "ownerNames", fixture.names);
         doCallRealMethod().when(fixture.plugin).onDisable();
         fixture.plugin.onDisable();
         verify(fixture.task).cancel();
@@ -425,7 +424,7 @@ class ShopHologramRefreshTest {
         });
         final ShopUtils shops = new ShopUtils(plugin);
         final ShopUpdater updater = new ShopUpdater(plugin);
-        final HologramFormat format = spy(new HologramFormat(plugin));
+        final HologramFormat format = mock(HologramFormat.class, withSettings().useConstructor(plugin).defaultAnswer(CALLS_REAL_METHODS));
         final BukkitTask task = mock(BukkitTask.class);
         Runnable tick;
         int nextId;

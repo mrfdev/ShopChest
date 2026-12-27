@@ -1,11 +1,35 @@
 # Integrations
 
-The [Paper 26.3 verification record](https://github.com/mrfdev/ShopChest/blob/master/docs/verification/paper-263-build-817-2026-11-26.md)
-lists exact dependency versions and which hooks were exercised.
+Paper 26.4.1 uses conventional Bukkit plugin dependencies. Keep optional hooks
+at their configured values when updating an existing installation.
 
 ## Required Economy Stack
 
 Vault is a hard dependency. ShopChest also requires an economy provider registered through Vault; Vault alone is not enough. All creation charges, refunds, buys, sells, balance checks, and displayed currency formatting use that provider.
+
+ShopChest reserves physical trades before firing `ShopBuySellEvent`. This event
+is a cancellable proposal before payment. Integrations must not grant rewards
+based on observing it. Stock, permissions, buyer safety and the current economy
+provider are rechecked before delivery. Only successful trades enter the optional
+economy log. An interrupted or uncertain transaction stays held for staff review.
+ShopChest respects a prior block-use denial. The separate hand-use result does
+not authorize a denied block interaction. A provider with fixed currency precision
+must be able to represent the exact price. ShopChest verifies both balances again
+after the last provider callback. Cross-account side effects and ambiguous outcomes
+require reconciliation before another trade on the affected accounts.
+
+## Private Menu Chat Input
+
+Shop menu replies are intercepted at the earliest event priority in both Paper's
+modern chat event and Bukkit's legacy chat event. This keeps CMI's legacy chat
+formatter from broadcasting an active menu prompt's reply before Paper handles
+it. The shared prompt accepts a reply only once and applies it on the server
+thread. Valid values, invalid values and `cancel` stay private while the prompt
+is active. Ordinary chat resumes when the prompt has ended or expired.
+Both handlers remain active regardless of CMI's selected chat implementation;
+ShopChest needs no setting change when switching modes. CMI's own
+`Settings/Chat.yml` setting `Chat.UsePaperType` selects legacy (`false`) or Paper
+(`true`) chat and requires a full server restart when changed.
 
 ## 1MB Library AutoSell
 
@@ -43,7 +67,7 @@ The shipped English and German messages have defaults for existing language file
 | Towny | Restricts shop creation to configured plot types according to resident, mayor, and king context. |
 | PlotSquared | Registers and evaluates shop flags for supported old and newer PlotSquared API layouts. |
 | BentoBox | Registers a shop flag and checks island access. |
-| GriefPrevention | Checks claim permission before shop creation/use through its listener hook. |
+| GriefPrevention | Checks inventory permission on creation and extension. Uses the 16.18 permission API and retains the legacy 16.17 container check. |
 | AreaShop | Removes shops on configured region lifecycle events; its listener is used with the WorldGuard-backed integration. |
 | ASkyBlock / uSkyBlock / IslandWorld | Checks island ownership or access through the installed plugin API. |
 | AuthMe | Ignores shop interactions from players who are not authenticated. |
@@ -82,6 +106,31 @@ This capture boundary lets the AFK Shrine implementation evolve without making
 ShopChest depend on a guessed token schema. After an intentional token format
 change, staff should clear and recapture the new genuine item during a
 maintenance window.
+
+## CMI Advertising Audience
+
+Advertising dispatch requires CMI's AFK information. With defaults, at least 16
+players must be online and at least 50% must be non-AFK, rounded up: 8 active at
+16 online, 9 at 17. The audience includes all online players. CMI being absent,
+disabled, unavailable, or missing an online player's AFK state postpones the
+request without spending a broadcast. Other shop features do not acquire a hard
+CMI dependency.
+
+The adapter reads CMI's existing in-memory user map using each online player's
+actual server UUID and then the public AFK state. It runs on the server thread
+and performs no offline-user loads, name resolution, database reads, or external
+identity requests. It preserves Java and Floodgate/Bedrock UUIDs.
+
+The owner must be online by default, but may enable **Allow ads while offline**
+in the advertising menu or use `/shops advertise offline on`. The preference
+persists per owner and never bypasses audience or stock requirements. The
+owner may be AFK provided enough of the complete audience is non-AFK.
+
+Low attendance and owner absence do not extend a pass beyond its default
+seven-day deadline. Unused broadcasts, including a queued reservation, become
+saved credits exactly once. Activating those credits starts a fresh default
+seven-day window with up to three broadcasts, using only the credits owned and
+without charging additional AFK Shrine Tokens.
 
 ## CMI Worth Price Advisory
 

@@ -133,11 +133,10 @@ public final class CopperLifecycleSmoke extends JavaPlugin implements Listener {
                         await("automatic cold-boot shop and real displays", this::displaysReady, 160, () -> {
                             verifyState(Material.EXPOSED_COPPER_CHEST);
                             assertRetiredDisplaysGone();
-                            tradeProbe();
-                            verifyPersisted(() -> {
+                            tradeProbe(() -> verifyPersisted(() -> {
                                 getLogger().info("COPPER_COLD_BOOT_PASS shopId=" + shopId + " material=EXPOSED_COPPER_CHEST");
                                 transition(0);
-                            });
+                            }));
                         });
                     }
                 });
@@ -179,15 +178,16 @@ public final class CopperLifecycleSmoke extends JavaPlugin implements Listener {
         setCopper(stage.material());
         verifyState(stage.material());
         stockRoundTrip();
-        tradeProbe();
-        getLogger().info("COPPER_TRANSITION_PASS action=" + stage.action() + " material=" + stage.material()
-                + " shopId=" + shopId + " owner=" + OWNER + " stock=" + STOCK);
-        if (exercised.add(stage.material())) {
-            recoverRemovedDisplays(() -> nativeHoppers(stage.material(), () ->
-                    unloadReload(stage.material(), () -> transition(index + 1))));
-        } else {
-            later(1, () -> transition(index + 1));
-        }
+        tradeProbe(() -> {
+            getLogger().info("COPPER_TRANSITION_PASS action=" + stage.action() + " material=" + stage.material()
+                    + " shopId=" + shopId + " owner=" + OWNER + " stock=" + STOCK);
+            if (exercised.add(stage.material())) {
+                recoverRemovedDisplays(() -> nativeHoppers(stage.material(), () ->
+                        unloadReload(stage.material(), () -> transition(index + 1))));
+            } else {
+                later(1, () -> transition(index + 1));
+            }
+        });
     }
 
     private void setCopper(Material material) {
@@ -294,10 +294,24 @@ public final class CopperLifecycleSmoke extends JavaPlugin implements Listener {
         tradeRoundTrips++;
     }
 
-    private void tradeProbe() {
-        assertions += CopperLifecycleSmokeTradeProbe.verify(this, shops, currentShop());
-        tradeProbes++;
-        require(Arrays.equals(expectedContents(), inventory().getContents()), "Real trade probe leaves exact fixture stock");
+    private void tradeProbe(Runnable next) {
+        CopperLifecycleSmokeTradeProbe.verify(this, shops, currentShop(), tradeProbes == 0, count -> {
+            assertions += count;
+            tradeProbes++;
+            require(Arrays.equals(expectedContents(), inventory().getContents()), "Real trade probe leaves exact fixture stock");
+            if (tradeProbes == 1) {
+                // The partial trade leaves one item, then the fixture restores 12 by writing the inventory
+                // directly. Observe the normal periodic refresh before starting another copper transition.
+                await("automatic stock display after external restock", () -> displays().stream()
+                        .filter(TextDisplay.class::isInstance).map(TextDisplay.class::cast)
+                        .map(text -> PlainTextComponentSerializer.plainText().serialize(text.text()))
+                        .anyMatch(text -> text.contains(plainCurrency(BUY_PRICE))), 100, () -> {
+                    verifyDisplays();
+                    getLogger().info("RESTOCK_DISPLAY_PASS automatic=true");
+                    next.run();
+                });
+            } else next.run();
+        }, this::failed);
     }
 
     private List<Entity> displays() {
@@ -428,12 +442,11 @@ public final class CopperLifecycleSmoke extends JavaPlugin implements Listener {
                     await("automatic chunk-load display recovery", this::displaysReady, 160, () -> {
                         require(chunkLoads > previousLoads, "Actual ChunkLoadEvent was delivered");
                         verifyState(material);
-                        tradeProbe();
-                        verifyPersisted(() -> {
+                        tradeProbe(() -> verifyPersisted(() -> {
                             unloadCycles++;
                             getLogger().info("COPPER_CHUNK_CYCLE_PASS material=" + material + " shopId=" + shopId);
                             next.run();
-                        });
+                        }));
                     });
                 });
             }));

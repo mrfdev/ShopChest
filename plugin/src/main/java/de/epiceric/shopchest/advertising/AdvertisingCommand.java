@@ -25,6 +25,13 @@ public sealed interface AdvertisingCommand {
 
         return switch (lower(arguments[1])) {
             case "pass" -> parsePass(arguments);
+            case "credits" -> {
+                if (arguments.length == 2) yield new CreditsPreview();
+                if (arguments.length == 4 && "confirm".equals(lower(arguments[2]))) {
+                    yield new ConfirmCredits(arguments[3]);
+                }
+                throw invalid("Usage: /shops advertise credits [confirm <nonce>]");
+            }
             case "confirm" -> {
                 if (arguments.length != 3) {
                     throw invalid("Usage: /shops advertise confirm <nonce>");
@@ -42,6 +49,16 @@ public sealed interface AdvertisingCommand {
                     throw invalid("Usage: /shops advertise cancel");
                 }
                 yield new Cancel();
+            }
+            case "offline" -> {
+                if (arguments.length != 3) {
+                    throw invalid("Usage: /shops advertise offline <on|off>");
+                }
+                yield switch (lower(arguments[2])) {
+                    case "on" -> new AllowOffline(true);
+                    case "off" -> new AllowOffline(false);
+                    default -> throw invalid("Usage: /shops advertise offline <on|off>");
+                };
             }
             default -> throw invalid("Unknown advertising command");
         };
@@ -121,6 +138,16 @@ public sealed interface AdvertisingCommand {
     }
 
     record Cancel() implements AdvertisingCommand {
+    }
+
+    record AllowOffline(boolean enabled) implements AdvertisingCommand {
+    }
+
+    record CreditsPreview() implements AdvertisingCommand {
+    }
+
+    record ConfirmCredits(String nonce) implements AdvertisingCommand {
+        public ConfirmCredits { nonce = requireNonce(nonce); }
     }
 
     record AdminCurrencyStatus() implements AdvertisingCommand {

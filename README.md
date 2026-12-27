@@ -14,11 +14,14 @@ Paper-first 1MoreBlock build.
 Player-facing documentation is published at
 <https://docs.1moreblock.com/player-guides/custom-server-plugins/shopchest/>.
 
+See the [changelog](CHANGELOG.md) and [26.4.1 migration evidence](docs/verification/paper-2641-2026-12-27.md)
+for this local candidate.
+
 ## Compatibility
 
 | Component | Supported target |
 | --- | --- |
-| Minecraft / Paper | Paper 26.3 build 263 stable |
+| Minecraft / Paper | Paper 26.4.1 build 91 beta |
 | Server runtime | Oracle JDK 27, disposable local verification |
 | Plugin bytecode | Java 25 |
 | Build toolchain | Gradle wrapper with Oracle JDK 25 |
@@ -26,23 +29,23 @@ Player-facing documentation is published at
 | Required plugins | Vault and a Vault-compatible economy provider |
 | Optional price advisory | CMI |
 | Optional purchase protection | 1MB Library AutoSell; buyers must turn it off with `/autosell toggle` |
-| Plugin version | 1.15.4-SNAPSHOT |
+| Plugin version | 1.15.5-SNAPSHOT |
 | Release status | Pre-live beta snapshot |
 
-Paper 26.3 requires Java 25 or newer; this project uses installed Oracle JDK 25 for
-compilation and Oracle JDK 27 for automated tests and server compatibility testing. Paper's STABLE channel
-does not change ShopChest's separate pre-live snapshot status.
+The maintained compile target follows the reviewed Library API. Verify the
+same artifact on Paper 26.4.1 BETA builds 90 and 91. Java 25 bytecode keeps
+the plugin compatible with the platform minimum.
 
-`1.15.4-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
-Complete the [connected-client beta checklist](docs/storefront-beta-test.md)
-on a private test server before approving a controlled rollout.
+`1.15.5-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
+Automated tests and local Paper smoke tests do not replace the complete
+live-server beta checklist, approval, backup, and controlled rollout.
 
-The exact compile and test API is `26.3.build.263-stable`, pinned in
+The exact compile and test API is `26.4.1.build.91-beta`, pinned in
 [`gradle.properties`](gradle.properties) together with the server build and SHA-256. The deployable jar uses
 Paper APIs directly and does not contain version-specific NMS, CraftBukkit
 reflection, or legacy Spigot compatibility modules.
 
-Spigot and Paper 26.2 or earlier are not supported by this artifact. A newer
+Spigot and Paper releases before 26.4.1 are not supported by this artifact. A newer
 Paper release is considered compatible only after a clean build, contract
 tests, test-server startup, and focused shop testing pass.
 
@@ -51,6 +54,8 @@ tests, test-server startup, and focused shop testing pass.
 ### Shops and trading
 
 - Normal player shops and unlimited-stock admin shops
+- Reserved trades, checked Vault balance changes and exact inventory transfers.
+  Interrupted or ambiguous trades stay held for [staff review](docs/release-readiness.md#trade-recovery).
 - Independent buy and sell prices; setting either price to `0` disables that
   trade direction
 - Normal chests, trapped chests, barrels, every dyed and undyed shulker box,
@@ -104,8 +109,9 @@ tests, test-server startup, and focused shop testing pass.
   pagination, out-of-stock totals, owner interleaving, and no forced chunk loads
 - Durable AFK Shrine Token Advertising Passes with exact captured-ItemStack
   currency matching, one-use purchase confirmation, owner/global cooldowns,
-  a configurable six-player audience minimum, FIFO queueing, and
-  successful-broadcast accounting
+  a default 16-player audience with at least half non-AFK, saved owner consent
+  for offline ads, FIFO queueing, and unused weekly broadcasts returned as
+  credits for a fresh pass window
 - Review-only JSON/CSV marketplace snapshot export for the dated, searchable
   player website; exports never publish themselves
 - Read-only shop-health summaries for ready, out-of-stock, full, blocked,
@@ -136,10 +142,10 @@ removes snapshot-heavy transfer checks; see the
 
 ### Requirements
 
-1. Paper 26.3 running on Oracle JDK 27.
+1. Paper 26.4.1 running on Oracle JDK 27.
 2. Vault.
 3. A Vault-compatible economy plugin registered before ShopChest enables.
-4. The shaded `1MB-ShopChest-v1.15.4-SNAPSHOT-<build>-j25-26.3.jar`.
+4. The shaded `1MB-ShopChest-v1.15.5-SNAPSHOT-<build>-j25-26.4.1.jar`.
 
 Vault alone does not provide an economy. ShopChest disables itself when Vault,
 an economy provider, or its configured database is unavailable.
@@ -249,8 +255,9 @@ requires a clean server restart.
 
 | Command | Description | Permission |
 | --- | --- | --- |
-| `/shops` | Shows the permission-aware command index. | None |
-| `/shops help` | Shows the same player and permitted staff command index. | None |
+| `/shops` | Opens your shop dashboard; console senders receive the command index. | None |
+| `/shops menu` | Opens the shop in sight, or your dashboard when no shop is targeted. | Individual controls retain their existing permissions |
+| `/shops help` | Shows the player and permitted staff command index in chat. | None |
 | `/shops info` | Shows an introduction, creation steps, version, player-guide link, and a shortcut to shop health. | None |
 | `/shops create <amount> <buy-price> <sell-price> [normal]` | Selects the held item and starts a 15-second container selection. | `shopchest.create`, or matching directional/material nodes |
 | `/shops edit <amount\|buy\|sell> <value>` | Changes one trade setting after a 15-second selection of an owned shop. | The same directional/material nodes required to create the resulting shop |
@@ -265,7 +272,8 @@ requires a clean server restart.
 | `/shops profile clear <field>` | Clears one storefront field without changing shops or the remaining profile. | `shopchest.profile` |
 | `/shops profile featured <add\|remove> <shop-id>` | Manages up to three ordered Featured Listings; `featured clear` removes all. | `shopchest.profile` |
 | `/shops profile display <create\|remove\|status>` | Manages the player's one persistent Ender Chest-anchored Storefront Display. | `shopchest.profile` |
-| `/shops advertise [pass\|status\|cancel]` | Previews or manages an exact-token Advertising Pass and durable queued request. | `shopchest.advertise` |
+| `/shops advertise [pass\|status\|cancel\|credits]` | Previews or manages a token-funded pass, saved broadcast credits and queued request. | `shopchest.advertise` |
+| `/shops advertise offline <on\|off>` | Allows or disallows advertising while the owner is offline; defaults to off. | `shopchest.advertise` |
 | `/shops inspect` | Immediately inspects the shop in sight; otherwise starts a 15-second selection. Owners and staff see its unique ID. | None |
 | `/shops info shop` | Compatibility alias for `/shops inspect`. | None |
 | `/shops open` | Starts a 15-second selection to open a shop container. | `shopchest.openOther` for another player's shop |
@@ -286,7 +294,7 @@ requires a clean server restart.
 | `/shops debug [status]` | Generates a copyable platform, dependency, database, config, translation, and shop-state report. | `shopchest.admin.debug` |
 | `/shops debug <commands\|permissions\|placeholders> [page]` | Lists documented runtime commands, declared and dynamic permissions, or internal hologram placeholders. | `shopchest.admin.debug` |
 | `/shops admin debug` | Compatibility alias for `/shops debug status`. | `shopchest.admin.debug` |
-| `/shops removeall <player>` | Removes all normal and admin shops owned by a player. | `shopchest.remove.other` |
+| `/shops removeall <player>` | Removes normal and admin shops for a locally known player or UUID. Reports held or failed removals separately. | `shopchest.remove.other` |
 | `/shops reload` | Reloads config, language, hologram format, database connection, visibility tasks, and loaded shops. | `shopchest.reload` |
 | `/shops config set <property> <value>` | Sets a scalar configuration value. | `shopchest.config` |
 | `/shops config add <property> <value>` | Adds a scalar to a configuration list. | `shopchest.config` |
@@ -491,6 +499,8 @@ not required.
 git clone https://github.com/mrfdev/ShopChest.git
 cd ShopChest
 
+python3 scripts/verification/check-paper-stable.py
+# After exit 0, allocate the next unused shopchestBuild in gradle.properties.
 ./gradlew --version
 ./gradlew clean build :plugin:paperSmokeJars --no-build-cache
 ```
@@ -509,7 +519,7 @@ disposable server verification, and bytecode inspection.
 The build runs the test suite and writes the deployable shaded jar to:
 
 ```text
-plugin/build/libs/1MB-ShopChest-v1.15.4-SNAPSHOT-<build>-j25-26.3.jar
+plugin/build/libs/1MB-ShopChest-v1.15.5-SNAPSHOT-<build>-j25-26.4.1.jar
 ```
 
 `<build>` is the shared zero-padded release build from `gradle.properties`,
@@ -526,9 +536,9 @@ deployable `1MB-ShopChest-...jar`. Test reports are available under
 Local `servers/`, Gradle output, logs, and test-server jars are ignored and must
 not be committed.
 
-See the [build 817 verification](docs/verification/paper-263-build-817-2026-11-26.md)
-for the artifact checksum, selected compiler and test JVMs, and the
-disposable Paper compatibility matrix. The
+See the [26.4.1 verification](docs/verification/paper-2641-2026-12-27.md)
+for the candidate artifact checksum, selected compiler/test JVMs, clean build,
+and exact-artifact Paper/AutoSell results. The
 [Oracle toolchain verification](docs/verification/oracle-toolchains-2026-10-25.md)
 records the earlier toolchain migration and override probes. The
 [Paper, CMI and Java compatibility record](docs/verification/paper-cmi-java-2026-10-20.md)

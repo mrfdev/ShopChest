@@ -143,11 +143,12 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
         val readiness = releaseReadinessFile.get().asFile
         val troubleshooting = troubleshootingFile.get().asFile
 
-        requireThat(channel == "STABLE") { "Development must target the STABLE Paper channel." }
+        requireThat(paperTarget == "26.4.1" && channel == "BETA") {
+            "Use the reviewed Paper 26.4.1 BETA target."
+        }
         requireThat(apiVersion == "$paperTarget.build.$targetBuild-${channel.lowercase()}") {
             "Paper API $apiVersion does not match $paperTarget build $targetBuild $channel."
         }
-        requireThat(paperTarget == "26.3") { "Minecraft / plugin.yml API target must remain 26.3." }
         requireThat(javaTarget == "25" && runtimeTarget == "27") {
             "Retain Java 25 bytecode and Java 27 test/server runtimes."
         }
@@ -225,6 +226,10 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
             "jdk-27.jdk",
             "26.3.build.41-alpha",
             "26.3 build 41",
+            "26.4.build.50-alpha",
+            "26.4 build 50",
+            "26.3.build.253-stable",
+            "26.3.build.263-stable",
         ).forEach { stale ->
             requireThat(!releaseSurface.contains(stale)) {
                 "Release metadata still contains stale value: $stale"

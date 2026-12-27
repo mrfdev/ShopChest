@@ -3,6 +3,7 @@ package de.epiceric.shopchest;
 import com.palmergames.bukkit.towny.Towny;
 import com.wasteofplastic.askyblock.ASkyBlock;
 import de.epiceric.shopchest.command.ShopCommand;
+import de.epiceric.shopchest.menu.ShopMenuController;
 import de.epiceric.shopchest.advertising.AdvertisingFeature;
 import de.epiceric.shopchest.catalog.RuntimePublicCatalogueService;
 import de.epiceric.shopchest.config.Config;
@@ -60,6 +61,7 @@ public class ShopChest extends JavaPlugin {
     private LanguageManager languageManager;
     private HologramFormat hologramFormat;
     private ShopCommand shopCommand;
+    private ShopMenuController shopMenu;
     private Economy econ = null;
     private Database database;
     private JdbcStorefrontRepository storefrontRepository;
@@ -168,6 +170,7 @@ public class ShopChest extends JavaPlugin {
 
         loadExternalPlugins();
         initDatabase();
+        shopMenu = new ShopMenuController(this);
         registerListeners();
         registerExternalListeners();
         shopItemAnimator = new ShopItemAnimator(this);
@@ -182,7 +185,12 @@ public class ShopChest extends JavaPlugin {
     @Override
     public void onDisable() {
         debug("Disabling ShopChest...");
-        ownerNames.clear();
+        invalidateTradeConfirmations();
+        getOwnerNames().clear();
+
+        if (shopMenu != null) {
+            shopMenu.shutdown();
+        }
 
         if (shopCommand != null) {
             shopCommand.invalidateEphemeralState();
@@ -227,10 +235,7 @@ public class ShopChest extends JavaPlugin {
         debug("Removed shops");
 
         if (database != null && database.isInitialized()) {
-            if (database instanceof SQLite) {
-                ((SQLite) database).vacuum();
-            }
-
+            // Never run an unbounded VACUUM on the server thread during shutdown.
             database.disconnect();
         }
 
@@ -340,6 +345,7 @@ public class ShopChest extends JavaPlugin {
 
     private void registerListeners() {
         debug("Registering listeners...");
+        getServer().getPluginManager().registerEvents(shopMenu, this);
         getServer().getPluginManager().registerEvents(new ShopUpdateListener(this), this);
         getServer().getPluginManager().registerEvents(new ShopItemListener(this), this);
         shopInteractListener = new ShopInteractListener(this);
@@ -479,6 +485,14 @@ public class ShopChest extends JavaPlugin {
 
     public ShopCommand getShopCommand() {
         return shopCommand;
+    }
+
+    public ShopMenuController getShopMenu() {
+        return shopMenu;
+    }
+
+    public boolean isShopBusy(Shop shop) {
+        return shopInteractListener != null && shopInteractListener.isShopBusy(shop);
     }
 
     public void invalidateTradeConfirmations() {

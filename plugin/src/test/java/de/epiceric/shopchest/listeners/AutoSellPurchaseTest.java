@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** Exercises the real container-click path, stopping at the first attempted debit. */
+/** Exercises the real container-click path, stopping at the pre-reservation storage check. */
 class AutoSellPurchaseTest {
     public record Decision(boolean allowed, boolean stateChanged, String actionCommand,
                            java.util.concurrent.CompletionStage<Void> readiness) { }
@@ -87,7 +87,9 @@ class AutoSellPurchaseTest {
             when(block.getLocation()).thenReturn(location);
             Shop shop = mock(Shop.class);
             when(shops.getShop(location)).thenReturn(shop);
+            when(shops.isShop(location)).thenReturn(true);
             when(shop.getLocation()).thenReturn(location);
+            when(shop.hasId()).thenReturn(true);
             when(shop.getShopType()).thenReturn(shopType);
             OfflinePlayer vendor = mock(OfflinePlayer.class);
             when(vendor.getUniqueId()).thenReturn(UUID.fromString("00000000-0000-0000-0000-000000000456"));
@@ -114,9 +116,32 @@ class AutoSellPurchaseTest {
                 Config.invertMouseButtons = false;
                 Config.tradeInteractionCooldownMillis = 0;
                 Config.shopInfoItem = null;
-                PlayerInteractEvent event = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK,
-                        null, block, BlockFace.UP, EquipmentSlot.HAND);
+                java.util.function.Supplier<PlayerInteractEvent> click = () -> new PlayerInteractEvent(
+                        player, Action.RIGHT_CLICK_BLOCK, null, block, BlockFace.UP, EquipmentSlot.HAND);
                 ShopInteractListener listener = new ShopInteractListener(plugin);
+                PlayerInteractEvent offhand = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK,
+                        null, block, BlockFace.UP, EquipmentSlot.OFF_HAND);
+                listener.onPlayerInteract(offhand);
+                assertEquals(org.bukkit.event.Event.Result.DENY, offhand.useInteractedBlock());
+                verify(autoSell, never()).preview(player);
+                verifyNoInteractions(economy, database);
+                PlayerInteractEvent denied = click.get();
+                denied.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+                listener.onPlayerInteract(denied);
+                verify(autoSell, never()).preview(player);
+                verifyNoInteractions(economy, database);
+
+                var advertising = mock(de.epiceric.shopchest.advertising.AdvertisingFeature.class,
+                        withSettings().mockMaker(MockMakers.INLINE));
+                when(plugin.getAdvertisingFeature()).thenReturn(advertising);
+                when(advertising.isPurchaseLocked(player.getUniqueId())).thenReturn(true);
+                PlayerInteractEvent locked = click.get();
+                listener.onPlayerInteract(locked);
+                assertEquals(org.bukkit.event.Event.Result.DENY, locked.useInteractedBlock());
+                verify(autoSell, never()).preview(player);
+                verifyNoInteractions(economy, database);
+                when(advertising.isPurchaseLocked(player.getUniqueId())).thenReturn(false);
+                var event = click.get();
                 listener.onPlayerInteract(event);
                 assertEquals(org.bukkit.event.Event.Result.DENY, event.useInteractedBlock());
                 assertEquals(org.bukkit.event.Event.Result.DENY, event.useItemInHand());
@@ -133,15 +158,17 @@ class AutoSellPurchaseTest {
                 when(autoSell.prepare(eq(player), eq(com.onemb.cmiapi.lib.RewardDeliveryMode.MANUAL_CLAIM), anyString()))
                         .thenReturn(allowed);
                 Config.confirmShopping = true;
-                listener.onPlayerInteract(event);
+                listener.onPlayerInteract(click.get());
                 verify(economy, never()).withdrawPlayer(eq(player), anyString(), anyDouble());
                 when(autoSell.preview(player)).thenReturn(new Decision(false, false, "/autosell", null));
-                listener.onPlayerInteract(event);
+                listener.onPlayerInteract(click.get());
                 when(autoSell.preview(player)).thenReturn(allowed);
-                listener.onPlayerInteract(event);
+                listener.onPlayerInteract(click.get());
                 verify(economy, never()).withdrawPlayer(eq(player), anyString(), anyDouble());
-                AssertionError debit = assertThrows(AssertionError.class, () -> listener.onPlayerInteract(event));
-                assertEquals("AutoSell-enabled purchase reached money withdrawal", debit.getMessage());
+                verifyNoInteractions(database);
+                listener.onPlayerInteract(click.get());
+                verify(database).isInitialized();
+                verify(economy, never()).withdrawPlayer(eq(player), anyString(), anyDouble());
                 verify(autoSell, never()).prepare(any(), eq(com.onemb.cmiapi.lib.RewardDeliveryMode.AUTOMATIC_DELIVERY), anyString());
             } finally {
                 Config.confirmShopping = confirmation;

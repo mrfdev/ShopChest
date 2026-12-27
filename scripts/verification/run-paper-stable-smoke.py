@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run only newly created, loopback-only Paper fixtures. Never deploy to a source server."""
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -29,6 +30,107 @@ def sha256(path):
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
+
+
+def runtime_target(properties, targets, digest):
+    library = targets["library"]
+    require(targets["version"] == properties["shopchestPaperVersion"] == "26.4.1"
+            and targets["channel"] == properties["shopchestPaperChannel"] == "BETA"
+            and properties["shopchestPaperBuild"] == str(library["build"])
+            and properties["shopchestPaperSha256"] == library["sha256"]
+            and properties["shopchestPaperApiVersion"] == f"26.4.1.build.{library['build']}-beta",
+            "The reviewed Library target differs from the compile pin")
+    matches = [row for row in (library, targets["compatibility"]) if row["sha256"] == digest]
+    require(len(matches) == 1, "Unknown or ambiguous Paper SHA-256")
+    return matches[0]
+
+
+def verify_boot(log, runtime):
+    require(f"Loading Paper 26.4.1-{runtime['build']}-" in log, "Unexpected running Paper build")
+
+
+def review_log(text, local_only):
+    """Report each sandbox-denied external check separately. Never waive plugin errors by substring."""
+    text = re.sub(r'\x1b\[[0-9;]*m', '', text)
+    header = r'^\[\d\d:\d\d:\d\d (?:INFO|WARN|ERROR)\]: '
+    network = {
+        '[PlaceholderAPI] Failed to download anti malware hash check list from https://check.placeholderapi.com':
+            'placeholderapi-checklist',
+        '[PlaceholderAPI] Failed to download expansion information': 'placeholderapi-expansions',
+        '[PaperVersionFetcher] Error while parsing version list': 'paper-version',
+        '[PaperVersionFetcher] Error while parsing version': 'paper-version',
+    }
+    blocked, errors = {}, []
+    for record in re.split(f'(?={header})', text, flags=re.M):
+        lines = record.strip().splitlines()
+        if not lines:
+            continue
+        suspicious = [line for line in lines if 'ERROR' in line or 'Exception' in line or '_SMOKE_FAIL' in line]
+        if not suspicious:
+            continue
+        message = re.sub(header, '', lines[0])
+        problem = [line for line in lines[1:] if line in suspicious]
+        category = None
+        if local_only:
+            if message in network and problem == ['java.net.SocketException: Operation not permitted']:
+                category = network[message]
+            elif (message == '[PlotSquared/UpdateUtility] Unable to check for updates. Error: Operation not permitted'
+                  and not problem):
+                category = 'plotsquared-update'
+            elif message == 'Failed to connect' and problem in (
+                    ['com.mojang.authlib.exceptions.MinecraftClientException: Services are unavailable'],
+                    ['com.mojang.authlib.exceptions.MinecraftClientException: Failed to read from '
+                     'https://discovery.minecraftservices.com/minecraft/client due to Operation not permitted',
+                     'Caused by: java.net.SocketException: Operation not permitted']):
+                category = 'mojang-services'
+            elif (message == '*** Error obtaining version information! Cannot fetch version info ***'
+                  and blocked.get('paper-version') and not problem):
+                category = 'paper-version'
+        if category:
+            blocked[category] = blocked.get(category, 0) + 1
+        else:
+            errors.extend(suspicious)
+    return errors, blocked
+
+
+def verify_failure_log(label, errors):
+    """The deliberate startup failure must be the only unexpected behavior."""
+    expected = {
+        'missing-economy': ['[ShopChest] Could not find any Vault economy dependency!'],
+        'unavailable-database': [
+            '[ShopChest] No database access. Disabling ShopChest',
+            '[ShopChest] Failed to initialize pool: [SQLITE_CANTOPEN] '
+            'Unable to open the database file (unable to open database file)',
+        ],
+    }
+    messages = [re.sub(r'^\[\d\d:\d\d:\d\d ERROR\]: ', '', line) for line in errors]
+    require(label in expected and sorted(messages) == sorted(expected[label]),
+            f'{label}: unexpected failure log entries {messages[:8]}')
+
+
+def seed_featured(db):
+    """Add one legacy featured listing per owner, only inside the stopped synthetic 820 fixture."""
+    rows = db.execute('SELECT vendor,id,world FROM shopchest_shops ORDER BY id').fetchall()
+    require(len(rows) == 2 and len({row[0] for row in rows}) == 2
+            and all(row[2] == 'stable-fixture' for row in rows), 'Expected two synthetic owners')
+    require(not db.execute('SELECT 1 FROM shopchest_storefront_featured').fetchone(), 'Already seeded')
+    db.executemany('INSERT INTO shopchest_storefront_featured(owner_uuid,position,shop_id) VALUES(?,0,?)',
+                   [(owner, shop) for owner, shop, _ in rows])
+
+
+def upgrade_snapshot(db):
+    """Compare persisted business data. A retry may advance an account's internal lock counter."""
+    snapshot = {}
+    for suffix in ('storefront_displays', 'storefront_featured', 'advertising_accounts', 'advertising_passes',
+                   'advertisement_requests', 'advertising_credit_settlements', 'advertising_credit_redemptions',
+                   'advertising_dispatch_state', 'advertising_queue_state'):
+        columns = 'owner_uuid,credits,allow_offline' if suffix == 'advertising_accounts' else '*'
+        rows = db.execute(f'SELECT {columns} FROM shopchest_{suffix} ORDER BY 1,2').fetchall()
+        require(rows, f'No 820 fixture rows for {suffix}')
+        snapshot[suffix] = {'count': len(rows), 'sha256': hashlib.sha256(json.dumps(rows).encode()).hexdigest()}
+    require(snapshot['storefront_displays']['count'] == 1 and snapshot['storefront_featured']['count'] == 2,
+            'Missing display or featured listings')
+    return snapshot
 
 
 def resolve_runtime(explicit_home=None):
@@ -76,10 +178,19 @@ def resolve_runtime(explicit_home=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--paper-jar', type=Path, required=True)
+    parser.add_argument('--mojang-jar', type=Path,
+                        help='Use this local vanilla JAR after verifying Paperclip’s SHA-256')
     parser.add_argument('--dependencies', type=Path, required=True,
                         help='Read-only source of Vault, CMI, CMILib, LuckPerms, WorldEdit, WorldGuard JARs')
     parser.add_argument('--placeholderapi', action='store_true',
                         help='Also require a PlaceholderAPI JAR in --dependencies and verify it is enabled')
+    parser.add_argument('--protection-hooks', type=Path, metavar='PRIVATE_CACHE',
+                        help='Check PlotSquared/BentoBox hooks enabled and disabled using a frozen local JAR cache')
+    parser.add_argument('--upgrade-from-820', type=Path, metavar='PRIVATE_BUILD_DIRECTORY',
+                        help='Seed with the exact archived 820 JAR and fixture, upgrade, restart and restore the backup')
+    parser.add_argument('--local-only', action='store_true',
+                        help='On macOS restrict the disposable Paper process to local network connections')
+    parser.add_argument('--luckperms-libs', type=Path, help='Local LuckPerms dependency JAR cache only')
     parser.add_argument('--java-home', type=Path,
                         help='Installed Oracle JDK 27 override; otherwise use ONE_MB_TEST_JAVA_HOME '
                              'or macOS java_home -F -v 27')
@@ -93,16 +204,23 @@ def main():
     except RuntimeError as error:
         parser.error(str(error))
     java = java_home / 'bin/java'
+    runtime_command = [str(java), '-Xms512M', '-Xmx2G', '-jar', 'paper.jar', '--nogui']
+    if args.local_only:
+        require(sys.platform == 'darwin' and Path('/usr/bin/sandbox-exec').exists(),
+                'The local network profile requires macOS sandbox-exec')
+        require(args.mojang_jar and args.luckperms_libs, 'Supply local Mojang and LuckPerms JARs')
+        profile = ('(version 1) (allow default) (deny network-outbound (remote ip "*:*")) '
+                   '(allow network-outbound (remote ip "localhost:*"))')
+        runtime_command = ['/usr/bin/sandbox-exec', '-p', profile, *runtime_command]
     print(f'Paper test JVM: {java} | {java_properties.get("java.runtime.version")} | '
           f'{java_properties["java.vendor"]}', flush=True)
     root = Path(__file__).resolve().parents[2]
     properties = dict(line.split('=', 1) for line in (root / 'gradle.properties').read_text().splitlines()
                       if line and not line.startswith('#') and '=' in line)
-    require(properties['shopchestPaperChannel'] == 'STABLE', 'Only STABLE is allowed')
-    require(properties['shopchestPaperVersion'] == '26.3', 'Only Minecraft 26.3 is allowed')
-    require(sha256(args.paper_jar) == properties['shopchestPaperSha256'], 'Paper SHA-256 mismatch')
+    targets = json.loads((root / "gradle/paper-targets.json").read_text())
+    runtime = runtime_target(properties, targets, sha256(args.paper_jar))
     artifact_name = (f"1MB-ShopChest-v{properties['shopchestVersion']}-"
-                     f"{int(properties['shopchestBuild']):03}-j25-26.3.jar")
+                     f"{int(properties['shopchestBuild']):03}-j25-26.4.1.jar")
     artifact = root / 'plugin/build/libs' / artifact_name
     require(artifact.is_file(), 'Build the release JAR first')
     wanted = {'Vault', 'CMI', 'CMILib', 'LuckPerms', 'WorldEdit', 'WorldGuard'}
@@ -130,21 +248,70 @@ def main():
                     require(match[1] not in dependencies, f'Duplicate {match[1]} JAR')
                     dependencies[match[1]] = source
         require(optional <= dependencies.keys(), 'Missing actual 1MB Core/AutoSell dependency JARs')
+    upgrade = args.upgrade_from_820
+    hooks = args.protection_hooks
+    hook_libraries = {}
+    if hooks:
+        require(args.local_only and not upgrade and not args.copper_lifecycle, 'Use a separate local hook fixture')
+        extras = {'PlotSquared', 'BentoBox', 'Multiverse-Core'}
+        root_cache = hooks.resolve(strict=True)
+        for key, digest in json.loads((root_cache / 'sha256.json').read_text()).items():
+            relative = Path(key)
+            require(not relative.is_absolute() and '..' not in relative.parts, 'Invalid library path')
+            source = (root_cache / relative).resolve(strict=True)
+            require(source.is_relative_to(root_cache) and source.is_file() and sha256(source) == digest,
+                    f'Invalid or changed optional dependency: {key}')
+            if relative.parts[0] == 'libraries':
+                require(relative.suffix in {'.pom', '.jar'}, 'Only library JARs and POMs are permitted')
+                hook_libraries[relative] = source
+            elif relative.parent == Path(str(runtime['build'])):
+                with zipfile.ZipFile(source) as jar:
+                    name = re.search(r'^name:\s*([\w-]+)', jar.read('plugin.yml').decode(), re.M)[1]
+                    require(name in extras and name not in dependencies, 'Unexpected or duplicate optional plugin')
+                    dependencies[name] = source
+        require(extras <= dependencies.keys() and hook_libraries, 'Missing protection test dependencies')
+    if upgrade:
+        require(not args.copper_lifecycle, 'Use separate fresh worlds for copper and upgrade cases')
+        previous = upgrade / 'libs/1MB-ShopChest-v1.15.4-SNAPSHOT-820-j25-26.4.jar'
+        seeder = upgrade / 'paper-smoke/PaperStableSmoke.jar'
+        advertising = upgrade / 'paper-smoke/AdvertisingFairnessSmoke.jar'
+        require(sha256(previous) == '6d5d99c59a5fd10092df27b4daf781703882aee64c75f71dc023e84bf70fe27f'
+                and sha256(seeder) == 'edee26e6c2a0496afababd2dc5a909e5c001644148a44077869bc74866bf2462'
+                and sha256(advertising) == 'e46700dc0f3c9d0a66b3927de6548ee99d8f12507cf051122afcf155ce94a5ed',
+                'Unrecognized baseline or fixture JAR')
     servers = root / 'servers'
     servers.mkdir(exist_ok=True)
-    server = Path(tempfile.mkdtemp(prefix='paper-26.3-stable-', dir=servers))
+    server = Path(tempfile.mkdtemp(prefix=f"paper-26.4.1-{runtime['build']}-", dir=servers))
     print(f'Isolated server and evidence: {server}', flush=True)
     plugins = server / 'plugins'
     plugins.mkdir()
     shutil.copy2(args.paper_jar, server / 'paper.jar')
-    fixture_names = ['PaperStableSmoke', 'ShopTransferSmoke', 'CmiCompatibilitySmoke']
+    require(sha256(server / 'paper.jar') == runtime['sha256'], 'Paper copy changed')
+    if args.mojang_jar:
+        with zipfile.ZipFile(server / 'paper.jar') as jar:
+            digest, _, name = jar.read('META-INF/download-context').decode().strip().split('\t')
+        require(name == 'mojang_26.4.1.jar', 'Unexpected Paperclip filename')
+        (server / 'cache').mkdir()
+        shutil.copy2(args.mojang_jar, server / 'cache' / name)
+        require(sha256(server / 'cache' / name) == digest, 'Vanilla SHA-256 mismatch')
+    fixture_names = ['PaperStableSmoke', 'ShopTransferSmoke', 'CmiCompatibilitySmoke', 'ShopMenuSmoke', 'AdvertisingFairnessSmoke', 'ShopMenuChatPrivacySmoke']
     if args.copper_lifecycle:
         fixture_names.append('CopperLifecycleSmoke')
     if args.autosell_dependencies:
         fixture_names.append('AutoSellPurchaseSmoke')
     fixtures = [root / 'plugin/build/paper-smoke' / f'{name}.jar' for name in fixture_names]
-    for jar in [artifact, *dependencies.values(), *fixtures]:
+    if upgrade or hooks:
+        fixtures = [p for p in fixtures if p.name == 'PaperStableSmoke.jar'
+                    or (upgrade and p.name == 'AdvertisingFairnessSmoke.jar')]
+    for relative, source in hook_libraries.items():
+        target = server / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        require(sha256(target) == sha256(source), 'Local library changed')
+    active = [previous, seeder, advertising] if upgrade else [artifact, *fixtures]
+    for jar in [*active, *dependencies.values()]:
         shutil.copy2(jar, plugins / jar.name)
+        require(sha256(jar) == sha256(plugins / jar.name), f'Copy mismatch for {jar.name}')
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
@@ -156,19 +323,40 @@ def main():
         'generator-settings={"layers":[{"block":"minecraft:bedrock","height":1}],"biome":"minecraft:plains"}\n'
         'max-players=1\npause-when-empty-seconds=-1\nspawn-protection=0\n')
     (server / 'eula.txt').write_text('eula=true\n')
+    shop_config = 'enable-economy-log: true\nstorefront-discovery:\n  location-scope: GLOBAL\n'
+    if upgrade:
+        # A small hand-authored operator override set. Never copy a production configuration.
+        shop_config = ('enable-economy-log: false\ncreative-select-item: false\ngui:\n  auto-wrap-tooltips: false\n'
+                       'storefront-discovery:\n  location-scope: GLOBAL\nadvertising:\n  minimum-online-players: 6\n')
+        for hook in ('worldguard', 'towny', 'authme', 'plotsquared', 'uskyblock', 'askyblock', 'bentobox',
+                     'islandworld', 'griefprevention', 'areashop'):
+            shop_config += f'enable-{hook}-integration: false\n'
+    if hooks:
+        shop_config += ''.join(f'enable-{hook}-integration: true\n' for hook in ('worldguard', 'plotsquared', 'bentobox'))
     for folder, config in {
-        'CMI': 'Economy:\n  Enabled: true\n',
+        'CMI': 'LanguageDownload: false\nEconomy:\n  Enabled: true\n',
+        'CMILib': 'LanguageDownload: false\nAutoUpdate: false\n',
         'bStats': 'enabled: false\n',
-        'ShopChest': 'storefront-discovery:\n  location-scope: GLOBAL\n',
+        'ShopChest': shop_config,
     }.items():
         (plugins / folder).mkdir()
         (plugins / folder / 'config.yml').write_text(config)
+    if args.luckperms_libs:
+        libs = plugins / 'LuckPerms/libs'
+        libs.mkdir(parents=True)
+        for jar in args.luckperms_libs.glob('*.jar'):
+            require(jar.is_file() and not jar.is_symlink() and zipfile.is_zipfile(jar),
+                    'Invalid LuckPerms dependency')
+            shutil.copy2(jar, libs / jar.name)
     (server / 'config').mkdir()
     (server / 'config/paper-global.yml').write_text('spark:\n  enabled: false\n')
-    receipt = {'paper_sha256': sha256(server / 'paper.jar'), 'artifact': artifact_name,
+    receipt = {'paper_build': runtime['build'], 'compiled_api': properties['shopchestPaperApiVersion'],
+               'paper_sha256': sha256(server / 'paper.jar'), 'artifact': artifact_name,
                'artifact_sha256': sha256(artifact), 'port': port,
                'copper_lifecycle': args.copper_lifecycle,
                'autosell': bool(args.autosell_dependencies),
+               'local_only': args.local_only,
+               'protection_hooks': bool(hooks),
                'placeholderapi': args.placeholderapi,
                'fixtures': {p.name: sha256(p) for p in fixtures},
                'dependencies': {n: {'file': p.name, 'sha256': sha256(p)} for n, p in dependencies.items()},
@@ -178,8 +366,21 @@ def main():
                'java': java_output,
                'runs': []}
 
-    def run(label, action, failure=None):
+    def run(label, action, failure=None, chat_mode='legacy'):
         healthy = failure is None
+        if healthy:
+            # CMI requires a full restart when changing its legacy/Paper chat implementation.
+            # Only this fresh disposable server's settings are changed.
+            chat = plugins / 'CMI/Settings/Chat.yml'
+            chat.parent.mkdir(parents=True, exist_ok=True)
+            enabled = 'true' if chat_mode == 'modern' else 'false'
+            if chat.exists():
+                updated, count = re.subn(r'(?m)^  UsePaperType: (?:true|false)[ \t]*$',
+                                         f'  UsePaperType: {enabled}', chat.read_text())
+                require(count == 1, 'Expected exactly one CMI Chat.UsePaperType setting')
+                chat.write_text(updated)
+            else:
+                chat.write_text(f'Chat:\n  UsePaperType: {enabled}\n')
         if args.autosell_dependencies and healthy:
             # Fresh synthetic profile only. Never copy live settings or player data.
             auto = plugins / '1MB-CMIAPI/AutoSell'
@@ -192,7 +393,7 @@ def main():
         log = server / f'verification-{label}.log'
         incoming = queue.Queue()
         with log.open('w') as output:
-            process = subprocess.Popen([str(java), '-Xms512M', '-Xmx2G', '-jar', 'paper.jar', '--nogui'],
+            process = subprocess.Popen(runtime_command,
                                        cwd=server, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, text=True, bufsize=1)
             def read():
@@ -226,14 +427,46 @@ def main():
 
             try:
                 startup = wait('Done (', timeout=300)
+                verify_boot(startup, runtime)
+                require(f"Implementing API version 26.4.1.build.{runtime['build']}-beta" in startup,
+                        f'{label}: unexpected running Paper API')
                 if healthy and 'shops in already loaded chunks' not in startup:
                     wait('shops in already loaded chunks')
                 if failure and failure not in startup:
                     wait(failure)
                 print(f'{label}: server ready', flush=True)
-                if healthy:
+                if upgrade or hooks:
+                    old = label in ('baseline-820', 'rollback-820')
+                    if hooks:
+                        for name in ('PlotSquared', 'BentoBox', 'Multiverse-Core'):
+                            require(f'Enabling {name} v' in startup and f'Disabling {name} v' not in startup,
+                                    f'{label}: {name} not enabled')
                     status = command('shops debug status', '=== End ShopChest support report ===')
-                    for value in [f"build {properties['shopchestBuild']} | target Java 25 / Paper 26.3",
+                    hooks_line = next((line for line in status.splitlines() if 'Active hooks:' in line), '')
+                    if label == 'hooks-on':
+                        for name in ('PlotSquared', 'WorldGuard', 'BentoBox'):
+                            require(re.search(rf'\b{name} \S+ enabled\b', hooks_line),
+                                    f'{label}: {name} inactive in ShopChest diagnostics')
+                    else:
+                        require('Active hooks: none' in hooks_line, f'{label}: hook unexpectedly active')
+                    expected_build = '820' if old else properties['shopchestBuild']
+                    expected_api = '26.4.build.50-alpha' if old else properties['shopchestPaperApiVersion']
+                    for value in (f"build {expected_build} | target Java 25", expected_api, "Economy: CMIEconomy",
+                                  "initialized yes | connection valid | schema 2"):
+                        require(value in status, f'{label}: missing {value}')
+                    command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
+                    if upgrade:
+                        if action == 'verify':
+                            require('[ShopChest] Loaded 1 Storefront Display' in log.read_text(),
+                                    f'{label}: persisted display not loaded before showcase')
+                        command('stablesmoke showcase', 'SHOWCASE_READY')
+                        command(f'adfairnesssmoke {action}', 'AD_FAIRNESS_SMOKE_PASS')
+                    audit = command('shops admin audit all', 'Dry run only:')
+                    require('Ready: 2' in audit and 'Known issues: 0' in audit, f'{label}: audit failed')
+                    print(f'{label}: UUIDs, items, terms, profiles, displays and audit passed', flush=True)
+                elif healthy:
+                    status = command('shops debug status', '=== End ShopChest support report ===')
+                    for value in [f"build {properties['shopchestBuild']} | target Java 25 / Paper 26.4.1",
                                   properties['shopchestPaperApiVersion'], 'Economy: CMIEconomy',
                                   'initialized yes | connection valid | schema 2',
                                   'Active hooks: WorldGuard ']:
@@ -244,15 +477,33 @@ def main():
                         require(re.search(rf'\b{name} (?:[^,\r\n]+ )?{state}(?=,|$)', status, re.M),
                                 f'{label}: expected {name} {state} in ShopChest diagnostics; see {log}')
                     command('shops info', 'Open the ShopChest player guide:')
-                    command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
+                    if label == 'restart':
+                        require('Unresolved trades requiring manual review: 1' in log.read_text(),
+                                'Restart did not report the outstanding synthetic hold')
+                        command('shops removeall 98e15927-4dd2-4b2b-91b8-928f402d9871', '0 shops removed, 1 held or failed')
+                        command('stablesmoke recover', 'TRADE_RECOVERY_PASS')
+                    basic = command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
+                    require('MATERIALS_PASS count=28' in basic, 'New material suite did not run')
+                    menu = command('shopmenusmoke', 'SHOP_MENU_SMOKE_PASS')
+                    require('stockAccess=open,revocation,clicks,drag' in menu and 'reset-veto,rejoin' in menu,
+                            'Missing stock access or interrupted selector checks')
+                    command(f'chatprivacysmoke {chat_mode}', 'CHAT_PRIVACY_SMOKE_PASS')
+                    command(f'adfairnesssmoke {action}', 'AD_FAIRNESS_SMOKE_PASS')
                     if args.copper_lifecycle:
                         copper = command(f'coppersmoke {action}', 'COPPER_SMOKE_PASS', timeout=300)
+                        require('TRADE_PROTECTION_PASS' in copper and 'PARTIAL_TRADE_PASS' in copper
+                                and 'RESTOCK_DISPLAY_PASS' in copper, 'Trade safety, partial-stack or restock checks missing')
                         require('COPPER_WORLD_RELOAD_PASS' in copper,
                                 f'{label}: world unload/reload verification did not complete')
                     command('cmicompat smoke', 'CMI_COMPAT_SMOKE_PASS')
                     command('transfersmoke', 'TRANSFER_SMOKE_PASS')
                     if args.autosell_dependencies:
-                        command('autosellpurchasesmoke', 'AUTOSELL_PURCHASE_SMOKE_PASS')
+                        purchases = command('autosellpurchasesmoke', 'AUTOSELL_PURCHASE_SMOKE_PASS')
+                        require('SHOP_FEES_PASS' in purchases and 'CONTAINER_SAFETY_PASS' in purchases,
+                                'Missing container safeguards, paid creation or refund checks')
+                    if label == 'first-start':
+                        command('stablesmoke bulk', 'BULK_FIXTURE_READY')
+                        command('shops removeall 00000000-0000-0061-0000-000000000007', 'Removed all (')
                     shop_count = 3 if args.copper_lifecycle else 2
                     command('shops reload', f'Successfully reloaded {shop_count} shop/s.')
                     command('stablesmoke verify', 'STABLE_SMOKE_PASS')
@@ -268,6 +519,8 @@ def main():
                     audit = command('shops admin audit all', 'Dry run only:')
                     require(f'Ready: {shop_count}' in audit and 'Known issues: 0' in audit, f'{label}: audit failed')
                     command('shops admin advertise currency status', 'No AFK Shrine Token')
+                    if label == 'first-start':
+                        command('stablesmoke hold', 'TRADE_HOLD_PASS')
                     print(f'{label}: metadata, persistence, displays, transfers and audit passed', flush=True)
             finally:
                 if process.poll() is None:
@@ -283,13 +536,20 @@ def main():
         require(process.returncode == 0, f'{label}: process exit {process.returncode}')
         text = log.read_text()
         require('All RegionFile I/O tasks to complete' in text, f'{label}: missing completed world shutdown')
+        errors, blocked = review_log(text, args.local_only)
+        if blocked:
+            print(f'{label}: network checks blocked by local profile {blocked}', flush=True)
         if healthy:
             require('[ShopChest] Disabling ShopChest' in text and 'Shutdown completed.' in text,
                     f'{label}: missing plugin/database shutdown')
-            errors = [line for line in text.splitlines() if 'ERROR' in line or 'Exception' in line]
             require(not errors, f'{label}: unexpected errors: {errors[:8]}; see {log}')
             dbpath = plugins / 'ShopChest/shops.db'
-            with sqlite3.connect(dbpath.as_uri() + '?mode=ro', uri=True) as db:
+            if upgrade and label == 'baseline-820':
+                require(dbpath.is_file() and dbpath.resolve() == server / 'plugins/ShopChest/shops.db',
+                        'Refusing to seed outside the new disposable fixture')
+                with closing(sqlite3.connect(dbpath.as_uri() + '?mode=rw', uri=True)) as fixture, fixture:
+                    seed_featured(fixture)
+            with closing(sqlite3.connect(dbpath.as_uri() + '?mode=ro', uri=True)) as db:
                 require(db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok', 'SQLite integrity failed')
                 rows = db.execute('SELECT * FROM shopchest_shops ORDER BY id').fetchall()
                 require(len(rows) == (3 if args.copper_lifecycle else 2),
@@ -297,17 +557,115 @@ def main():
                 if 'shops' in receipt:
                     require(rows == receipt['shops'], 'Persisted shop rows changed across restart')
                 receipt['shops'] = rows
+                if upgrade or hooks:
+                    profiles = db.execute('SELECT * FROM shopchest_storefront_profiles ORDER BY owner_uuid').fetchall()
+                    require(len(profiles) == 2, 'Expected exactly two synthetic profiles')
+                    digest = hashlib.sha256(json.dumps(profiles).encode()).hexdigest()
+                    require(receipt.setdefault('profiles_sha256', digest) == digest, 'Profile rows changed')
+                    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    journal = {'shopchest_trade_receipts', 'shopchest_trade_holds'}
+                    require((journal & tables) == (set() if old else journal), 'Unexpected journal schema')
+                    config = (plugins / 'ShopChest/config.yml').read_text()
+                    for value in (line.strip() for line in shop_config.splitlines() if not line.endswith(':')):
+                        require(value in config, f'Lost operator override {value}')
+                    digest = sha256(plugins / 'ShopChest/config.yml')
+                    if hooks:
+                        receipt.setdefault('hook_configs', {})[label] = digest
+                    else:
+                        require(receipt.setdefault('configuration_sha256', digest) == digest, 'Configuration changed')
+                        snapshot = upgrade_snapshot(db)
+                        for name, result in snapshot.items():
+                            require(receipt.setdefault('legacy_rows', {}).setdefault(name, result) == result,
+                                    f'{label}: {name} rows changed across upgrade or rollback')
+                    current = previous if old else artifact
+                    require(sha256(plugins / current.name) == sha256(current), 'Plugin bytes changed')
+                    receipt['runs'].append({'label': label, 'log': str(log), 'exit': process.returncode,
+                                            'artifact': current.name, 'sha256': sha256(current),
+                                            'blocked_network_checks': blocked})
+                    (server / 'verification.json').write_text(json.dumps(receipt, indent=2) + '\n')
+                    print(f'{label}: clean shutdown and exact stored rows passed', flush=True)
+                    return
+                outcomes = dict(db.execute('SELECT status,COUNT(*) FROM shopchest_trade_receipts GROUP BY status'))
+                locks = db.execute('SELECT COUNT(*) FROM shopchest_trade_holds').fetchone()[0]
+                held = 1 if label == 'first-start' else 0
+                require(outcomes.get('PENDING', 0) == held and locks == held * 3 and not outcomes.get('REVIEW'),
+                        f'{label}: unexpected open trades {outcomes} / {locks}')
+                counts = receipt.setdefault('transactions', [])
+                prior_states = counts[-1]['states'] if counts else {}
+                completed = (50 if action == 'seed' else 52) if args.copper_lifecycle else 0
+                fees = int(bool(args.autosell_dependencies))
+                completed += 7 * fees  # Four AutoSell trades, two nested-item trades and a paid creation.
+                require(outcomes.get('FINALIZED', 0) == completed + prior_states.get('FINALIZED', 0),
+                        f'{label}: wrong number of completed trades {outcomes}')
+                require(outcomes.get('REFUNDED', 0) == int(args.copper_lifecycle) + fees + prior_states.get('REFUNDED', 0),
+                        f'{label}: refund check failed {outcomes}')
+                cancelled = 8 * int(args.copper_lifecycle) + 2 * fees + int(label == 'restart')
+                require(outcomes.get('FAILED', 0) == cancelled + prior_states.get('FAILED', 0),
+                        f'{label}: unexpected denial or recovery count {outcomes}')
+                history = db.execute('SELECT COUNT(*) FROM shopchest_economy_logs').fetchone()[0]
+                paid_shops = (len(counts) + 1) * fees
+                require(history == outcomes.get('FINALIZED', 0) - paid_shops,
+                        f'{label}: duplicate or missing history rows')
+                if fees:
+                    for stage in ('created', 'creation-veto', 'removal-paid'):
+                        total = db.execute('SELECT COUNT(*) FROM shopchest_trade_receipts WHERE stage=?', (stage,)).fetchone()[0]
+                        require(total == paid_shops, f'{label}: unexpected fee stage count {stage}={total}')
+                counts.append({'label': label, 'states': outcomes, 'holds': locks, 'history': history})
+                queued = db.execute("SELECT COUNT(*) FROM shopchest_advertisement_requests WHERE status='QUEUED'").fetchone()[0]
+                capacity = db.execute('SELECT open_count FROM shopchest_advertising_queue_state WHERE singleton_id=1').fetchone()[0]
+                require(queued == 0 and capacity == queued, 'Advertising expiry leaked queue capacity')
+                receipt['advertising_queue'] = {'queued': queued, 'reserved_capacity': capacity}
         else:
+            verify_failure_log(label, errors)
             require(failure in text, 'Expected dependency failure was not detected')
             require('[ShopChest] Disabling ShopChest' in text, 'Dependency failure did not disable ShopChest')
             require('Asynchronous' not in text and 'Could not pass event' not in text,
                     'Dependency failure violated the scheduler contract')
-        receipt['runs'].append({'label': label, 'exit': process.returncode, 'log': str(log)})
+        receipt['runs'].append({'label': label, 'exit': process.returncode, 'log': str(log),
+                                'blocked_network_checks': blocked,
+                                'cmi_chat_mode': chat_mode if healthy else None})
         (server / 'verification.json').write_text(json.dumps(receipt, indent=2) + '\n')
         print(f'{label}: clean shutdown passed', flush=True)
 
-    run('first-start', 'seed')
-    run('restart', 'verify')
+    if hooks:
+        run('hooks-on', 'seed', chat_mode='modern')
+        config_path = plugins / 'ShopChest/config.yml'
+        config = config_path.read_text()
+        for hook in ('worldguard', 'plotsquared', 'bentobox'):
+            key = f'enable-{hook}-integration: '
+            require(config.count(key + 'true') == 1, 'Expected one active hook')
+            shop_config = shop_config.replace(key + 'true', key + 'false')
+            config = config.replace(key + 'true', key + 'false')
+        config_path.write_text(config)
+        run('hooks-off', 'verify', chat_mode='modern')
+        print(f'PASS: {server / "verification.json"}', flush=True)
+        return
+    if upgrade:
+        # Only the disposable folder is touched. Each transition occurs after a verified clean stop.
+        run('baseline-820', 'seed', chat_mode='modern')
+        backup = server / 'before-upgrade'
+        backup.mkdir()
+        shutil.copytree(plugins / 'ShopChest', backup / 'ShopChest')
+        for jar in (previous, seeder, advertising):
+            (plugins / jar.name).rename(backup / jar.name)
+        for jar in (artifact, *fixtures):
+            shutil.copy2(jar, plugins / jar.name)
+        run('upgraded', 'verify', chat_mode='modern')
+        run('upgraded-restart', 'verify', chat_mode='modern')
+        after = server / 'after-upgrade'
+        after.mkdir()
+        for name in (artifact.name, *(fixture.name for fixture in fixtures), 'ShopChest'):
+            (plugins / name).rename(after / name)
+        shutil.copytree(backup / 'ShopChest', plugins / 'ShopChest')
+        for jar in (previous, seeder, advertising):
+            shutil.copy2(backup / jar.name, plugins / jar.name)
+        run('rollback-820', 'verify', chat_mode='modern')
+        print(f'PASS: {server / "verification.json"}', flush=True)
+        return
+
+    run('first-start', 'seed', chat_mode='legacy')
+    run('restart', 'verify', chat_mode='modern')
+    run('legacy-chat-restart', 'verify', chat_mode='legacy')
     # A directory in place of the fixture DB makes SQLite connection fail deterministically.
     dbpath = plugins / 'ShopChest/shops.db'
     saved_db = plugins / 'ShopChest/shops.db.successful-fixture'

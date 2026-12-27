@@ -8,6 +8,9 @@ import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -31,14 +34,43 @@ public class ClickType {
      * Clear click types, cancel timers, and reset game modes
      */
     public static void clear() {
-        playerClickType.forEach((uuid, ct) -> {
-            if (ct instanceof SelectClickType) {
-                Player p = Bukkit.getPlayer(uuid);
-                if (p != null)
-                    p.setGameMode(((SelectClickType) ct).getGameMode());
-            }
-        });
-        playerTimers.forEach((uuid, timer) -> timer.cancel());
+        for (UUID id : new HashMap<>(playerClickType).keySet()) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null) removePlayerClickType(player);
+            else forget(id); // A disconnected selector retains the previous mode on the player.
+        }
+    }
+
+    private static NamespacedKey originalModeKey() {
+        return new NamespacedKey(ShopChest.getInstance(), "selector_origin");
+    }
+
+    private static void forget(UUID id) {
+        playerClickType.remove(id);
+        Optional.ofNullable(playerTimers.remove(id)).ifPresent(BukkitTask::cancel);
+    }
+
+    /** Recover only ShopChest's interrupted temporary mode, including a reconnect after a veto. */
+    public static void restoreOnJoin(Player player) {
+        var data = player.getPersistentDataContainer();
+        String saved = data.get(originalModeKey(), PersistentDataType.STRING);
+        if (saved == null) return;
+        GameMode original;
+        try {
+            original = GameMode.valueOf(saved);
+        } catch (IllegalArgumentException invalid) {
+            ShopChest.getInstance().getLogger().warning("Invalid ShopChest selector marker. Verify the player's mode.");
+            return;
+        }
+        if (original == GameMode.CREATIVE || player.getGameMode() != GameMode.CREATIVE) {
+            data.remove(originalModeKey());
+            forget(player.getUniqueId());
+            return;
+        }
+        var guard = new SelectClickType(original, 0, 0, 0, ShopType.NORMAL);
+        guard.ending = true;
+        playerClickType.put(player.getUniqueId(), guard);
+        removePlayerClickType(player);
     }
 
     /**
@@ -58,15 +90,40 @@ public class ClickType {
      */
     public static void removePlayerClickType(OfflinePlayer player) {
         UUID uuid = player.getUniqueId();
-        if (playerClickType.get(uuid) instanceof SelectClickType && player instanceof Player) {
-            // Reset gamemode player has select click type
-            ((Player) player).setGameMode(((SelectClickType) playerClickType.get(uuid)).gameMode);
+        if (playerClickType.get(uuid) instanceof SelectClickType selection && player instanceof Player online) {
+            if (selection.restoring) return;
+            selection.ending = true;
+            selection.restoring = true;
+            try {
+                GameMode original = selection.getGameMode();
+                if (original != GameMode.CREATIVE && online.getGameMode() == GameMode.CREATIVE) {
+                    online.setGameMode(original);
+                    if (online.getGameMode() == GameMode.CREATIVE) {
+                        // A veto must never grant unrestricted creative inventory access.
+                        keepGuard(online, selection);
+                        return;
+                    }
+                }
+                online.getPersistentDataContainer().remove(originalModeKey());
+            } finally {
+                selection.restoring = false;
+            }
         }
-        playerClickType.remove(uuid);
+        forget(uuid);
+    }
 
-        // If a timer is still running, cancel it
-        Optional.ofNullable(playerTimers.get(uuid)).ifPresent(task -> task.cancel());
-        playerTimers.remove(uuid);
+    private static void keepGuard(Player player, SelectClickType selection) {
+        var plugin = ShopChest.getInstance();
+        if (!player.isOnline()) return;
+        if (plugin.isEnabled() && !selection.retried) {
+            selection.retried = true;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (getPlayerClickType(player) == selection) removePlayerClickType(player);
+            });
+        } else {
+            plugin.getLogger().warning("Creative selector restoration blocked twice. Check game mode integrations.");
+            player.kick(Component.text("ShopChest could not restore your previous game mode. Please contact staff."));
+        }
     }
 
     /**
@@ -77,24 +134,25 @@ public class ClickType {
      */
     public static void setPlayerClickType(OfflinePlayer player, ClickType clickType) {
         UUID uuid = player.getUniqueId();
-        if (playerClickType.get(uuid) instanceof SelectClickType && player instanceof Player) {
-            // Reset gamemode player has select click type
-            ((Player) player).setGameMode(((SelectClickType) playerClickType.get(uuid)).gameMode);
+        removePlayerClickType(player);
+        if (playerClickType.containsKey(uuid)) return; // Mode restoration was vetoed.
+        if (clickType instanceof SelectClickType selection && player instanceof Player online) {
+            selection.ending = false;
+            selection.retried = false;
+            if (selection.getGameMode() != GameMode.CREATIVE) {
+                online.getPersistentDataContainer().set(originalModeKey(), PersistentDataType.STRING,
+                        selection.getGameMode().name());
+            }
         }
         playerClickType.put(uuid, clickType);
 
-        // If a timer is already running, cancel it
-        Optional.ofNullable(playerTimers.get(uuid)).ifPresent(task -> task.cancel());
-
-        if (clickType.getClickType() != EnumClickType.SELECT_ITEM) {
-            // Remove ClickType after 15 seconds if player has not clicked a chest
-            playerTimers.put(uuid, new BukkitRunnable() {
-                @Override
-                public void run() {
-                    playerClickType.remove(uuid);
-                }
-            }.runTaskLater(ShopChest.getInstance(), 300));
-        }
+        // The temporary creative selector also expires. Never clear a newer selection.
+        playerTimers.put(uuid, new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (playerClickType.get(uuid) == clickType) removePlayerClickType(player);
+            }
+        }.runTaskLater(ShopChest.getInstance(), 300));
     }
 
     /**
@@ -152,6 +210,11 @@ public class ClickType {
     }
 
     public static class SelectClickType extends ClickType {
+        private boolean restoring;
+        private boolean ending;
+        private boolean retried;
+        public boolean isEnding() { return ending; }
+
         private ItemStack itemStack;
         private GameMode gameMode;
         private int amount;

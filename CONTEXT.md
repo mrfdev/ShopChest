@@ -61,6 +61,11 @@ A time-bounded paid allowance that permits a storefront owner to request a
 limited number of advertisement broadcasts.
 _Avoid_: Advertisement payment, queue entry
 
+**Advertising Credit**:
+An owner's retained allowance for one unused advertisement broadcast, redeemable
+in a fresh Advertising Pass window without another token payment.
+_Avoid_: AFK Shrine Token, cash refund, free weekly allowance
+
 **Advertisement Request**:
 A durable intent to use one advertising-pass allowance when a public broadcast
 becomes eligible.

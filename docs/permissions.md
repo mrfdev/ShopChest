@@ -54,7 +54,7 @@ complete resulting shop. Editing an owned admin shop additionally requires
 `shopchest.create.admin`; there is no permission to edit another player's shop.
 The command never changes ownership or shop type.
 
-No permission is required for `/shops`, `/shops info`, `/shops limits`,
+No permission is required for `/shops`, `/shops menu`, `/shops info`, `/shops limits`,
 `/shops list`, `/shops inspect`, or removing a player's own normal shop.
 Editing is the exception described above. `shopchest.recent`,
 `shopchest.profile`, `shopchest.search`, and `shopchest.advertise` are granted

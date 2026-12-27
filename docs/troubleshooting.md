@@ -7,9 +7,28 @@ Check the first ShopChest error in `logs/latest.log`.
 - `Could not find plugin "Vault"`: install a compatible Vault jar.
 - `Could not find any Vault economy dependency`: install and enable an economy provider; Vault by itself does not hold balances.
 - Database connection failure: verify SQLite file access or MySQL host, port, database, credentials, and network access.
-- Unsupported server/platform: use the maintained jar on Paper 26.3.
+- Unsupported server/platform: verify the isolated candidate on Paper 26.4.1.
 - `UnsupportedClassVersionError`: check the Java executable used by the launcher.
   ShopChest bytecode requires Java 25 or newer; this project's test runtime is Oracle JDK 27.
+
+## Trade in Progress or Under Review
+
+A confirmed trade waits for its database reservation. Rapid duplicate clicks cannot
+queue a second payment. If a pending-trade warning persists after restart, preserve
+the transaction UUID and contact staff. Keep the shop closed until staff compare
+the exact item, stock, both balances and any provider logs. Do not pay again,
+reissue stock, delete holds or downgrade the plugin to clear the warning.
+
+The same safeguard applies to paid creation and refunds. If the owner saw a
+debit without a saved shop, or a shop disappeared without its expected refund,
+keep the receipt UUID. Staff should compare the exact location, ownership,
+stored row and provider records before taking any corrective action.
+Use the Trade recovery procedure in the private ShopChest release guide.
+
+ShopChest rechecks whether the viewer owns the shop or has `shopchest.openOther`
+on every click and drag. A newly registered shop, a pending transaction or
+a permission change can block access even with the inventory open. Close the
+view, check the permission and any unresolved transaction, then reopen the shop.
 
 ## Shop Creation Does Not Finish
 
@@ -28,6 +47,13 @@ not require verbose logging and excludes credentials, filesystem paths, player
 names, world names, and individual shop locations. Enable `enable-debug-log`
 and restart only when the snapshot is insufficient; `debug.txt` can grow
 quickly.
+
+If the optional Creative item selector closes but a game mode plugin vetoes
+restoration, ShopChest keeps the interaction guard and retries on the next
+tick. A continuing veto can disconnect the player. Resolve the game mode
+conflict before asking the player to reconnect. ShopChest checks its own
+`shopchest:selector_origin` marker on join and removes it after restoration.
+Avoid manually deleting the marker while a player remains in temporary Creative.
 
 ## Hologram or Product Name Is Wrong
 
@@ -196,17 +222,43 @@ lookalikes should be rejected. If the token format intentionally changed, run
 The clickable purchase confirmation expires after 60 seconds and executes at
 most once. Preview `/shops advertise pass` again after expiry. Passes do not
 stack; `/shops advertise status` reports the current pass, unreserved uses,
-owner cooldown, and open request.
+saved credits, offline preference, owner cooldown, and open request.
 
 An advertisement needs at least one Featured Listing. Find an owned shop ID in
 `/shops list`, then use `/shops profile featured add <shop-id>`. The first
 featured shop must be a normal customer-buy offer and have one complete exact
 bundle in stock both at preview and dispatch. A later stock problem parks the
 request; the owner cooldown, global cooldown, and older eligible requests can
-also delay it. The default six-player audience minimum can also hold an eligible
-request without spending it; `/shops advertise status` shows the current
-audience count. Use `/shops advertise cancel` to close a waiting request and
-return its reserved use.
+also delay it. With defaults, dispatch needs at least 16 players online and at
+least half confirmed non-AFK by CMI, rounded up: 8 active at 16 online, 9 at 17.
+An unavailable CMI provider or unknown AFK state postpones dispatch. Status
+shows the current audience and active-player requirement. The owner must also
+be online unless they enable **Allow ads while offline** in the menu or run
+`/shops advertise offline on`. This saved preference never bypasses audience,
+stock, or cooldown checks; `offline off` restores the owner-online requirement.
+Use `/shops advertise cancel` to close a waiting request and return its reserved
+use.
+
+The default seven-day pass deadline also applies to queued requests. At expiry,
+unused broadcasts become saved credits exactly once and the queue reservation
+is released. A pass with one of three broadcasts used returns two credits.
+Credits do not expire while saved. `/shops advertise credits` previews a new
+seven-day window using up to three saved credits with default terms; it spends
+only that allowance, keeps extra credits saved, and charges no tokens. The
+confirmation rejects a changed credit balance, so open a fresh preview if
+another settlement or action changed it. Renewal preserves the owner cooldown.
+
+If a claim is withheld before sending because eligibility changed, its use is
+returned as one credit. An interrupted delivery left in `CLAIMED` for at least
+five minutes is also credited once and closed as `UNDELIVERED`; it is never
+automatically broadcast again. A crash after players saw the message but before
+the database acknowledged it can therefore grant one courtesy credit. Check the
+saved balance and request state before considering manual compensation.
+
+Existing configurations retain an explicit audience minimum, including the old
+value `6`. The new default does not overwrite it. For the eventual live upgrade,
+staff must deliberately set `advertising.minimum-online-players: 16`; perform
+that change only during the separately authorized live rollout.
 
 If pass persistence fails after tokens are removed, ShopChest attempts to
 restore the exact removed stacks before unlocking the inventory. A warning that

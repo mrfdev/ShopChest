@@ -834,7 +834,7 @@ public class Config {
         advertisingGlobalCooldownMinutes = clamp(plugin.getConfig().getInt(
                 "advertising.global-cooldown-minutes", 30), 1, 1_440);
         advertisingMinimumOnlinePlayers = clamp(plugin.getConfig().getInt(
-                "advertising.minimum-online-players", 6), 1, 1_000);
+                "advertising.minimum-online-players", 16), 1, 1_000);
         advertisingRequestTtlHours = clamp(plugin.getConfig().getInt(
                 "advertising.request-ttl-hours", 48), 1, 168);
         advertisingPollSeconds = clamp(plugin.getConfig().getInt(
@@ -1101,7 +1101,7 @@ public class Config {
         changed |= addDefaultIfMissing("advertising.broadcasts-per-pass", 3);
         changed |= addDefaultIfMissing("advertising.owner-cooldown-hours", 24);
         changed |= addDefaultIfMissing("advertising.global-cooldown-minutes", 30);
-        changed |= addDefaultIfMissing("advertising.minimum-online-players", 6);
+        changed |= addDefaultIfMissing("advertising.minimum-online-players", 16);
         changed |= addDefaultIfMissing("advertising.request-ttl-hours", 48);
         changed |= addDefaultIfMissing("advertising.poll-seconds", 15);
         changed |= addDefaultIfMissing(

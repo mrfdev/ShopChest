@@ -29,6 +29,20 @@ class GradleWrapperTest(unittest.TestCase):
                 self.assertIn('ShopChest Oracle JDK 25:', output)
                 self.assertIn('ShopChest Oracle JDK 27:', output)
 
+    def test_weak_dependency_verification_is_rejected(self):
+        for flags in [('--dependency-verification', 'off'), ('--dependency-verification=lenient',),
+                      ('-F', 'lenient'), ('-Foff',)]:
+            with self.subTest(flags=flags):
+                result = self.run_wrapper('--offline', *flags, 'help')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('requires strict Gradle dependency verification', result.stdout + result.stderr)
+
+    def test_release_identity_overrides_are_rejected(self):
+        for flag in ('-PshopchestBuild=001', '-PshopchestVersion=x', '-PshopchestPaperBuild=0'):
+            result = self.run_wrapper('--offline', flag, 'help')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Do not override release metadata', result.stderr)
+
     def test_competing_selectors_remain_rejected(self):
         for selector in [
                 ('-Porg.gradle.java.installations.auto-download=true',),

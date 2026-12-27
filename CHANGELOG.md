@@ -1,0 +1,54 @@
+# ShopChest changelog
+
+## 1.15.5-SNAPSHOT · Paper 26.4.1 · local candidate
+
+### Compatibility
+
+- Target the reviewed 1MB-Library baseline, Paper 26.4.1 build 91 BETA.
+  Use the same JAR for compatibility checks on build 90 BETA.
+- Combine the 26.3 menu, private chat input, advertising, copper chest,
+  display and AutoSell work with the independent integration fixes from
+  build 817 and the authored tooltip layout from build 820.
+- Keep the existing ShopChest identity, command root, Vault dependency,
+  permissions and configuration defaults. Preserve existing operator values
+  and the captured AFK Shrine Token template.
+- Accept Minecraft material keys, use the runtime item registry and check
+  all 28 items added since the previous 26.3 development baseline.
+
+### Trades and shops
+
+- Reserve transactions before changing money or stock. Fire the cancellable
+  `ShopBuySellEvent` before payment. Recheck the shop, player, permissions,
+  container, price, provider and AutoSell state before delivery.
+- Check every changed slot and both balances. Restore only known changes,
+  refund only a verified debit and keep ambiguous transactions on hold.
+  Duplicate attempts cannot replay a pending receipt after a restart.
+- Record a paid creation with its shop row. Confirm owner refunds only after
+  one conditional deletion and a verified payout. Report confirmed bulk
+  removals and keep held shops protected.
+- Preserve the last container on a sneaking axe removal. Wait for shop
+  removal confirmation before breaking the ordinary container. Double chests
+  still split onto the surviving block.
+- Prevent shulker boxes entering other shulker boxes, keep metadata intact
+  on transfers and protect against offhand access and stale selection state.
+  Recheck stock permissions after a viewer opens the container.
+- Delay Creative item acceptance to the next tick. Keep the selector guard
+  if another plugin prevents restoring the original mode. Recover an
+  interrupted temporary mode from the player's ShopChest marker on join.
+
+### Build and operations
+
+- Verify dependencies and wrapper inputs by SHA-256. Compile with installed
+  Oracle JDK 25 and run tests and disposable Paper on installed Oracle JDK 27.
+  Consume a fresh build number before each plugin compile attempt.
+- Back up the two new prefixed journal tables along with all existing data.
+  Never retry an uncertain payment or downgrade while a hold is unresolved.
+  See [recovery and rollback](docs/release-readiness.md#trade-recovery).
+- See the [migration record](docs/verification/paper-2641-2026-12-27.md) for
+  build attempts, exact checksums, test evidence and remaining limits.
+
+## Earlier checkpoints
+
+The original dated [verification records](docs/verification/) remain the
+historical record. These include the [814 worktree](docs/verification/oracle-jdk-refresh-build-814-2026-11-17.md)
+and [817 integration changes](docs/verification/paper-263-build-817-2026-11-26.md).

@@ -9,10 +9,11 @@ ShopChest creates `config.yml`, `hologram-format.yml`, and a `lang/` directory u
 | `main-command-name` | `shops` | Dynamic root command. Requires a restart to re-register after changing. |
 | `language-file` | `en_US` | Selects `messages-<locale>.lang` and `items-<locale>.lang`. |
 | `shop-info-item` | `STICK` | Clicking a shop with this item shows details; an empty value disables it. |
+| `gui.auto-wrap-tooltips` | `false` | Keeps authored lore lines in ShopChest menus. Set `true` for automatic Minecraft 26.4.1 tooltip wrapping. Reload ShopChest and reopen the menu to apply. |
 | `confirm-shopping` | `false` | Requires a matching second click within 60 seconds. Direction, product, amount, price, and normal-versus-stack mode must remain unchanged. |
 | `trade-interaction-cooldown-milliseconds` | `250` | Silently limits each player to one shop trade attempt per interval before permission, inventory, economy, or database work. Values are clamped from `0` (disabled) through `5000`. |
 | `offline-revenue-notification-delay-seconds` | `3` | Waits after loading a joining player's offline shop revenue before showing the summary, leaving room for welcome/MOTD messages. Values are clamped from `0` (immediate) through `30`. |
-| `creative-select-item` | `true` | Lets a creator select a product from the creative inventory when no item is held. |
+| `creative-select-item` | `true` | Lets a creator with an empty hand select a product for up to 15 seconds. Closing the selector or leaving the world restores the previous game mode. |
 | `refund-shop-creation` | `false` | Refunds the current creation price when the creator removes their own shop. |
 | `auto-calculate-item-amount` | `false` | Reduces a trade and price when money, stock, items, or space are insufficient. Active only when decimal prices are allowed. |
 | `allow-decimals-in-price` | `true` | Accepts decimal command prices. |
@@ -23,6 +24,11 @@ ShopChest creates `config.yml`, `hologram-format.yml`, and a `lang/` directory u
 | `blacklist` | Empty | Bukkit materials that cannot become shop products. |
 
 `shop-creation-price.normal` defaults to `5`; `shop-creation-price.admin` defaults to `0`. `shop-limits.default` defaults to `5`, and `-1` disables the default limit. Permission limits override it.
+
+ShopChest confirms a paid creation after saving the shop. With owner refunds
+enabled, the database must first delete that owner's shop and record the
+obligation. Review the current price before enabling refunds or increasing it.
+The refund uses the configured price at removal, even for an older shop.
 
 ### CMI Worth Price Warnings
 
@@ -90,11 +96,11 @@ complete genuine AFK Shrine Token ItemStack separately in
 | --- | --- | --- |
 | `advertising.enabled` | `true` | Enables pass purchase, preview, queue processing, and broadcast. Currency capture/status remain staff setup actions. |
 | `advertising.token-cost` | `5` | Exact matching AFK Shrine Tokens consumed for one pass. Clamped from `1` through `64`. |
-| `advertising.pass-days` | `7` | Pass lifetime from successful issuance. Clamped from `1` through `90`. Passes do not stack. |
+| `advertising.pass-days` | `7` | Firm pass window from issuance or credit activation. Clamped from `1` through `90`. Unused broadcasts become saved credits at expiry; passes do not stack. |
 | `advertising.broadcasts-per-pass` | `3` | Successful broadcasts included in one pass. Clamped from `1` through `30`. A queued request reserves one until it broadcasts or closes. |
 | `advertising.owner-cooldown-hours` | `24` | Minimum delay after one owner's successful broadcast. Clamped from `1` through `168`. |
 | `advertising.global-cooldown-minutes` | `30` | Minimum interval between any two successful ShopChest advertisements. Clamped from `1` through `1440`. |
-| `advertising.minimum-online-players` | `6` | Minimum number of logged-in players required at dispatch. A valid request stays queued without spending its reserved broadcast while fewer players are online. Clamped from `1` through `1000`. |
+| `advertising.minimum-online-players` | `16` | Minimum online audience. At least 50% must also be confirmed non-AFK through CMI, rounded up. Unknown AFK information postpones dispatch. Clamped from `1` through `1000`. |
 | `advertising.request-ttl-hours` | `48` | Maximum age of a queued request before it is closed and its reservation returned. Clamped from `1` through `168`. |
 | `advertising.poll-seconds` | `15` | How often the durable queue checks for the next globally and owner-eligible request. Clamped from `5` through `300`. |
 | `advertising.sound` | `minecraft:block.amethyst_block.chime` | Namespaced sound played locally to each online recipient. An invalid or unavailable key disables only the sound for that broadcast. |
@@ -103,14 +109,19 @@ The queue is first-in, first-out among eligible requests, stores at most one
 open request per owner, has a fixed safety cap of 100 open requests, and
 persists pass/request/global cooldown state. The
 primary Featured Listing must be in stock when queued and is rechecked before
-broadcast. At least the configured number of players must still be online
-immediately before dispatch. A small audience leaves the request queued; a
-temporary stock failure parks it for a later poll. Neither condition spends a
-use. Title, subtitle, chat, profile link, `/warp shops` link, and sound are sent
-only after the database transaction commits the broadcast.
-This at-most-once ordering prevents duplicate advertisements and double use
-consumption. A server crash in the narrow gap after that durable commit but
-before the public effects can consume one use without displaying its message.
+broadcast. At least the configured number of players must still be online,
+with at least half confirmed non-AFK through CMI, rounded up. The owner must be
+online unless their saved offline preference is enabled. These conditions are
+checked immediately before dispatch. An insufficient or unknown audience and
+temporary stock failure leave the request queued without spending a use.
+
+Title, subtitle, chat, profile link, `/warp shops` link, and sound are sent after
+the database commits a `CLAIMED` request; emission is then acknowledged as
+`BROADCAST`. A claim withheld before emission is credited once. An unacknowledged
+claim at least five minutes old becomes `UNDELIVERED` with one saved credit and
+is never publicly replayed. A crash after sending but before acknowledgment can
+grant a courtesy credit even though players saw the message. Recovery preserves
+the conservative owner and global cooldowns.
 
 Before enabling purchases on a new or restored server, hold one token obtained
 from the real `/afkshrine` trade and run:
@@ -279,6 +290,16 @@ count.
 | `cleanup-economy-log-days` | `30` | Deletes older economy logs at startup; `0` disables cleanup. This also controls how far back `/shops recent` can report. |
 | `enable-debug-log` | `false` | Writes verbose diagnostics to `plugins/ShopChest/debug.txt`; restart after changing. |
 | `remove-shop-on-error` | `false` | Deletes a database record when its world, container, or display space cannot be loaded. Keep disabled while diagnosing recoverable world-loading issues. |
+
+ShopChest records a trade reservation even with `enable-economy-log: false`.
+The prefixed `trade_receipts` and `trade_holds` tables protect against duplicate
+execution while a payment or item delivery is unresolved. Each finished receipt
+retains a transaction UUID, outcome, stage and timestamps. Its account, product,
+location and price fields are cleared. Economy history cleanup does not delete
+these safeguards. Include both tables in backups. Unresolved trades hold the
+affected shop and accounts across restarts until staff verify the outcome.
+Unresolved creation charges use the site and owner. Refunds use the shop and
+owner. These holds apply even when `enable-economy-log` is false.
 
 The former `enable-update-checker` key is obsolete. Existing configuration
 files may retain it harmlessly, but new files omit it and ShopChest never makes

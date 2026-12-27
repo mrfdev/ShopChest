@@ -10,9 +10,10 @@ Storefront beta checklist and has been deliberately installed.
 Use these files when implementation and prose disagree:
 
 1. `gradle.properties` defines the plugin version, build number, Java target,
-   test/runtime Java major, Paper version, Paper build, STABLE channel,
-   exact Paper API coordinate, and
-   the Fill server SHA-256.
+   test/runtime Java major, Paper version, Paper build, configured channel,
+   exact Paper API coordinate and the Fill server SHA-256.
+   `gradle/paper-targets.json` records the required compatibility runtime
+   and any later BETA reviewed for upstream changes only.
 2. `plugin/src/main/resources/config.yml` defines every shipped configuration
    key and default.
 3. `plugin/src/main/resources/plugin.yml` defines declared permissions and
@@ -38,11 +39,19 @@ and dated evidence.
 
 ## Freeze the Candidate
 
+Begin every new implementation or build task with
+`python3 scripts/verification/check-paper-stable.py`. Use the
+[26.4.1 freshness workflow](build.md#paper-freshness-preflight).
+It requires a reviewed Library pin and an explicit compatibility runtime.
+Resolve exit 1 failures and review exit 2 updates before compiling.
+Review any family or channel change separately. The network check reads
+official PaperMC metadata and gives no authorization to access a live server.
+
 Complete these steps on one fixed commit:
 
-1. Check the Paper STABLE build and server checksum against the pinned 26.3
-   target. Confirm the intended plugin versions and obtain verified release
-   artifacts. Follow the [freshness preflight](build.md#paper-263-freshness-preflight).
+1. Finish the [Storefront beta test](storefront-beta-test.md), including rapid
+   trade and Storefront Display interaction checks with ordinary player
+   permissions.
 2. Review [commands](commands.md), [configuration](configuration.md),
    [permissions](permissions.md), [integrations](integrations.md), and
    [troubleshooting](troubleshooting.md) against that commit.
@@ -56,21 +65,18 @@ Complete these steps on one fixed commit:
    major version. Record actual paths and updates using [the build guide](build.md).
 4. Record the commit, complete artifact filename, and SHA-256 checksum in the
    release record. Do not rebuild after recording the checksum.
-5. Start a disposable Paper 26.3 build 263 STABLE test server with the frozen
-   candidate jar on Oracle JDK 27 and the intended dependency versions. Follow the
+5. Start a disposable Paper 26.4.1 build 91 BETA test server with exactly the
+   candidate jar on Oracle JDK 27 and the intended live dependencies. Follow the
    [isolated verification instructions](build.md#disposable-paper-integration-tests)
    using only the runner command with the already-frozen artifact; do not repeat
    its build commands after recording the checksum. Stop the server cleanly
-   after the final checks.
-6. Finish the [Storefront beta test](storefront-beta-test.md) with the tested JAR,
-   including rapid trade and Storefront Display interaction checks with ordinary
-   player permissions.
-7. Confirm that `/shops profile ` suggests profile actions and `shopowner`, and
+   after the final checks. Repeat with the identical artifact on Paper 26.4.1 build 90 BETA.
+6. Confirm that `/shops profile ` suggests profile actions and `shopowner`, and
    that player names appear only after `/shops profile shopowner `.
-8. Confirm the selected `storefront-discovery.location-scope`. Test the actual
+7. Confirm the selected `storefront-discovery.location-scope`. Test the actual
    WorldGuard region when using `MARKETPLACE`; explicitly approve coordinate
    disclosure when using `GLOBAL`.
-9. Verify `/shops admin advertise currency status`. Recapture only if the
+8. Verify `/shops admin advertise currency status`. Recapture only if the
    authoritative AFK Shrine Token template is missing or intentionally changed.
 
 If code, defaults, permissions, command syntax, release metadata, or imported
@@ -81,14 +87,24 @@ requires another build-number increment and a new artifact checksum.
 
 When a future maintenance window is approved:
 
-1. Back up `plugins/ShopChest/` and the configured ShopChest database.
-2. Stop the server cleanly. Never hot-swap or plugin-manager reload ShopChest.
-3. Keep exactly one top-level ShopChest jar and install the frozen candidate.
+1. Freeze trading. Record hashes for the prior JAR, dependency set and server build.
+   Close admissions and stop cleanly. Never hot-swap or plugin-manager reload ShopChest.
+2. Secure a consistent backup of the JAR, `plugins/ShopChest/`, configured database,
+   economy store, player inventories and affected worlds. Include SQLite sidecar files.
+   Inspect outstanding holds before moving between versions. Keep the existing settings
+   and AFK Shrine Token template. Do not copy fixture settings or replace operator choices.
+3. Verify the SHA-256 of the frozen candidate against its dated release record.
+   Check the descriptor of every active JAR and inspect any pending Paper
+   updates. Move the old ShopChest JAR outside the plugin path and keep exactly
+   one top-level ShopChest JAR. Verify its digest after copying. Leave the
+   smoke-test plugins and private verification material on the development Mac.
 4. Start the server and complete the short production verification in
    [Installation and Updates](installation.md).
 5. Verify search, own and `shopowner` profiles, the clickable Storefront
-   Display, advertising status, and one controlled trade in each direction.
-6. Publish the matching documentation only after the installed artifact passes
+   Display, advertising status and one controlled trade in each direction.
+   Confirm the actual balances and items, the two new tables, history when
+   enabled and zero unresolved holds. Keep admissions closed on any mismatch.
+6. With separate publishing approval, publish the matching documentation only after the installed artifact passes
    those checks. From the central `1MB-Plugins-Docs` checkout, sync only the
    frozen, clean ShopChest source commit, regenerate, validate, and build:
 
@@ -105,6 +121,59 @@ When a future maintenance window is approved:
 7. Export and publish a new marketplace snapshot only when explicitly desired;
    review and replace its JSON and CSV together.
 
-If production verification fails, restore the backed-up plugin directory and
-database with the server stopped, reinstall the previous known-good jar, and
-keep the prepared documentation unpublished until a new candidate passes.
+## Trade recovery
+
+The journal adds two prefixed tables without rewriting schema 2 shop rows.
+`trade_receipts` stores a transaction UUID before any money or goods move.
+`trade_holds` prevents another journaled operation from reusing those resources.
+
+| Operation | Keys held | What commits together |
+| --- | --- | --- |
+| Normal `BUY` or `SELL` | Shop ID and both account UUIDs | Completion, optional history row and release of all three holds |
+| Admin `BUY` or `SELL` | Shop ID and customer UUID | Completion, optional history row and release of both holds |
+| Paid `CREATE` | Site derived from world and block coordinates, owner UUID | Finalization and insertion of the new shop after the verified debit |
+| Owner `REFUND` | Shop ID and owner UUID | One conditional deletion and a pending refund obligation before any payout |
+
+A terminal receipt keeps the UUID, outcome, stage and times. Detailed fields are
+cleared. `FAILED` means no confirmed movement remains. `REFUNDED` means a verified
+refund, including restored inventory where a trade was reversed. `FINALIZED`
+means a verified purchase, sale or paid creation. Creation and removal fees
+do not appear in buy/sell history. The optional economy log does not control
+the journal.
+
+A crash or lost callback can leave `PENDING`. An ambiguous balance, refund or
+inventory write leaves `REVIEW`. Both hold the affected resources across restarts.
+Vault, the world save and the SQL store cannot commit atomically. Never replay a
+payment or item delivery based only on the receipt state or on a player report.
+
+1. With the server stopped and a verified independent backup, inspect the affected
+   rows privately using the configured prefix. On SQLite, use a read-only connection
+   for diagnosis. Correlate timestamps, shop and player UUIDs, the exact product,
+   balances, provider logs and saved inventory/stock, including the offhand.
+   For `CREATE`, inspect the coordinates, owner and any committed shop row. A
+   debit may have succeeded before insertion failed. For `REFUND`, verify the
+   original owner's row is gone and whether the provider already credited them.
+   A pending refund does not establish that the account is still unpaid.
+2. Keep the hold if any outcome is uncertain. Reconcile only the missing leg under
+   separate operator approval, then verify both balances and both inventories.
+   Save the evidence and exact recovery decision privately. Never grant by name.
+3. In a single reviewed database transaction, condition on the **specific UUID**
+   and previous `PENDING` or `REVIEW` state. Record the reconciled terminal outcome
+   and stage, account for any missing history row exactly once, clear the sensitive
+   receipt fields and remove only its corresponding hold keys. Verify exactly one
+   receipt and the matching two or three holds from the table above. Roll back the
+   database transaction if any precondition differs. This is a manual procedure.
+   There is no automatic replay or bulk unlock command.
+4. Verify the journal, provider balances, stock, customer items and audit after
+   restart. Keep other unresolved holds in place.
+
+## Rollback
+
+Close admissions, stop cleanly and take a second private copy of the failed
+state. Inspect outstanding trades **before** allowing an older binary to trade.
+The previous binary does not enforce the new holds. If nobody has traded, restore
+the previous verified JAR, plugin folder and matched database snapshot together.
+If trading occurred, reconcile all effects first. Never restore only one side of
+a payment or roll back unrelated player progress. Recheck hashes and the single
+active descriptor, start only with separate authorization, verify shop counts,
+economy, displays and a controlled round trip, and keep documentation unpublished.

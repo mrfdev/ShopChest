@@ -121,6 +121,9 @@ class ShopCommandExecutor implements CommandExecutor {
     }
 
     void invalidateEphemeralState() {
+        if (plugin.getShopMenu() != null) {
+            plugin.getShopMenu().invalidate();
+        }
         shopSearchCommandHandler.invalidate();
         advertisingCommandHandler.invalidateDrafts();
         if (plugin.getStorefrontDisplayManager() != null) {
@@ -128,6 +131,14 @@ class ShopCommandExecutor implements CommandExecutor {
         }
         adminTeleportTargets.clear();
         adminTeleportTargetExpiry.clear();
+    }
+
+    AdvertisingCommandHandler advertisingMenuActions() {
+        return advertisingCommandHandler;
+    }
+
+    StorefrontProfileCommandHandler profileMenuActions() {
+        return storefrontProfileCommandHandler;
     }
 
     @Override
@@ -150,7 +161,15 @@ class ShopCommandExecutor implements CommandExecutor {
                 return false;
             }
 
-            if (subCommand.getName().equalsIgnoreCase("reload")) {
+            if (subCommand.getName().equalsIgnoreCase("menu")) {
+                if (sender instanceof Player player && args.length == 1) {
+                    plugin.getShopMenu().open(player);
+                } else if (!(sender instanceof Player)) {
+                    sender.sendMessage(Component.text("Only players can open the shop menu.", NamedTextColor.RED));
+                } else {
+                    return false;
+                }
+            } else if (subCommand.getName().equalsIgnoreCase("reload")) {
                 if (sender.hasPermission(Permissions.RELOAD)) {
                     reload(sender);
                 } else {
@@ -1636,6 +1655,7 @@ class ShopCommandExecutor implements CommandExecutor {
         }
 
         invalidateEphemeralState();
+        ClickType.clear();
 
         // Reload configurations
         plugin.getShopChestConfig().reload(false, true, true);
@@ -1827,6 +1847,11 @@ class ShopCommandExecutor implements CommandExecutor {
                 // Don't set previous game mode to creative if player already has select click type
                 ClickType.setPlayerClickType(p, new SelectClickType(p.getGameMode(), amount, buyPrice, sellPrice, shopType));
                 p.setGameMode(GameMode.CREATIVE);
+                if (p.getGameMode() != GameMode.CREATIVE) {
+                    ClickType.removePlayerClickType(p);
+                    p.sendMessage(messageRegistry.getMessage(Message.CREATION_CANCELLED));
+                    return;
+                }
             }
 
             p.sendMessage(messageRegistry.getMessage(Message.SELECT_ITEM));
@@ -1882,24 +1907,38 @@ class ShopCommandExecutor implements CommandExecutor {
     }
 
     protected void edit2(Player player, Shop selectedShop, EditClickType clickType) {
+        edit2(player, selectedShop, clickType, () -> { });
+    }
+
+    void edit2(Player player, Shop selectedShop, EditClickType clickType, Runnable completion) {
         final MessageRegistry messages = plugin.getLanguageManager().getMessageRegistry();
 
         if (!player.getUniqueId().equals(selectedShop.getVendor().getUniqueId())) {
             player.sendMessage(messages.getMessage(Message.NO_PERMISSION_EDIT_OTHERS));
+            completion.run();
             return;
         }
         if (selectedShop.getShopType() == ShopType.ADMIN
                 && !player.hasPermission(Permissions.CREATE_ADMIN)) {
             player.sendMessage(messages.getMessage(Message.NO_PERMISSION_EDIT_ADMIN));
+            completion.run();
+            return;
+        }
+
+        if (!selectedShop.hasId() || plugin.isShopBusy(selectedShop)) {
+            player.sendMessage(messages.getMessage(Message.SHOP_EDIT_PENDING));
+            completion.run();
             return;
         }
 
         if (clickType.getOperation() instanceof ShopEditOperation.Holograms holograms) {
             editDisplayOrientation(player, selectedShop, holograms.orientation());
+            completion.run();
             return;
         }
         if (!(clickType.getOperation() instanceof ShopEditOperation.Terms terms)) {
             player.sendMessage(messages.getMessage(Message.SHOP_EDIT_FAILED));
+            completion.run();
             return;
         }
 
@@ -1910,12 +1949,14 @@ class ShopCommandExecutor implements CommandExecutor {
                 selectedShop.getProduct().getItemStack(),
                 proposedTerms,
                 Message.NO_PERMISSION_EDIT)) {
+            completion.run();
             return;
         }
 
         final int shopId = selectedShop.getID();
         if (!pendingShopEdits.add(shopId)) {
             player.sendMessage(messages.getMessage(Message.SHOP_EDIT_PENDING));
+            completion.run();
             return;
         }
 
@@ -1954,6 +1995,7 @@ class ShopCommandExecutor implements CommandExecutor {
                                             Placeholder.SELL_PRICE,
                                             proposedTerms.sellPrice())));
                         }
+                        completion.run();
                     }
 
                     @Override
@@ -1965,6 +2007,7 @@ class ShopCommandExecutor implements CommandExecutor {
                         if (player.isOnline()) {
                             player.sendMessage(messages.getMessage(Message.SHOP_EDIT_FAILED));
                         }
+                        completion.run();
                     }
                 });
     }
@@ -2428,9 +2471,15 @@ class ShopCommandExecutor implements CommandExecutor {
     }
 
     private void removeAll(CommandSender sender, String[] args) {
-        OfflinePlayer vendor = Bukkit.getOfflinePlayer(args[1]);
-
-        plugin.debug(sender.getName() + " is removing all shops of " + vendor.getName());
+        OfflinePlayer vendor = findOfflinePlayer(args[1]);
+        final MessageRegistry messages = plugin.getLanguageManager().getMessageRegistry();
+        if (vendor == null) {
+            sender.sendMessage(messages.getMessage(Message.SHOP_LIST_PLAYER_NOT_FOUND,
+                    new Replacement(Placeholder.PLAYER, args[1])));
+            return;
+        }
+        String display = java.util.Objects.toString(vendor.getName(), vendor.getUniqueId().toString());
+        plugin.debug(sender.getName() + " is removing all shops of " + display);
 
         plugin.getShopUtils().getShops(vendor, new Callback<Collection<Shop>>(plugin) {
             @Override
@@ -2444,15 +2493,40 @@ class ShopCommandExecutor implements CommandExecutor {
                     return;
                 }
 
-                for (Shop shop : shops) {
-                    shopUtils.removeShop(shop, true);
+                if (!sender.hasPermission(Permissions.REMOVE_OTHER)
+                        || shops.stream().anyMatch(shop -> !vendor.getUniqueId().equals(shop.getVendor().getUniqueId())
+                                || !result.contains(shop))) {
+                    sender.sendMessage(messages.getMessage(Message.NO_PERMISSION_REMOVE_OTHERS));
+                    return;
                 }
+                List<Shop> approved = shops.stream().distinct().toList();
+                var completion = new Callback<Void>(plugin) {
+                    int remaining = approved.size();
+                    int failed;
 
-                final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+                    @Override public void onResult(Void ignored) {
+                        if (--remaining == 0) report();
+                    }
 
-                sender.sendMessage(messageRegistry.getMessage(Message.ALL_SHOPS_REMOVED,
-                        new Replacement(Placeholder.AMOUNT, String.valueOf(shops.size())),
-                        new Replacement(Placeholder.VENDOR, vendor.getName())));
+                    @Override public void onError(Throwable error) {
+                        failed++;
+                        onResult(null);
+                    }
+
+                    void report() {
+                        if (failed > 0) {
+                            sender.sendMessage(messages.getMessage(Message.ERROR_OCCURRED,
+                                    new Replacement(Placeholder.ERROR, (approved.size() - failed)
+                                            + " shops removed, " + failed + " held or failed")));
+                            return;
+                        }
+                        sender.sendMessage(messages.getMessage(Message.ALL_SHOPS_REMOVED,
+                                new Replacement(Placeholder.AMOUNT, approved.size()),
+                                new Replacement(Placeholder.VENDOR, display)));
+                    }
+                };
+                if (approved.isEmpty()) completion.report();
+                else approved.forEach(shop -> shopUtils.removeShop(shop, true, completion));
             }
 
             @Override
