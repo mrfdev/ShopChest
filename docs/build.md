@@ -162,7 +162,8 @@ major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
 though those test classes were compiled with JDK 25. Inspect project classes
 separately from bundled third-party dependencies, whose bytecode may be older.
 
-See the [26.4.1 migration record](verification/paper-2641-2026-12-27.md) for the
+See the [1.15.6 verification record](verification/shopchest-1156-2026-12-28.md)
+and [26.4.1 migration record](verification/paper-2641-2026-12-27.md) for the
 candidate history, test matrix and checksums. The [build 814 verification](verification/oracle-jdk-refresh-build-814-2026-11-17.md)
 records the earlier Oracle refresh.
 The [2026-10-25 verification record](verification/oracle-toolchains-2026-10-25.md)

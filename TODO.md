@@ -4,8 +4,8 @@ This backlog tracks planned work for the 1MoreBlock ShopChest fork. The current
 Paper 26.2 and 26.3 instances are preserved as rollback material. The maintained
 test target is Paper 26.4.1 build 91 beta on installed Oracle JDK 27, with
 Oracle JDK 25 compilation and Java 25 bytecode. See
-[the 26.4.1 migration record](docs/verification/paper-2641-2026-12-27.md) for the
-latest candidate and selected JDK updates. Resolve installed JDK paths on each
+[the 1.15.6 verification record](docs/verification/shopchest-1156-2026-12-28.md)
+for the local candidate and selected JDK updates. Resolve installed JDK paths on each
 invocation using [the build workflow](docs/build.md).
 
 The [2026-10-11 platform refresh](docs/verification/paper-26.3-stable-2026-10-11.md)

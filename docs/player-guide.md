@@ -60,8 +60,8 @@ swapped or used as storage.
    **Customers pay** and **Customers receive**. Each price covers the entire
    bundle. Enter answers privately in chat. Type `cancel` to keep the previous
    value. Zero disables that offer. At least one price must be positive.
-4. Check your product, remaining shop slots, bundle prices and creation fee.
-   Choose **Choose a container** and right-click the container within 15 seconds.
+4. Check your product, shop slots used, bundle prices and creation fee.
+   Click **Choose a container** and right-click the container within 15 seconds.
    **Cancel creation** discards your draft for free. Keep the same item in
    hand while editing. If the fee changes, review it again.
 5. Wait for the saved-shop confirmation before adding stock. Put stock in the container when players should be able to buy from you. Leave room in it when players should be able to sell to you.

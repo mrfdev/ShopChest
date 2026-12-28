@@ -14,8 +14,8 @@ Paper-first 1MoreBlock build.
 Player-facing documentation is published at
 <https://docs.1moreblock.com/player-guides/custom-server-plugins/shopchest/>.
 
-See the [changelog](CHANGELOG.md) and [26.4.1 migration evidence](docs/verification/paper-2641-2026-12-27.md)
-for this local candidate.
+See the [changelog](CHANGELOG.md), [1.15.6 verification](docs/verification/shopchest-1156-2026-12-28.md)
+and [release roadmap](TODO.md#release-roadmap).
 
 ## Compatibility
 
@@ -201,7 +201,7 @@ for those products. ShopChest checks this before charging the creation fee.
    occupies.
 2. Hold the exact item variant the shop should trade.
 3. Open `/shops` and choose **Create a shop**, or use `/shops create`.
-   Set a bundle amount and at least one price, then review the fee and choose
+   Set a bundle amount and at least one price, then review the fee and click
    **Choose a container**. The command with all three numbers still works.
 4. Right-click the container within 15 seconds. Wait for the saved-shop message.
 5. Put products in the container so players can buy from it. Leave enough empty
