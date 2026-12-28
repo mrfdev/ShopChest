@@ -29,14 +29,14 @@ for this local candidate.
 | Required plugins | Vault and a Vault-compatible economy provider |
 | Optional price advisory | CMI |
 | Optional purchase protection | 1MB Library AutoSell; buyers must turn it off with `/autosell toggle` |
-| Plugin version | 1.15.5-SNAPSHOT |
+| Plugin version | 1.15.6-SNAPSHOT |
 | Release status | Pre-live beta snapshot |
 
 The maintained compile target follows the reviewed Library API. Verify the
 same artifact on Paper 26.4.1 BETA builds 90 and 91. Java 25 bytecode keeps
 the plugin compatible with the platform minimum.
 
-`1.15.5-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
+`1.15.6-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
 Automated tests and local Paper smoke tests do not replace the complete
 live-server beta checklist, approval, backup, and controlled rollout.
 
@@ -145,7 +145,7 @@ removes snapshot-heavy transfer checks; see the
 1. Paper 26.4.1 running on Oracle JDK 27.
 2. Vault.
 3. A Vault-compatible economy plugin registered before ShopChest enables.
-4. The shaded `1MB-ShopChest-v1.15.5-SNAPSHOT-<build>-j25-26.4.1.jar`.
+4. The shaded `1MB-ShopChest-v1.15.6-SNAPSHOT-<build>-j25-26.4.1.jar`.
 
 Vault alone does not provide an economy. ShopChest disables itself when Vault,
 an economy provider, or its configured database is unavailable.
@@ -192,13 +192,18 @@ backup tables, but do not migrate data between SQLite and MySQL. ShopChest
 creates its profile, display, and advertising tables automatically; there is no
 manual schema command to run.
 
+A normal shulker-box shop cannot trade shulker boxes. Use a chest or barrel
+for those products. ShopChest checks this before charging the creation fee.
+
 ## Player Quick Start
 
 1. Place a supported container with open space directly above every block it
    occupies.
 2. Hold the exact item variant the shop should trade.
-3. Run `/shops create <amount> <buy-price> <sell-price>`.
-4. Click the container within 15 seconds.
+3. Open `/shops` and choose **Create a shop**, or use `/shops create`.
+   Set a bundle amount and at least one price, then review the fee and choose
+   **Choose a container**. The command with all three numbers still works.
+4. Right-click the container within 15 seconds. Wait for the saved-shop message.
 5. Put products in the container so players can buy from it. Leave enough empty
    capacity so players can sell products to it.
 
@@ -259,6 +264,7 @@ requires a clean server restart.
 | `/shops menu` | Opens the shop in sight, or your dashboard when no shop is targeted. | Individual controls retain their existing permissions |
 | `/shops help` | Shows the player and permitted staff command index in chat. | None |
 | `/shops info` | Shows an introduction, creation steps, version, player-guide link, and a shortcut to shop health. | None |
+| `/shops create` | Opens guided creation for a normal shop using your held item. | The same directional and material checks as the command below |
 | `/shops create <amount> <buy-price> <sell-price> [normal]` | Selects the held item and starts a 15-second container selection. | `shopchest.create`, or matching directional/material nodes |
 | `/shops edit <amount\|buy\|sell> <value>` | Changes one trade setting after a 15-second selection of an owned shop. | The same directional/material nodes required to create the resulting shop |
 | `/shops edit holograms <reset\|faceme\|north\|south\|east\|west>` | Changes the text panel and floating-icon orientation after selecting an owned shop. | The same ownership and admin-shop rules as other edits |
@@ -296,9 +302,9 @@ requires a clean server restart.
 | `/shops admin debug` | Compatibility alias for `/shops debug status`. | `shopchest.admin.debug` |
 | `/shops removeall <player>` | Removes normal and admin shops for a locally known player or UUID. Reports held or failed removals separately. | `shopchest.remove.other` |
 | `/shops reload` | Reloads config, language, hologram format, database connection, visibility tasks, and loaded shops. | `shopchest.reload` |
-| `/shops config set <property> <value>` | Sets a scalar configuration value. | `shopchest.config` |
-| `/shops config add <property> <value>` | Adds a scalar to a configuration list. | `shopchest.config` |
-| `/shops config remove <property> <value>` | Removes a scalar from a configuration list. | `shopchest.config` |
+| `/shops config set <property> <value>` | Validates and saves an editable setting. The reply explains when it takes effect. | `shopchest.config` |
+| `/shops config add <property> <value>` | Adds a validated entry to a supported list. | `shopchest.config` |
+| `/shops config remove <property> <value>` | Removes a list entry by value. | `shopchest.config` |
 
 ### Command examples
 
@@ -519,7 +525,7 @@ disposable server verification, and bytecode inspection.
 The build runs the test suite and writes the deployable shaded jar to:
 
 ```text
-plugin/build/libs/1MB-ShopChest-v1.15.5-SNAPSHOT-<build>-j25-26.4.1.jar
+plugin/build/libs/1MB-ShopChest-v1.15.6-SNAPSHOT-<build>-j25-26.4.1.jar
 ```
 
 `<build>` is the shared zero-padded release build from `gradle.properties`,

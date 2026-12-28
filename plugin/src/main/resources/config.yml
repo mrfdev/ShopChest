@@ -235,10 +235,7 @@ allow-decimals-in-price: true
 # Set whether players should be allowed to sell/buy broken items.
 allow-broken-items: false
 
-# Set whether the level of a potion or tipped arrow (if upgraded) should be
-# appended to the item name. If set to true, the level ("II") will be
-# displayed after the item name, but only if the item does not have a
-# custom name.
+# Legacy setting retained for older configurations. Currently has no effect.
 append-potion-level-to-item-name: false
 
 # Set whether shops should automatically be removed from the database if

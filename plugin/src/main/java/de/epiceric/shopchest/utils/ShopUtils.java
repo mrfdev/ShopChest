@@ -425,10 +425,7 @@ public class ShopUtils {
                         try {
                             int newLimit = Integer.valueOf(spl[1]);
 
-                            if (newLimit < 0) {
-                                limit = -1;
-                                break;
-                            }
+                            if (newLimit < 0) return -1;
 
                             limit = Math.max(limit, newLimit);
                             useDefault = false;

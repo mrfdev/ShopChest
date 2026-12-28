@@ -10,6 +10,7 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 | `/shops menu` | Opens details for the shop in sight, or the dashboard when no shop is targeted. | None; each action retains its existing permission and ownership checks |
 | `/shops help` | Shows the permission-aware command index in chat. | None |
 | `/shops info` | Shows a short introduction, numbered shop-creation instructions, installed version, clickable shop-health shortcut, and player-guide link. | None |
+| `/shops create` | Opens guided normal-shop creation. Hold a sample, set the bundle and prices, review the fee and choose a container. | The same directional and material checks as the full command |
 | `/shops create <amount> <buy-price> <sell-price> [normal]` | Selects the held product and starts a 15-second supported-container selection. A `0` price disables that trade direction. | `shopchest.create`, or the applicable directional/material permissions |
 | `/shops edit <amount\|buy\|sell> <value>` | Starts a 15-second selection and changes one setting on a shop owned by the player. A price of `0` disables that direction. | The creation permissions required by the resulting trade directions and material |
 | `/shops edit holograms <reset\|faceme\|north\|south\|east\|west>` | Starts a 15-second selection and changes the fixed text panel and rotating icon orientation together. | The same ownership and admin-shop rules as other edits |
@@ -203,9 +204,9 @@ the primary listing is at the marketplace. Public text prefers the
 | `/shops admin debug` | Compatibility alias for `/shops debug status`. | `shopchest.admin.debug` |
 | `/shops removeall <player>` | Removes normal and admin shops for a locally known player or UUID. Reports held or failed removals separately. | `shopchest.remove.other` |
 | `/shops reload` | Reloads config, language, hologram format, shop visibility tasks, database connection, and shops in loaded chunks. | `shopchest.reload` |
-| `/shops config set <property> <value>` | Sets a configuration value and reloads in-memory configuration. | `shopchest.config` |
-| `/shops config add <property> <value>` | Adds a scalar to a configuration list. | `shopchest.config` |
-| `/shops config remove <property> <value>` | Removes a scalar from a configuration list. | `shopchest.config` |
+| `/shops config set <property> <value>` | Validates and saves an editable setting. The reply explains when it takes effect. | `shopchest.config` |
+| `/shops config add <property> <value>` | Adds a validated entry to a supported list. | `shopchest.config` |
+| `/shops config remove <property> <value>` | Removes a list entry by value. | `shopchest.config` |
 
 Display settings such as `/shops config set hologram-text-scale 0.50`,
 positioning settings such as `/shops config set hologram-lift 0.25`, and icon
@@ -217,10 +218,10 @@ be adjusted with `storefront-display.panel.width` and
 shops. Storefront panels are right-clickable and open the same permission-checked
 view as `/shops profile shopowner <owner>`; this is not a separate command or
 permission.
-Boolean settings and `hologram-text-alignment` provide value tab
-completion. Settings that affect
-command registration, database selection, debug-file creation, or startup-only
-integrations still require a clean server restart.
+Use tab completion to discover editable settings. Wait for the save
+confirmation before editing again. Keep database settings in the private
+configuration file. See [editing settings](configuration.md#editing-settings-in-game)
+for validation, reload and restart requirements.
 
 This custom fork does not perform remote update checks. Deploy reviewed builds
 from the project repository through the normal server maintenance process.

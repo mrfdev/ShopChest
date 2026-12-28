@@ -7,6 +7,7 @@ import de.epiceric.shopchest.event.ShopCreateEvent;
 import de.epiceric.shopchest.event.ShopRemoveEvent;
 import de.epiceric.shopchest.language.Message;
 import de.epiceric.shopchest.language.Replacement;
+import de.epiceric.shopchest.language.ShopMessages;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.ShopContainer;
 import de.epiceric.shopchest.shop.ShopTerms;
@@ -59,6 +60,14 @@ final class ShopFees {
             return;
         }
         Creation request = new Creation(owner, shop, fee);
+        if (request.inventory == null) {
+            error(plugin, owner, "Shop container is unavailable");
+            return;
+        }
+        if (shop.getShopType() == Shop.ShopType.NORMAL && !Utils.acceptsProduct(request.inventory, request.item)) {
+            error(plugin, owner, Utils.SHULKER_SHOP_HINT);
+            return;
+        }
         pending.put(owner.getUniqueId(), request);
         request.start();
     }
@@ -131,8 +140,11 @@ final class ShopFees {
             int limit = shops.getShopLimit(owner);
             if (shop.getShopType() != Shop.ShopType.ADMIN && limit != -1 && shops.getShopAmount(owner) >= limit) return false;
             var container = ShopContainer.resolve(plugin, at.getBlock());
-            return container != null && container.hasDisplaySpace() && ShopInteractListener.sameInventory(inventory, shop.getInventory())
-                    && shop.getContainerLocations().stream().noneMatch(shops::isShop);
+            if (container == null || !container.hasDisplaySpace()) return false;
+            Inventory currentInventory = container.getInventory();
+            return ShopInteractListener.sameInventory(inventory, currentInventory)
+                    && (shop.getShopType() == Shop.ShopType.ADMIN || Utils.acceptsProduct(currentInventory, item))
+                    && container.getLocations().stream().noneMatch(shops::isShop);
         }
 
         void proceed() {
@@ -163,9 +175,12 @@ final class ShopFees {
                     @Override public void onResult(Integer id) {
                         clear();
                         if (!owner.isOnline()) return;
-                        var message = shop.getShopType() == Shop.ShopType.ADMIN ? Message.ADMIN_SHOP_CREATED : Message.SHOP_CREATED;
-                        owner.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(message,
-                                new Replacement(Placeholder.CREATION_PRICE, String.valueOf(fee))));
+                        var messages = plugin.getLanguageManager().getMessageRegistry();
+                        boolean admin = shop.getShopType() == Shop.ShopType.ADMIN;
+                        owner.sendMessage(messages.getMessage(admin ? Message.ADMIN_SHOP_CREATED : Message.SHOP_CREATED,
+                                new Replacement(Placeholder.CREATION_PRICE, fee)));
+                        owner.sendMessage(ShopMessages.terms(messages, terms, shop.getProduct().getLocalizedName()));
+                        if (!admin) owner.sendMessage(messages.getMessage(ShopMessages.stockHint(terms)));
                     }
                     @Override public void onError(Throwable cause) { failed(cause); }
                 });

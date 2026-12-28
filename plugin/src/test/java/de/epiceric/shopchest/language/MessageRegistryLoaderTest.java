@@ -29,6 +29,7 @@ class MessageRegistryLoaderTest {
                 Message.INFO_STEP_CREATE,
                 new Replacement(Placeholder.COMMAND, "shops"));
 
+        assertTrue(step.contains("/shops create") && step.contains("guided setup"));
         assertTrue(step.contains("/shops create <amount> <buy-price> <sell-price>"));
     }
 

@@ -17,6 +17,7 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 import de.epiceric.shopchest.ShopChest;
+import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.shop.Shop.ShopType;
 import de.epiceric.shopchest.shop.ShopProduct;
 
@@ -171,13 +172,27 @@ public class ClickType {
         private double buyPrice;
         private double sellPrice;
         private ShopType shopType;
+        private final double creationFee;
 
         public CreateClickType(ShopProduct product, double buyPrice, double sellPrice, ShopType shopType) {
+            this(product, buyPrice, sellPrice, shopType, currentFee(shopType));
+        }
+
+        public CreateClickType(ShopProduct product, double buyPrice, double sellPrice, ShopType shopType, double creationFee) {
             super(EnumClickType.CREATE);
+            this.creationFee = creationFee;
             this.product = product;
             this.sellPrice = sellPrice;
             this.buyPrice = buyPrice;
             this.shopType = shopType;
+        }
+
+        public static double currentFee(ShopType type) {
+            return type == ShopType.NORMAL ? Config.shopCreationPriceNormal : Config.shopCreationPriceAdmin;
+        }
+
+        public boolean feeUnchanged() {
+            return Double.isFinite(creationFee) && creationFee >= 0 && creationFee == currentFee(shopType);
         }
 
         /**

@@ -1,5 +1,6 @@
 package de.epiceric.shopchest.menu;
 
+import de.epiceric.shopchest.config.Config;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -41,7 +42,7 @@ final class ShopMenuTextInput implements Listener {
         player.sendMessage(Component.text("Expires in 60 seconds. Any command cancels this edit.", NamedTextColor.GRAY));
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
             if (prompts.remove(player.getUniqueId(), prompt) && player.isOnline()) {
-                player.sendMessage(Component.text("The menu edit expired. Open /shops menu to try again.", NamedTextColor.YELLOW));
+                player.sendMessage(Component.text("The menu edit expired. Open /" + Config.mainCommandName + " menu to try again.", NamedTextColor.YELLOW));
             }
         }, 1200L);
     }

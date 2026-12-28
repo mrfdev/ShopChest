@@ -56,6 +56,8 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
     private int oldCooldown, events, assertions, blocked, creations;
     private double oldFee;
     private boolean oldRefund, veto;
+    private boolean testingAdminCreation;
+    private int adminProposals;
     private int removalProposals;
 
     @Override public void onEnable() {
@@ -221,10 +223,20 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         var owner = Bukkit.getOfflinePlayer(OWNER);
         double vendor = economy.getBalance(owner, world.getName());
         at.getBlock().setType(Material.RED_SHULKER_BOX, false);
+        shulkerCreation(at, boxed, buyer);
         shop = new Shop(-30001, shops, owner, new ShopProduct(boxed), at, 10, 2, Shop.ShopType.NORMAL);
         shops.getShopUtils().addShop(shop, false);
+        var health = Utils.inspectShopInventory(shop.getInventory(), boxed);
+        require(!health.compatible() && health.freeSpace() == 0 && Utils.getFreeSpaceForItem(shop.getInventory(), boxed) == 0,
+                "The empty shulker has no capacity for another box in either shop view");
+        messages.clear();
+        shops.getShopCommand().inspectShop(player, shop);
+        require(messages.contains(Utils.SHULKER_SHOP_HINT), "Legacy shop inspection suggests a chest or barrel");
         require(InventoryTransfer.plan(inventory, shop.getInventory(), boxed, 1).isEmpty(), "Direct writes cannot nest shulkers");
+        messages.clear();
         click(false);
+        require(messages.stream().anyMatch(text -> text.contains(Utils.SHULKER_SHOP_HINT)),
+                "Attempted sale explains the incompatible container");
         require(!handler.hasPendingTrade(BUYER) && events == 4 && boxed.equals(backing.getItem(0))
                 && shop.getInventory().isEmpty() && economy.getBalance(player, world.getName()) == buyer
                 && economy.getBalance(owner, world.getName()) == vendor, "No nested box sale or payment");
@@ -232,6 +244,7 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         at.getBlock().setType(Material.CHEST, false);
         shop = new Shop(-30002, shops, owner, new ShopProduct(boxed), at, 10, 2, Shop.ShopType.NORMAL);
         shops.getShopUtils().addShop(shop, false);
+        require(Utils.inspectShopInventory(shop.getInventory(), boxed).freeSpace() == 27, "An empty single chest accepts boxes");
         var off = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, at.getBlock(),
                 BlockFace.UP, EquipmentSlot.OFF_HAND);
         handler.onPlayerInteract(off);
@@ -253,11 +266,42 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
                     require(events == 6 && boxed.equals(backing.getItem(0)) && shop.getInventory().isEmpty()
                             && economy.getBalance(player, world.getName()) == buyer - 8
                             && economy.getBalance(owner, world.getName()) == vendor + 8, "Nested PDC returned intact on purchase");
-                    getLogger().info("CONTAINER_SAFETY_PASS offhand replacement no-nesting nested-pdc-roundtrip");
+                    getLogger().info("CONTAINER_SAFETY_PASS offhand replacement no-nesting nested-pdc-roundtrip"
+                            + " shulker-preflight free-and-paid admin-exception capacity-inspection");
                     creationAndRefund();
                 });
             });
         });
+    }
+
+    private void shulkerCreation(Location at, ItemStack boxed, double balance) {
+        double normalFee = Config.shopCreationPriceNormal;
+        double adminFee = Config.shopCreationPriceAdmin;
+        try {
+            for (double fee : new double[]{0, 5}) {
+                Config.shopCreationPriceNormal = fee;
+                messages.clear();
+                ClickType.setPlayerClickType(player, new ClickType.CreateClickType(
+                        new ShopProduct(boxed), 0, 2, Shop.ShopType.NORMAL));
+                handler.onPlayerInteractCreate(interact(at));
+                require(messages.stream().anyMatch(text -> text.contains(Utils.SHULKER_SHOP_HINT))
+                        && creations == 0 && shops.getShopUtils().getShop(at) == null
+                        && economy.getBalance(player, world.getName()) == balance && boxed.equals(backing.getItem(0)),
+                        "Incompatible normal shop rejected before proposal or payment, fee=" + fee);
+            }
+            // A free, vetoed admin proposal exercises the unlimited-stock exception without saving a shop.
+            Config.shopCreationPriceAdmin = 0;
+            testingAdminCreation = true;
+            ClickType.setPlayerClickType(player, new ClickType.CreateClickType(
+                    new ShopProduct(boxed), 10, 2, Shop.ShopType.ADMIN));
+            handler.onPlayerInteractCreate(interact(at));
+            require(adminProposals == 1 && shops.getShopUtils().getShop(at) == null,
+                    "Admin shulker shop reaches the create event without using physical storage");
+        } finally {
+            testingAdminCreation = false;
+            Config.shopCreationPriceNormal = normalFee;
+            Config.shopCreationPriceAdmin = adminFee;
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -283,6 +327,11 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void create(ShopCreateEvent event) {
         if (event.getPlayer() != player) return;
+        if (testingAdminCreation && event.getShop().getShopType() == Shop.ShopType.ADMIN) {
+            adminProposals++;
+            event.setCancelled(true);
+            return;
+        }
         creations++;
         if (veto) event.setCancelled(true);
     }
@@ -427,6 +476,7 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
             case "isOp", "isDead" -> false;
             case "hasPermission" -> {
                 String permission = args[0] instanceof Permission p ? p.getName() : (String) args[0];
+                if (testingAdminCreation && permission.equals("shopchest.create.admin")) yield true;
                 yield Set.of("shopchest.buy", "shopchest.sell", "shopchest.create.buy", "shopchest.create.sell",
                         "onembcmi.autosell.use", "onembcmi.autosell.toggle").contains(permission);
             }

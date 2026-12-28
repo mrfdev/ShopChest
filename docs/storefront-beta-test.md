@@ -48,6 +48,27 @@ connected-client checks supplement the automated inventory/event checks.
 
 Do not install these fixtures or test changes on the live server.
 
+### Guided creation and trade feedback
+
+1. Open **Create a shop** from the dashboard, Help and an empty owner list.
+   Repeat with `/shops create`. An empty hand gives a hint without changing
+   game mode. Try a custom item in the main hand and then in the offhand.
+2. Enter 8 items, 40 paid by the customer and 20 received by the customer.
+   Try zero in each price, invalid numbers, missing permissions, cancelled
+   input and an expired prompt. Ask another player to confirm replies stay
+   private. Check the fee, slots and directions before continuing.
+3. Switch item variants while entering a price, change the fee before and
+   after choosing a container, and repeat clicks rapidly. A stale selection
+   must never charge. Confirm one successful creation and one debit.
+4. Try to create a shulker-box shop trading a dyed shulker box. Check the
+   chest or barrel hint, unchanged balance and absence of a saved shop.
+5. On a later page of **Needs attention**, refresh a shop, edit its price
+   and change its orientation. Use Back to verify the filter and page.
+6. With confirmations enabled, test buying and selling a bundle and a
+   sneaking partial stack with normal and inverted controls. Compare the
+   displayed total with the receipt. Test short stock, space and funds.
+   Verify sellers never see the owner's balance.
+
 ## 1. Staff Setup
 
 1. Confirm WorldGuard contains region `shops` in world `general`, or change the

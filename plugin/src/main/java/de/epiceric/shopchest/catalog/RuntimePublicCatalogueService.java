@@ -257,17 +257,21 @@ public final class RuntimePublicCatalogueService {
             return unavailable(entry);
         }
 
-        final List<ItemStack> contents = java.util.Arrays.asList(
-                container.getInventory().getStorageContents());
+        final var inventory = container.getInventory();
+        final ItemStack product = entry.productTemplate();
+        if (!Utils.acceptsProduct(inventory, product)) {
+            return unavailable(entry);
+        }
+        final List<ItemStack> contents = java.util.Arrays.asList(inventory.getStorageContents());
         return new RuntimeCatalogueListing(
                 entry,
                 ListingAvailabilityCalculator.inspect(
-                        entry.productTemplate(),
+                        product,
                         entry.bundleAmount(),
                         contents,
                         Utils::isItemSimilar),
                 ListingCapacityCalculator.inspect(
-                        entry.productTemplate(),
+                        product,
                         entry.bundleAmount(),
                         contents,
                         Utils::isItemSimilar));

@@ -11,6 +11,27 @@ Check the first ShopChest error in `logs/latest.log`.
 - `UnsupportedClassVersionError`: check the Java executable used by the launcher.
   ShopChest bytecode requires Java 25 or newer; this project's test runtime is Oracle JDK 27.
 
+## Shop creation stops at the review screen
+
+Hold the original item and check the bundle amount, the two offers and the
+available shop slots. At least one price must be greater than zero. If the
+creation fee changes, review the new amount before choosing a container.
+A draft does not charge you. Wait for the saved-shop message before stocking it.
+
+To sell or buy shulker boxes through a normal shop, use a chest or barrel.
+A shulker box cannot hold another shulker box, even when both are empty.
+For an older incompatible shop, keep the product and move to a supported
+container by removing and recreating the shop. Check the fee and refund
+policy first.
+
+## A staff setting did not change
+
+Wait for the save confirmation and follow the reload or restart instruction
+in chat. If an external edit was detected, review `config.yml` and reload
+before retrying. For a rejected value, check the
+[editable settings and ranges](configuration.md#editing-settings-in-game).
+Database connection settings require a clean restart.
+
 ## Trade in Progress or Under Review
 
 A confirmed trade waits for its database reservation. Rapid duplicate clicks cannot

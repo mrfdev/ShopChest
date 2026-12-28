@@ -1,5 +1,21 @@
 # ShopChest changelog
 
+## 1.15.6-SNAPSHOT · Guided shop creation · local candidate
+
+- Hold a sample and choose **Create a shop** or use `/shops create`. Set the
+  bundle size, review what customers pay or receive and check the fee before
+  choosing a container. The full command and admin shop syntax still work.
+- Return to the same owner page and attention filter after refreshing or
+  editing a shop. Creation receipts explain how to stock the shop.
+- Trade prompts show quantities, totals, the configured click and the
+  confirmation window. Shortage messages explain what the player needs.
+- Reject shulker boxes as products in normal shulker-box shops before
+  charging a fee. Flag existing incompatible shops for their owners and
+  exclude them from public discovery.
+- Validate staff configuration edits before saving. Keep the current value
+  when validation or saving fails. Show which changes need a reload or restart.
+  Edit database settings only in the private configuration file.
+
 ## 1.15.5-SNAPSHOT · Paper 26.4.1 · local candidate
 
 ### Compatibility

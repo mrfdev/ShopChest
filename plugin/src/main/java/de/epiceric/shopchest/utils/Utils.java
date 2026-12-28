@@ -18,6 +18,9 @@ import java.util.*;
 
 public class Utils {
 
+    public static final String SHULKER_SHOP_HINT =
+            "Shulker boxes cannot nest. Use a chest or barrel.";
+
     private Utils() {}
 
     /**
@@ -112,6 +115,25 @@ public class Utils {
     public static boolean acceptsProduct(Inventory inventory, ItemStack item) {
         return inventory instanceof PlayerInventory || !(inventory.getHolder(false) instanceof org.bukkit.block.ShulkerBox)
                 || !org.bukkit.Tag.ITEMS_SHULKER_BOXES.isTagged(item.getType());
+    }
+
+    public record InventoryHealth(boolean compatible, int stock, int freeSpace) {}
+
+    /** One read-only pass for both the owner's menu and the player/staff shop lists. */
+    public static InventoryHealth inspectShopInventory(Inventory inventory, ItemStack product) {
+        if (!acceptsProduct(inventory, product)) return new InventoryHealth(false, 0, 0);
+        int stock = 0;
+        int space = 0;
+        int maxStack = Math.max(1, product.getMaxStackSize());
+        for (ItemStack current : inventory.getStorageContents()) {
+            if (current == null || current.getType().isAir()) {
+                space += maxStack;
+            } else if (isItemSimilar(current, product)) {
+                stock += Math.max(0, current.getAmount());
+                space += Math.max(0, maxStack - current.getAmount());
+            }
+        }
+        return new InventoryHealth(true, stock, space);
     }
 
     private static void addFreeSpace(Map<Integer, Integer> slotFree, int slot, ItemStack currentItem, ItemStack targetItem) {

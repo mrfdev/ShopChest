@@ -10,9 +10,11 @@ final class ShopDebugCatalog {
     static List<CommandEntry> commands(String command) {
         final String root = "/" + command;
         return List.of(
-                new CommandEntry(root, "Shows the permission-aware ShopChest command index.", ""),
-                new CommandEntry(root + " help", "Shows the same command index explicitly.", ""),
+                new CommandEntry(root, "Opens the player dashboard or shows console help.", ""),
+                new CommandEntry(root + " help", "Shows the commands available to you.", ""),
                 new CommandEntry(root + " info", "Shows setup instructions, version, and the player guide.", ""),
+                new CommandEntry(root + " create", "Opens guided creation with your held sample.",
+                        "Applicable directional and material creation permissions"),
                 new CommandEntry(root + " create <amount> <buy-price> <sell-price> [normal|admin]",
                         "Creates a shop after a 15-second supported-container selection.",
                         "shopchest.create; admin shops also require shopchest.create.admin"),

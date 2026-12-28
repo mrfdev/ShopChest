@@ -4,6 +4,7 @@ import de.epiceric.shopchest.utils.LegacyColorUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
 import java.util.Map;
 
 public class MessageRegistryLoader {
@@ -15,9 +16,15 @@ public class MessageRegistryLoader {
             "&6W\u00e4hrend du offline warst &8- &7Shop-Umsatz: &f%REVENUE%";
 
     private final Map<String, String> storedMessages;
+    private final Map<String, String> localizedDefaults;
 
     public MessageRegistryLoader(@NotNull Map<String, String> storedMessages) {
+        this(storedMessages, Map.of());
+    }
+
+    MessageRegistryLoader(Map<String, String> storedMessages, Map<String, String> localizedDefaults) {
         this.storedMessages = storedMessages;
+        this.localizedDefaults = localizedDefaults;
     }
 
     @NotNull
@@ -29,9 +36,17 @@ public class MessageRegistryLoader {
     }
 
     private void registerAll(@NotNull String[] messages) {
-        register(messages, Message.SHOP_CREATED, "message.shop-created", "&6You were withdrawn &c%CREATION-PRICE% &6to create this shop.");
-        register(messages, Message.ADMIN_SHOP_CREATED, "message.admin-shop-created", "&6You were withdrawn &c%CREATION-PRICE% &6to create this admin shop.");
-        register(messages, Message.SHOP_EDITED, "message.shop-edited", "&aShop updated: &f%AMOUNT%x %ITEMNAME% &8| &7Buy &f%BUY-PRICE% &8| &7Sell &f%SELL-PRICE%");
+        register(messages, Message.SHOP_CREATED, "message.shop-created", "&aShop saved. &7Creation fee &f%CREATION-PRICE%",
+                "&6You were withdrawn &c%CREATION-PRICE% &6to create this shop.", "&6Dir wurden &c%CREATION-PRICE% &6abgenommen, um diesen Shop zu erstellen.");
+        register(messages, Message.ADMIN_SHOP_CREATED, "message.admin-shop-created", "&aAdmin shop saved. &7Creation fee &f%CREATION-PRICE%",
+                "&6You were withdrawn &c%CREATION-PRICE% &6to create this admin shop.", "&6Dir wurden &c%CREATION-PRICE% &6abgenommen, um diesen Admin Shop zu erstellen.");
+        register(messages, Message.SHOP_CREATION_FEE, "message.shop-creation-fee", "&7Creation fee &f%CREATION-PRICE%");
+        register(messages, Message.SHOP_TERMS, "message.shop-terms", "&f%AMOUNT%x %ITEMNAME% &8| &7Customer pays &f%BUY-PRICE% &8| &7Customer receives &f%SELL-PRICE%");
+        register(messages, Message.SHOP_RESTOCK, "message.shop-restock", "&7Keep at least one full bundle of matching items in the container for customers to buy.");
+        register(messages, Message.SHOP_LEAVE_ROOM, "message.shop-leave-room", "&7Leave room in the container and keep enough money to pay customers who sell to you.");
+        register(messages, Message.SHOP_STOCK_AND_ROOM, "message.shop-stock-and-room", "&7Keep matching stock for buyers. Leave room and keep enough money to pay sellers.");
+        register(messages, Message.SHOP_EDITED, "message.shop-edited", "&aShop updated. &f%AMOUNT%x %ITEMNAME% &8| &7Customer pays &f%BUY-PRICE% &8| &7Customer receives &f%SELL-PRICE%",
+                "&aShop updated: &f%AMOUNT%x %ITEMNAME% &8| &7Buy &f%BUY-PRICE% &8| &7Sell &f%SELL-PRICE%", "&aShop aktualisiert: &f%AMOUNT%x %ITEMNAME% &8| &7Kauf &f%BUY-PRICE% &8| &7Verkauf &f%SELL-PRICE%");
         register(messages, Message.SHOP_EDIT_PENDING, "message.shop-edit-pending", "&eThat shop is already being updated. Try again in a moment.");
         register(messages, Message.SHOP_EDIT_FAILED, "message.shop-edit-failed", "&cThe shop could not be updated. Its previous settings are still active.");
         register(messages, Message.SHOP_DISPLAY_ORIENTATION_UPDATED, "message.shop-display-orientation-updated", "&aThe shop hologram and icon now face &f%VALUE%&a.");
@@ -51,7 +66,8 @@ public class MessageRegistryLoader {
         register(messages, Message.SHOP_INFO_ITEM_DETAILS, "message.shopInfo.item-details", "&6Details: %ITEM-DETAILS%");
         register(messages, Message.SHOP_INFO_STOCK, "message.shopInfo.stock", "&6In Stock: &e%STOCK%");
         register(messages, Message.SHOP_INFO_CHEST_SPACE, "message.shopInfo.chest-space", "&6Space in chest: &e%CHEST-SPACE%");
-        register(messages, Message.SHOP_INFO_PRICE, "message.shopInfo.price", "&6Price: Buy: &e%BUY-PRICE%&6 Sell: &e%SELL-PRICE%");
+        register(messages, Message.SHOP_INFO_PRICE, "message.shopInfo.price", "&7Customer pays &f%BUY-PRICE% &8| &7Customer receives &f%SELL-PRICE%",
+                "&6Price: Buy: &e%BUY-PRICE%&6 Sell: &e%SELL-PRICE%", "&6Preis: Kauf: &e%BUY-PRICE%&6 Verkauf: &e%SELL-PRICE%");
         register(messages, Message.SHOP_INFO_DISABLED, "message.shopInfo.disabled", "&7Disabled");
         register(messages, Message.SHOP_INFO_NORMAL, "message.shopInfo.is-normal", "&6Type: &eNormal");
         register(messages, Message.SHOP_INFO_ADMIN, "message.shopInfo.is-admin", "&6Type: &eAdmin");
@@ -65,15 +81,22 @@ public class MessageRegistryLoader {
         register(messages, Message.REVENUE_WHILE_OFFLINE, OFFLINE_REVENUE_PATH, "&6While you were offline &8- &7Shop revenue: &a%REVENUE%");
         register(messages, Message.REVENUE_WHILE_OFFLINE_ACTION, "message.revenue-while-offline.action", "&b&n[View recent trades]");
         register(messages, Message.REVENUE_WHILE_OFFLINE_HOVER, "message.revenue-while-offline.hover", "&7Click to run &f/%COMMAND% recent &7and review the transactions behind this total.");
-        register(messages, Message.NOT_ENOUGH_INVENTORY_SPACE, "message.not-enough-inventory-space", "&cNot enough space in inventory.");
-        register(messages, Message.CHEST_NOT_ENOUGH_INVENTORY_SPACE, "message.chest-not-enough-inventory-space", "&cShop is full.");
-        register(messages, Message.NOT_ENOUGH_MONEY, "message.not-enough-money", "&cNot enough money.");
+        register(messages, Message.NOT_ENOUGH_INVENTORY_SPACE, "message.not-enough-inventory-space", "&cTo buy &f%AMOUNT%x %ITEMNAME%&c, make room for &f%VALUE% &cmore. You have space for &f%CHEST-SPACE%&c.",
+                "&cNot enough space in inventory.", "&cNicht genug Platz im Inventar.");
+        register(messages, Message.CHEST_NOT_ENOUGH_INVENTORY_SPACE, "message.chest-not-enough-inventory-space", "&cYou tried to sell &f%AMOUNT%x %ITEMNAME%&c. This shop has room for &f%CHEST-SPACE%&c. Try another shop.",
+                "&cShop is full.", "&cShop ist voll.");
+        register(messages, Message.NOT_ENOUGH_MONEY, "message.not-enough-money", "&cYou need &f%BUY-PRICE% &cto buy. You are short by &f%SHORTFALL%&c.",
+                "&cNot enough money.", "&cNicht genug Geld.");
+        register(messages, Message.BALANCE_UNAVAILABLE, "message.balance-unavailable", "&cThe balance check failed. No payment was made. Try again later.");
         register(messages, Message.AUTOSELL_BUY_BLOCKED, "message.autosell-buy-blocked", "&cYou cannot buy this while AutoSell is on. Run &e/autosell toggle &cto turn it off first.");
         register(messages, Message.AUTOSELL_BUY_BUSY, "message.autosell-buy-busy", "&cAutoSell is finishing a change. Please wait and try buying again. Nothing was spent.");
         register(messages, Message.AUTOSELL_BUY_UNAVAILABLE, "message.autosell-buy-unavailable", "&cAutoSell safety could not be checked. Please contact staff before buying. Nothing was spent.");
-        register(messages, Message.NOT_ENOUGH_ITEMS, "message.not-enough-items", "&cNot enough items.");
-        register(messages, Message.VENDOR_NOT_ENOUGH_MONEY, "message.vendor-not-enough-money", "&cVendor has not enough money.");
-        register(messages, Message.OUT_OF_STOCK, "message.out-of-stock", "&cShop out of stock.");
+        register(messages, Message.NOT_ENOUGH_ITEMS, "message.not-enough-items", "&cTo sell &f%AMOUNT%x %ITEMNAME%&c, bring &f%VALUE% &cmore. You have &f%STOCK% &cmatching.",
+                "&cNot enough items.", "&cNicht genug Items.");
+        register(messages, Message.VENDOR_NOT_ENOUGH_MONEY, "message.vendor-not-enough-money", "&cThis shop cannot pay for your items right now. Try another shop.",
+                "&cVendor has not enough money.", "&cVerkäufer hat nicht genug Geld.");
+        register(messages, Message.OUT_OF_STOCK, "message.out-of-stock", "&cYou tried to buy &f%AMOUNT%x %ITEMNAME%&c. Only &f%STOCK% &cin stock. Try another shop or check back later.",
+                "&cShop out of stock.", "&cShop ausverkauft.");
         register(messages, Message.HOLOGRAM_OUT_OF_STOCK, "message.hologram-out-of-stock", "[Out of stock]");
         register(messages, Message.HOLOGRAM_MORE_ITEM_DETAILS, "message.hologram-more-item-details", "+%DETAIL-COUNT% more");
         register(messages, Message.VENDOR_OUT_OF_STOCK, "message.vendor-out-of-stock", "&cYour shop that sells &6%AMOUNT% x %ITEMNAME% &cis out of stock.");
@@ -84,13 +107,22 @@ public class MessageRegistryLoader {
         register(messages, Message.EDIT_UNKNOWN_FIELD, "message.edit-unknown-field", "&cChoose one setting to edit: amount, buy, sell, or holograms.");
         register(messages, Message.EDIT_UNKNOWN_HOLOGRAM_ORIENTATION, "message.edit-unknown-hologram-orientation", "&cChoose a hologram orientation: reset, faceme, north, south, east, or west.");
         register(messages, Message.PRICES_CONTAIN_DECIMALS, "message.prices-contain-decimals", "&cPrices must not contain decimals.");
-        register(messages, Message.NO_ITEM_IN_HAND, "message.no-item-in-hand", "&cNo item in hand");
-        register(messages, Message.CLICK_CHEST_CREATE, "message.click-chest-to-create-shop", "&aClick a chest within 15 seconds to create a shop.");
+        register(messages, Message.NO_ITEM_IN_HAND, "message.no-item-in-hand", "&cHold the exact item you want to trade, then try again.",
+                "&cNo item in hand", "&cKein Item in der Hand.");
+        register(messages, Message.CLICK_CHEST_CREATE, "message.click-chest-to-create-shop", "&aRight-click a supported container within 15 seconds. Wait for the save confirmation before adding stock.",
+                "&aClick a supported container within 15 seconds to create a shop.", "&aKlicke innerhalb von 15 Sekunden auf einen unterstützten Behälter, um einen Shop zu erstellen.");
         register(messages, Message.CLICK_CHEST_EDIT, "message.click-shop-to-edit", "&aClick one of your shops within 15 seconds to apply the change.");
         register(messages, Message.CLICK_CHEST_REMOVE, "message.click-chest-to-remove-shop", "&aClick a shop within 15 seconds to remove it.");
         register(messages, Message.CLICK_CHEST_INFO, "message.click-chest-for-info", "&aNo shop in sight. Click a shop within 15 seconds to retrieve information.");
         register(messages, Message.CLICK_CHEST_OPEN, "message.click-chest-to-open-shop", "&aClick a shop within 15 seconds to open it.");
-        register(messages, Message.CLICK_TO_CONFIRM, "message.click-to-confirm", "&aClick again to confirm.");
+        register(messages, Message.CLICK_TO_CONFIRM, "message.click-to-confirm", "&a%VALUE% again within %TIME% seconds to confirm.",
+                "&aClick again to confirm.", "&aKlicke noch einmal zum Bestätigen.");
+        register(messages, Message.CONFIRM_BUY, "message.confirm-buy", "&eBuy &f%AMOUNT%x %ITEMNAME% &efor &f%BUY-PRICE%&e?");
+        register(messages, Message.CONFIRM_SELL, "message.confirm-sell", "&eSell &f%AMOUNT%x %ITEMNAME% &efor &f%SELL-PRICE%&e?");
+        register(messages, Message.LEFT_CLICK, "message.left-click", "Left-click");
+        register(messages, Message.RIGHT_CLICK, "message.right-click", "Right-click");
+        register(messages, Message.SNEAK_LEFT_CLICK, "message.sneak-left-click", "Sneak and left-click");
+        register(messages, Message.SNEAK_RIGHT_CLICK, "message.sneak-right-click", "Sneak and right-click");
         register(messages, Message.OPENED_SHOP, "message.opened-shop", "&aYou opened %VENDOR%'s shop.");
         register(messages, Message.CANNOT_BREAK_SHOP, "message.cannot-break-shop", "&cYou can't break a shop.");
         register(messages, Message.CANNOT_SELL_BROKEN_ITEM, "message.cannot-sell-broken-item", "&cYou can't sell a broken item.");
@@ -149,8 +181,10 @@ public class MessageRegistryLoader {
         register(messages, Message.HELP_STAFF_HEADER, "message.help.staff-header", "&cStaff commands");
         register(messages, Message.HELP_FOOTER, "message.help.footer", "&7Need setup help? Use &b/%COMMAND% info&7.");
         register(messages, Message.HELP_COMMAND_HELP, "message.help.command.help", "&a/%COMMAND% help &7- Show commands available to you.");
-        register(messages, Message.HELP_COMMAND_CREATE, "message.help.command.create", "&a/%COMMAND% create <amount> <buy-price> <sell-price> &7- Create a shop using your held item.");
-        register(messages, Message.HELP_COMMAND_CREATE_ADMIN, "message.help.command.create-admin", "&a/%COMMAND% create <amount> <buy-price> <sell-price> [normal|admin] &7- Create a player or admin shop.");
+        register(messages, Message.HELP_COMMAND_CREATE, "message.help.command.create", "&a/%COMMAND% create &7- Guided setup. Shortcut &a/%COMMAND% create <amount> <buy-price> <sell-price>",
+                "&a/%COMMAND% create <amount> <buy-price> <sell-price> &7- Create a shop using your held item.", "&a/%COMMAND% create <Anzahl> <Kaufpreis> <Verkaufspreis> &7- Erstellt einen Shop mit dem Item in deiner Hand.");
+        register(messages, Message.HELP_COMMAND_CREATE_ADMIN, "message.help.command.create-admin", "&a/%COMMAND% create &7- Guided setup. Direct setup &a/%COMMAND% create <amount> <buy-price> <sell-price> [normal|admin]",
+                "&a/%COMMAND% create <amount> <buy-price> <sell-price> [normal|admin] &7- Create a player or admin shop.", "&a/%COMMAND% create <Anzahl> <Kaufpreis> <Verkaufspreis> [normal|admin] &7- Erstellt einen Spieler- oder Admin-Shop.");
         register(messages, Message.HELP_COMMAND_EDIT, "message.help.command.edit", "&a/%COMMAND% edit <amount|buy|sell|holograms> <value> &7- Change one setting, then click one of your shops.");
         register(messages, Message.HELP_COMMAND_REMOVE, "message.help.command.remove", "&a/%COMMAND% remove &7- Click one of your shops to remove it.");
         register(messages, Message.HELP_COMMAND_INFO, "message.help.command.info", "&a/%COMMAND% info &7- Learn how ShopChest works and open the player guide.");
@@ -164,9 +198,12 @@ public class MessageRegistryLoader {
         register(messages, Message.INFO_BUILD, "message.info.build", "&8Build %BUILD% &7| Java %JAVA-TARGET% &7| Paper API %PAPER-API%");
         register(messages, Message.INFO_INTRO, "message.info.intro", "&fCreate persistent chest shops where players can buy from you or sell items to you.");
         register(messages, Message.INFO_STEP_PLACE, "message.info.step-place", "&e1. &fPlace a chest and hold the exact item you want to trade.");
-        register(messages, Message.INFO_STEP_CREATE, "message.info.step-create", "&e2. &fRun &a/%COMMAND% create <amount> <buy-price> <sell-price>&f.");
-        register(messages, Message.INFO_STEP_CHEST, "message.info.step-chest", "&e3. &fClick the chest within 15 seconds, then add sale stock or leave room for purchases.");
-        register(messages, Message.INFO_PRICE_HINT, "message.info.price-hint", "&7Set either price to &f0 &7to disable that trade direction. Use &f/%COMMAND% help &7for every available command.");
+        register(messages, Message.INFO_STEP_CREATE, "message.info.step-create", "&e2. &fRun &a/%COMMAND% create &ffor guided setup or &a/%COMMAND% create <amount> <buy-price> <sell-price>&f.",
+                "&e2. &fRun &a/%COMMAND% create <amount> <buy-price> <sell-price>&f.", "&e2. &fNutze &a/%COMMAND% create <Anzahl> <Kaufpreis> <Verkaufspreis>&f.");
+        register(messages, Message.INFO_STEP_CHEST, "message.info.step-chest", "&e3. &fRight-click the container within 15 seconds. Wait for the save confirmation before stocking it.",
+                "&e3. &fClick the container within 15 seconds, then add sale stock or leave room for purchases.", "&e3. &fKlicke innerhalb von 15 Sekunden auf den Behälter und fülle ihn mit Vorrat oder lasse Platz für Ankäufe.");
+        register(messages, Message.INFO_PRICE_HINT, "message.info.price-hint", "&7Customers pay the buy price and receive the sell price per bundle. Use &f0 &7to disable either direction. See &f/%COMMAND% help&7.",
+                "&7Set either price to &f0 &7to disable that trade direction. Use &f/%COMMAND% help &7for every available command.", "&7Setze einen Preis auf &f0&7, um diese Handelsrichtung zu deaktivieren. Nutze &f/%COMMAND% help &7für alle Befehle.");
         register(messages, Message.INFO_GUIDE, "message.info.guide", "&b&nOpen the ShopChest player guide");
         register(messages, Message.HELP_COMMAND_LIST, "message.help.command.list", "&a/%COMMAND% list [page] &7- List every shop you own and its location.");
         register(messages, Message.HELP_COMMAND_RECENT, "message.help.command.recent", "&a/%COMMAND% recent [page] &7- Show your latest purchases, sales, earnings, and spending.");
@@ -186,7 +223,8 @@ public class MessageRegistryLoader {
         register(messages, Message.SHOP_LIST_OUT_OF_STOCK, "message.shopList.out-of-stock", " &c[Out of stock]");
         register(messages, Message.SHOP_LIST_HOVER_HEADER, "message.shopList.hover.header", "&6Shop #%SHOP-ID%");
         register(messages, Message.SHOP_LIST_HOVER_ITEM, "message.shopList.hover.item", "&7Item: &f%AMOUNT%x %ITEMNAME%");
-        register(messages, Message.SHOP_LIST_HOVER_PRICES, "message.shopList.hover.prices", "&7Prices: &fBuy %BUY-PRICE% &8| &fSell %SELL-PRICE%");
+        register(messages, Message.SHOP_LIST_HOVER_PRICES, "message.shopList.hover.prices", "&7Customer pays &f%BUY-PRICE% &8| &7Customer receives &f%SELL-PRICE%",
+                "&7Prices: &fBuy %BUY-PRICE% &8| &fSell %SELL-PRICE%", "&7Preise: &fKaufen %BUY-PRICE% &8| &fVerkaufen %SELL-PRICE%");
         register(messages, Message.SHOP_LIST_HOVER_STOCK, "message.shopList.hover.stock", "&7Stock: %STOCK%");
         register(messages, Message.SHOP_LIST_HOVER_LOCATION, "message.shopList.hover.location", "&7Location: &f%WORLD% %X%, %Y%, %Z%");
         register(messages, Message.SHOP_LIST_STOCK_AVAILABLE, "message.shopList.stock.available", "&a%STOCK% available");
@@ -270,8 +308,13 @@ public class MessageRegistryLoader {
         register(messages, Message.ADMIN_AUDIT_REMOVE_ON_ERROR_WARNING, "message.admin.audit-remove-on-error-warning", "&cCaution: remove-shop-on-error is enabled. This audit is read-only, but normal future shop loading can remove broken records.");
     }
 
-    private void register(@NotNull String[] messages, @NotNull Message message, @NotNull String path, @Nullable String defaultValue) {
-        String rawValue = storedMessages.getOrDefault(path, defaultValue);
+    private void register(@NotNull String[] messages, @NotNull Message message, @NotNull String path,
+                          @Nullable String defaultValue, String... previousDefaults) {
+        String rawValue = storedMessages.get(path);
+        // Existing installs retain their language file. Upgrade only exact old defaults in memory.
+        if (rawValue == null || Arrays.asList(previousDefaults).contains(rawValue)) {
+            rawValue = localizedDefaults.getOrDefault(path, defaultValue);
+        }
         if (OFFLINE_REVENUE_PATH.equals(path)
                 && (OLD_OFFLINE_REVENUE_EN.equals(rawValue) || OLD_OFFLINE_REVENUE_DE.equals(rawValue))) {
             rawValue = rawValue.replace("&f%REVENUE%", "&a%REVENUE%");

@@ -19,6 +19,68 @@ document subsequent targets and checks. Checked items have corresponding
 implementation or verification evidence; unchecked items remain unimplemented
 or intentionally shelved.
 
+## Release roadmap
+
+### 1.15.6 · Guided creation and everyday use
+
+- [x] Add guided creation from the dashboard, empty owner list, Help and bare
+  `/shops create`. Reuse private input, validation, the 15-second container
+  selection and the existing payment journal.
+- [x] Keep the owner's page and attention filter through refresh, editing and
+  orientation changes. Clarify who pays, what is missing and how to restock.
+- [x] Show the actual trade quote and controls on servers using confirmations.
+- [x] Reject impossible shulker storage before charging. Keep legacy listings
+  consistent across owner, staff, catalogue and trade checks.
+- [x] Validate staff edits before saving, preserve existing values on errors
+  and distinguish live settings from reload and restart changes.
+- [ ] Finish the [connected-client checklist](docs/storefront-beta-test.md)
+  with Java and Floodgate/Bedrock players before promoting the local candidate.
+
+### 1.16.0 · Find products and buyers
+
+- [ ] Offer **I want to buy** and **I want to sell** in Discover shops.
+  Preserve today's exact-material search default. For customer sales, show
+  payout per bundle and per item, verified room for matching bundles and a
+  separate unchecked-capacity label. Recheck funds only when trading.
+- [ ] Add **Search held item** for the exact variant, including components,
+  and a separate **Browse marketplace** option with item categories.
+- [ ] Show short enchantment names and levels and potion effects and durations
+  directly in listings and Featured Listing choices. Add explicit structured
+  filters, leaving ordinary material searches unchanged. Keep native hover
+  details and test touch, controller and keyboard navigation.
+- [ ] Populate the reviewed website export's optional `variantSummary` from
+  safe item details. Keep raw lore, PDC and private inventory data out of
+  exports. Test the JSON and CSV together with the site importer.
+- [ ] Preserve marketplace boundaries, suspension, owner interleaving and
+  stable pagination. Include direction and filters in the cache key and
+  never load chunks or expose private locations during discovery.
+
+### 1.16.1 · Owner dashboard and staff support
+
+- [ ] Show active shops, restock and full counts, complete bundles remaining,
+  earnings today and over seven days, and the best-selling item. Add a
+  per-shop history shortcut and 7-day and 30-day statistics. Reuse the
+  [owner statistics proposal](#approved-feature-proposals) and handle disabled
+  logging and incomplete days explicitly.
+- [ ] Add configurable, combined low-stock reminders with a cooldown and
+  direct access to the attention list. Exclude unloaded or unchecked shops.
+- [ ] Show owners why a listing is missing from public discovery. Add catalogue
+  readiness, refresh age and WorldGuard scope diagnostics to staff support.
+- [ ] Let owners make a Featured Listing primary in one action. Recheck
+  eligibility and preserve the relative order of the other listings.
+- [ ] Implement [staff transaction history](#staff-and-diagnostics) and
+  read-only `/shops admin trade <reference>` for authorized staff. Show the
+  receipt state, stage, timestamp and holds privately. Keep manual recovery
+  separate and never retry, unlock or refund from this view.
+- [ ] Add world, owner, product, state and age filters to the existing dry-run
+  audit, using its bounded scans and immutable pages.
+
+### Later · Marketplace discovery
+
+- [ ] Revisit the [seller leaderboard proposal](#approved-feature-proposals)
+  after owner statistics are verified. Evaluate further browsing improvements
+  with player feedback while keeping paid placement separate from search.
+
 ## Holograms and presentation
 
 - [x] Replace the separate TextDisplay entity for each hologram line with one

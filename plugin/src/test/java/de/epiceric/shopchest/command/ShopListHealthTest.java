@@ -1,5 +1,6 @@
 package de.epiceric.shopchest.command;
 
+import de.epiceric.shopchest.utils.Utils;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -9,6 +10,21 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShopListHealthTest {
+
+    @Test
+    void incompatibleContainersCountAsUnavailableForBothTradeDirections() {
+        var mismatch = new Utils.InventoryHealth(false, 0, 0);
+        var summary = ShopHealthSummary.summarize(List.of(
+                ShopListHealth.normal(0, 10, mismatch, 1, false),
+                ShopListHealth.normal(10, 0, mismatch, 1, true),
+                ShopListHealth.normal(10, 0, new Utils.InventoryHealth(true, 1, 0), 1, false)));
+        assertEquals(1, summary.healthy());
+        assertEquals(2, summary.attention());
+        assertEquals(2, summary.unavailable());
+        assertEquals(1, summary.blocked());
+        assertEquals(0, summary.outOfStock());
+        assertEquals(0, summary.full());
+    }
 
     @Test
     void reportsIndependentStockAndCapacityProblemsForACompleteBundle() {

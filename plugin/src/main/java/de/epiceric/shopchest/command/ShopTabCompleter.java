@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -18,6 +17,7 @@ import de.epiceric.shopchest.ShopChest;
 import de.epiceric.shopchest.catalog.PublicShopCandidate;
 import de.epiceric.shopchest.catalog.RuntimeCatalogueEntry;
 import de.epiceric.shopchest.config.Config;
+import de.epiceric.shopchest.config.ConfigEdit;
 import de.epiceric.shopchest.storefront.FeaturedListingChoices;
 import de.epiceric.shopchest.utils.Permissions;
 
@@ -43,10 +43,26 @@ class ShopTabCompleter implements TabCompleter {
                     Arrays.asList("status", "commands", "permissions", "placeholders");
             List<String> configSubCommands = Arrays.asList("add", "remove", "set");
             List<String> infoSubCommands = Arrays.asList("shop");
-            List<String> areaShopRemoveEvents = Arrays.asList("DELETE", "RESELL", "SELL", "UNRENT");
-            List<String> townyShopPlots = Arrays.asList("ARENA", "COMMERCIAL", "EMBASSY", "FARM", "INN", "JAIL", "RESIDENTIAL", "SPLEEF", "WILDS");
-
-            Set<String> configValues = plugin.getConfig().getKeys(true);
+            if (args.length >= 2 && args[0].equalsIgnoreCase("config")) {
+                if (!sender.hasPermission(Permissions.CONFIG)) return List.of();
+                if (args.length == 2) return filterCompletions(configSubCommands, args[1]);
+                List<String> keys = ConfigEdit.properties(plugin.getConfig(), args[1]);
+                if (args.length == 3) return filterCompletions(keys, args[2]);
+                if (args.length != 4 || !keys.contains(args[2])) return List.of();
+                if (args[1].equalsIgnoreCase("remove")) {
+                    return filterCompletions(plugin.getConfig().getStringList(args[2]), args[3]);
+                }
+                if (args[2].startsWith("towny-shop-plots.")) return filterCompletions(ConfigEdit.TOWNY_PLOTS, args[3]);
+                if (args[2].equals("areashop-remove-shops")) return filterCompletions(ConfigEdit.AREA_EVENTS, args[3]);
+                if (args[2].equals("hologram-text-alignment")) {
+                    return filterCompletions(List.of("LEFT", "CENTER", "RIGHT"), args[3]);
+                }
+                if (args[2].equals("storefront-discovery.location-scope")) {
+                    return filterCompletions(List.of("MARKETPLACE", "GLOBAL"), args[3]);
+                }
+                if (plugin.getConfig().isBoolean(args[2])) return filterCompletions(List.of("true", "false"), args[3]);
+                return List.of();
+            }
             List<String> playerNames = Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList());
 
             ArrayList<String> returnCompletions = new ArrayList<>();
@@ -83,18 +99,6 @@ class ShopTabCompleter implements TabCompleter {
                 } else if (args[0].equalsIgnoreCase("debug")
                         && sender.hasPermission(Permissions.ADMIN_DEBUG)) {
                     return filterCompletions(debugSections, args[1]);
-                } else if (args[0].equals("config")) {
-                    if (!args[1].equals("")) {
-                        for (String s : configSubCommands) {
-                            if (s.startsWith(args[1])) {
-                                returnCompletions.add(s);
-                            }
-                        }
-
-                        return returnCompletions;
-                    } else {
-                        return configSubCommands;
-                    }
                 } else if (args[0].equals("info")) {
                     if (!args[1].equals("")) {
                         for (String s : infoSubCommands) {
@@ -170,18 +174,6 @@ class ShopTabCompleter implements TabCompleter {
                 } else if (args[0].equalsIgnoreCase("profile")
                         && !args[1].equalsIgnoreCase("shops")) {
                     return filterCompletions(List.of("shops"), args[2]);
-                } else if (args[0].equals("config")) {
-                    if (!args[2].equals("")) {
-                        for (String s : configValues) {
-                            if (s.startsWith(args[2])) {
-                                returnCompletions.add(s);
-                            }
-                        }
-
-                        return returnCompletions;
-                    } else {
-                        return new ArrayList<>(configValues);
-                    }
                 }
             } else if (args.length == 4) {
                 if (args[0].equalsIgnoreCase("profile")
@@ -211,39 +203,6 @@ class ShopTabCompleter implements TabCompleter {
                             Arrays.asList(
                                     "hide", "show", "suspend", "unsuspend", "clear", "display"),
                             args[3]);
-                } else if (args[0].equals("config")) {
-                    if (args[1].equalsIgnoreCase("set")
-                            && args[2].equalsIgnoreCase("hologram-text-alignment")) {
-                        return filterCompletions(
-                                Arrays.asList("LEFT", "CENTER", "RIGHT"), args[3]);
-                    } else if (args[1].equalsIgnoreCase("set")
-                            && plugin.getConfig().isBoolean(args[2])) {
-                        return filterCompletions(Arrays.asList("true", "false"), args[3]);
-                    } else if (args[2].equals("towny-shop-plots")) {
-                        if (!args[3].equals("")) {
-                            for (String s : townyShopPlots) {
-                                if (s.startsWith(args[3])) {
-                                    returnCompletions.add(s);
-                                }
-                            }
-
-                            return returnCompletions;
-                        } else {
-                            return townyShopPlots;
-                        }
-                    } else if (args[2].equals("areashop-remove-shops")) {
-                        if (!args[3].equals("")) {
-                            for (String s : areaShopRemoveEvents) {
-                                if (s.startsWith(args[3])) {
-                                    returnCompletions.add(s);
-                                }
-                            }
-
-                            return returnCompletions;
-                        } else {
-                            return areaShopRemoveEvents;
-                        }
-                    }
                 }
             } else if (args.length == 5) {
                 if (args[0].equalsIgnoreCase("admin")

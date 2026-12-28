@@ -49,6 +49,21 @@ def verify_boot(log, runtime):
     require(f"Loading Paper 26.4.1-{runtime['build']}-" in log, "Unexpected running Paper build")
 
 
+def verify_config_edit(command, config):
+    """Wait for each console result before checking the complete disposable file."""
+    original = config.read_bytes()
+    edited, count = re.subn(rb'(?m)^hologram-text-scale: 0\.5$', b'hologram-text-scale: 0.8', original)
+    require(count == 1, 'Expected one default hologram text scale in the migrated fixture')
+    prefix = 'shops config set hologram-text-scale '
+    command(prefix + '2', 'No change saved. Use a value between 0.5 and 1.25.')
+    require(config.read_bytes() == original, 'Rejected scale changed config.yml')
+    for value, expected in (('0.8', edited), ('0.5', original)):
+        # Paper can put terminal colors around the property name and the saved value.
+        reply = re.sub(r'\x1b\[[0-9;]*m', '', command(prefix + value, 'Changed '))
+        require(f'Changed hologram-text-scale to {value}.' in reply, 'Unexpected config save result')
+        require(config.read_bytes() == expected, f'Scale {value} was not saved cleanly or changed other settings')
+
+
 def review_log(text, local_only):
     """Report each sandbox-denied external check separately. Never waive plugin errors by substring."""
     text = re.sub(r'\x1b\[[0-9;]*m', '', text)
@@ -109,7 +124,7 @@ def verify_failure_log(label, errors):
 
 
 def seed_featured(db):
-    """Add one legacy featured listing per owner, only inside the stopped synthetic 820 fixture."""
+    """Add one legacy featured listing per owner, only inside the stopped synthetic baseline fixture."""
     rows = db.execute('SELECT vendor,id,world FROM shopchest_shops ORDER BY id').fetchall()
     require(len(rows) == 2 and len({row[0] for row in rows}) == 2
             and all(row[2] == 'stable-fixture' for row in rows), 'Expected two synthetic owners')
@@ -126,7 +141,7 @@ def upgrade_snapshot(db):
                    'advertising_dispatch_state', 'advertising_queue_state'):
         columns = 'owner_uuid,credits,allow_offline' if suffix == 'advertising_accounts' else '*'
         rows = db.execute(f'SELECT {columns} FROM shopchest_{suffix} ORDER BY 1,2').fetchall()
-        require(rows, f'No 820 fixture rows for {suffix}')
+        require(rows, f'No baseline fixture rows for {suffix}')
         snapshot[suffix] = {'count': len(rows), 'sha256': hashlib.sha256(json.dumps(rows).encode()).hexdigest()}
     require(snapshot['storefront_displays']['count'] == 1 and snapshot['storefront_featured']['count'] == 2,
             'Missing display or featured listings')
@@ -186,8 +201,10 @@ def main():
                         help='Also require a PlaceholderAPI JAR in --dependencies and verify it is enabled')
     parser.add_argument('--protection-hooks', type=Path, metavar='PRIVATE_CACHE',
                         help='Check PlotSquared/BentoBox hooks enabled and disabled using a frozen local JAR cache')
-    parser.add_argument('--upgrade-from-820', type=Path, metavar='PRIVATE_BUILD_DIRECTORY',
-                        help='Seed with the exact archived 820 JAR and fixture, upgrade, restart and restore the backup')
+    upgrades = parser.add_mutually_exclusive_group()
+    for build in (820, 828):
+        upgrades.add_argument(f'--upgrade-from-{build}', type=Path, metavar='PRIVATE_BUILD_DIRECTORY',
+                              help=f'Seed with archived build {build}, upgrade, restart and restore the backup')
     parser.add_argument('--local-only', action='store_true',
                         help='On macOS restrict the disposable Paper process to local network connections')
     parser.add_argument('--luckperms-libs', type=Path, help='Local LuckPerms dependency JAR cache only')
@@ -248,7 +265,8 @@ def main():
                     require(match[1] not in dependencies, f'Duplicate {match[1]} JAR')
                     dependencies[match[1]] = source
         require(optional <= dependencies.keys(), 'Missing actual 1MB Core/AutoSell dependency JARs')
-    upgrade = args.upgrade_from_820
+    upgrade = args.upgrade_from_828 or args.upgrade_from_820
+    baseline = 828 if args.upgrade_from_828 else 820
     hooks = args.protection_hooks
     hook_libraries = {}
     if hooks:
@@ -272,12 +290,19 @@ def main():
         require(extras <= dependencies.keys() and hook_libraries, 'Missing protection test dependencies')
     if upgrade:
         require(not args.copper_lifecycle, 'Use separate fresh worlds for copper and upgrade cases')
-        previous = upgrade / 'libs/1MB-ShopChest-v1.15.4-SNAPSHOT-820-j25-26.4.jar'
+        if baseline == 828:
+            previous = upgrade / 'libs/1MB-ShopChest-v1.15.5-SNAPSHOT-828-j25-26.4.1.jar'
+            digests = ('e7a0348f2ade1b2e666f6d3e8817d6a3d57d981b62c52c34cb2f87c62e75b607',
+                       '04801f986cccf4f9548f16e23f11b901f5b759d8fa17fa8e39356a77d0e064f4',
+                       '096f76629cb209371ee6dc70c06503584c6b9a55e6bccbd8d4a327f9029608b9')
+        else:
+            previous = upgrade / 'libs/1MB-ShopChest-v1.15.4-SNAPSHOT-820-j25-26.4.jar'
+            digests = ('6d5d99c59a5fd10092df27b4daf781703882aee64c75f71dc023e84bf70fe27f',
+                       'edee26e6c2a0496afababd2dc5a909e5c001644148a44077869bc74866bf2462',
+                       'e46700dc0f3c9d0a66b3927de6548ee99d8f12507cf051122afcf155ce94a5ed')
         seeder = upgrade / 'paper-smoke/PaperStableSmoke.jar'
         advertising = upgrade / 'paper-smoke/AdvertisingFairnessSmoke.jar'
-        require(sha256(previous) == '6d5d99c59a5fd10092df27b4daf781703882aee64c75f71dc023e84bf70fe27f'
-                and sha256(seeder) == 'edee26e6c2a0496afababd2dc5a909e5c001644148a44077869bc74866bf2462'
-                and sha256(advertising) == 'e46700dc0f3c9d0a66b3927de6548ee99d8f12507cf051122afcf155ce94a5ed',
+        require((sha256(previous), sha256(seeder), sha256(advertising)) == digests,
                 'Unrecognized baseline or fixture JAR')
     servers = root / 'servers'
     servers.mkdir(exist_ok=True)
@@ -353,6 +378,7 @@ def main():
     receipt = {'paper_build': runtime['build'], 'compiled_api': properties['shopchestPaperApiVersion'],
                'paper_sha256': sha256(server / 'paper.jar'), 'artifact': artifact_name,
                'artifact_sha256': sha256(artifact), 'port': port,
+               'upgrade_from': baseline if upgrade else None,
                'copper_lifecycle': args.copper_lifecycle,
                'autosell': bool(args.autosell_dependencies),
                'local_only': args.local_only,
@@ -436,7 +462,7 @@ def main():
                     wait(failure)
                 print(f'{label}: server ready', flush=True)
                 if upgrade or hooks:
-                    old = label in ('baseline-820', 'rollback-820')
+                    old = label in (f'baseline-{baseline}', f'rollback-{baseline}')
                     if hooks:
                         for name in ('PlotSquared', 'BentoBox', 'Multiverse-Core'):
                             require(f'Enabling {name} v' in startup and f'Disabling {name} v' not in startup,
@@ -449,8 +475,9 @@ def main():
                                     f'{label}: {name} inactive in ShopChest diagnostics')
                     else:
                         require('Active hooks: none' in hooks_line, f'{label}: hook unexpectedly active')
-                    expected_build = '820' if old else properties['shopchestBuild']
-                    expected_api = '26.4.build.50-alpha' if old else properties['shopchestPaperApiVersion']
+                    expected_build = str(baseline) if old else properties['shopchestBuild']
+                    legacy_api = '26.4.build.50-alpha' if baseline == 820 else '26.4.1.build.91-beta'
+                    expected_api = legacy_api if old else properties['shopchestPaperApiVersion']
                     for value in (f"build {expected_build} | target Java 25", expected_api, "Economy: CMIEconomy",
                                   "initialized yes | connection valid | schema 2"):
                         require(value in status, f'{label}: missing {value}')
@@ -477,6 +504,8 @@ def main():
                         require(re.search(rf'\b{name} (?:[^,\r\n]+ )?{state}(?=,|$)', status, re.M),
                                 f'{label}: expected {name} {state} in ShopChest diagnostics; see {log}')
                     command('shops info', 'Open the ShopChest player guide:')
+                    verify_config_edit(command, plugins / 'ShopChest/config.yml')
+                    print(f'{label}: rejected invalid scale, saved 0.8 and restored config.yml exactly', flush=True)
                     if label == 'restart':
                         require('Unresolved trades requiring manual review: 1' in log.read_text(),
                                 'Restart did not report the outstanding synthetic hold')
@@ -485,6 +514,7 @@ def main():
                     basic = command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
                     require('MATERIALS_PASS count=28' in basic, 'New material suite did not run')
                     menu = command('shopmenusmoke', 'SHOP_MENU_SMOKE_PASS')
+                    require('guided=private,fees,permissions,variant,repeat,back' in menu, 'Missing guided creation checks')
                     require('stockAccess=open,revocation,clicks,drag' in menu and 'reset-veto,rejoin' in menu,
                             'Missing stock access or interrupted selector checks')
                     command(f'chatprivacysmoke {chat_mode}', 'CHAT_PRIVACY_SMOKE_PASS')
@@ -544,7 +574,7 @@ def main():
                     f'{label}: missing plugin/database shutdown')
             require(not errors, f'{label}: unexpected errors: {errors[:8]}; see {log}')
             dbpath = plugins / 'ShopChest/shops.db'
-            if upgrade and label == 'baseline-820':
+            if upgrade and label == f'baseline-{baseline}':
                 require(dbpath.is_file() and dbpath.resolve() == server / 'plugins/ShopChest/shops.db',
                         'Refusing to seed outside the new disposable fixture')
                 with closing(sqlite3.connect(dbpath.as_uri() + '?mode=rw', uri=True)) as fixture, fixture:
@@ -564,7 +594,8 @@ def main():
                     require(receipt.setdefault('profiles_sha256', digest) == digest, 'Profile rows changed')
                     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                     journal = {'shopchest_trade_receipts', 'shopchest_trade_holds'}
-                    require((journal & tables) == (set() if old else journal), 'Unexpected journal schema')
+                    expected_journal = set() if old and baseline == 820 else journal
+                    require((journal & tables) == expected_journal, 'Unexpected journal schema')
                     config = (plugins / 'ShopChest/config.yml').read_text()
                     for value in (line.strip() for line in shop_config.splitlines() if not line.endswith(':')):
                         require(value in config, f'Lost operator override {value}')
@@ -642,7 +673,7 @@ def main():
         return
     if upgrade:
         # Only the disposable folder is touched. Each transition occurs after a verified clean stop.
-        run('baseline-820', 'seed', chat_mode='modern')
+        run(f'baseline-{baseline}', 'seed', chat_mode='modern')
         backup = server / 'before-upgrade'
         backup.mkdir()
         shutil.copytree(plugins / 'ShopChest', backup / 'ShopChest')
@@ -659,7 +690,7 @@ def main():
         shutil.copytree(backup / 'ShopChest', plugins / 'ShopChest')
         for jar in (previous, seeder, advertising):
             shutil.copy2(backup / jar.name, plugins / jar.name)
-        run('rollback-820', 'verify', chat_mode='modern')
+        run(f'rollback-{baseline}', 'verify', chat_mode='modern')
         print(f'PASS: {server / "verification.json"}', flush=True)
         return
 

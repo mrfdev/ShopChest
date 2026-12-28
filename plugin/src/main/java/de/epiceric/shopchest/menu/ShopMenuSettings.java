@@ -29,11 +29,13 @@ public final class ShopMenuSettings {
     private final ShopChest plugin;
     private final ShopMenuController menus;
     private final ShopMenuTextInput input;
+    final ShopMenuCreation creation;
 
     public ShopMenuSettings(ShopChest plugin, ShopMenuController menus) {
         this.plugin = plugin;
         this.menus = menus;
         this.input = new ShopMenuTextInput(plugin);
+        this.creation = new ShopMenuCreation(plugin, menus, input);
     }
 
     public void cancelInput(Player player) { input.cancel(player); }
@@ -191,7 +193,16 @@ public final class ShopMenuSettings {
     }
 
     public void editShopTerms(Player player, Shop shop, String field) {
-        input.begin(player, "new " + field + (field.equals("amount") ? " bundle amount" : " price (0 disables this offer)"), 24,
+        editShopTerms(player, shop, field, () -> menus.openShop(player, shop));
+    }
+
+    void editShopTerms(Player player, Shop shop, String field, Runnable returnToShop) {
+        String prompt = switch (field) {
+            case "buy" -> "what customers pay per bundle (0 disables this offer)";
+            case "sell" -> "what customers receive per bundle (0 disables this offer)";
+            default -> "the number of items per trade";
+        };
+        input.begin(player, prompt, 24,
                 text -> {
                     if (plugin.getShopUtils().getShop(shop.getLocation()) != shop
                             || (!shop.getVendor().getUniqueId().equals(player.getUniqueId())
@@ -207,13 +218,13 @@ public final class ShopMenuSettings {
                         menus.show(player, saving);
                         plugin.getShopCommand().editShopAfterSelected(player, shop,
                                 new EditClickType(new ShopEditOperation.Terms(edit)), () -> {
-                                    if (menus.isCurrent(player, saving)) menus.openShop(player, shop);
+                                    if (menus.isCurrent(player, saving)) returnToShop.run();
                                 });
                     } catch (IllegalArgumentException exception) {
                         player.sendMessage(Component.text("Enter a valid " + field + " value.", NamedTextColor.RED));
-                        menus.openShop(player, shop);
+                        returnToShop.run();
                     }
-                }, () -> menus.openShop(player, shop));
+                }, returnToShop);
     }
 
     public void promptSearch(Player player) {

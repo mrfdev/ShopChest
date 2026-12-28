@@ -4,6 +4,7 @@ import de.epiceric.shopchest.ShopChest;
 import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.event.ShopBuySellEvent;
 import de.epiceric.shopchest.language.Message;
+import de.epiceric.shopchest.language.ShopMessages;
 import de.epiceric.shopchest.listeners.ShopInteractListener;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.utils.Permissions;
@@ -182,8 +183,9 @@ public final class CopperLifecycleSmokeTradeProbe {
                 ItemStack[] fullInventory = snapshot(inventory);
                 messages.clear();
                 interact(handler, player, shop, true);
-                require(messages.contains(plugin.getLanguageManager().getMessageRegistry()
-                        .getMessage(Message.NOT_ENOUGH_INVENTORY_SPACE)), "Full inventory reaches the intended denial");
+                require(messages.contains(ShopMessages.shortage(plugin.getLanguageManager().getMessageRegistry(),
+                        Message.NOT_ENOUGH_INVENTORY_SPACE, Config.autoCalculateItemAmount ? 1 : amount, 0,
+                        shop.getProduct().getLocalizedName())), "Full inventory reaches the intended denial");
                 require(events.size() == 2, "Full inventory creates no trade event");
                 require(Arrays.equals(fullInventory, snapshot(inventory)), "Full inventory denial leaves customer inventory intact");
                 require(Arrays.equals(originalStock, snapshot(stock)), "Full inventory denial leaves stock intact");
@@ -200,8 +202,9 @@ public final class CopperLifecycleSmokeTradeProbe {
                     ItemStack[] unavailable = snapshot(stock);
                     messages.clear();
                     interact(handler, player, shop, true);
-                    require(messages.contains(plugin.getLanguageManager().getMessageRegistry()
-                            .getMessage(Message.OUT_OF_STOCK)), "Empty stock reaches the intended denial");
+                    require(messages.contains(ShopMessages.shortage(plugin.getLanguageManager().getMessageRegistry(),
+                            Message.OUT_OF_STOCK, Config.autoCalculateItemAmount ? 1 : amount, 0,
+                            shop.getProduct().getLocalizedName())), "Empty stock reaches the intended denial");
                     require(events.size() == 2, "Empty stock creates no trade event");
                     require(Arrays.equals(unavailable, snapshot(stock)), "Empty stock denial preserves remaining metadata items");
                     require(total(inventory) == 0, "Empty stock cannot deliver an item");
@@ -287,16 +290,22 @@ public final class CopperLifecycleSmokeTradeProbe {
         for (int i = 0; i < 36; i++) bag.setItem(i, ItemStack.of(Material.BARRIER, 64));
         ItemStack[] full = snapshot(bag);
         int before = events.size();
+        messages.clear();
         interact(handler, player, shop, true);
         require(!handler.hasPendingTrade(BUYER) && events.size() == before, "First partial quote only confirms");
+        require(messages.stream().anyMatch(line -> line.contains("1x") && line.contains(vault.format(6.75))
+                && line.contains("right-click") && line.contains("60")), "Partial buy quote displays amount, total, control and time");
         interact(handler, player, shop, true);
         settled(() -> {
             assertEvent(before, ShopBuySellEvent.Type.BUY, shop, 1, 6.75);
             require(single.equals(bag.getItem(40)) && stock.getItem(0) == null, "Exact partial delivery to offhand");
             balance(vault, player, world, buyer - 6.75, "Partial debit");
             balance(vault, shop.getVendor(), world, owner + 6.75, "Partial credit");
+            messages.clear();
             interact(handler, player, shop, false);
             require(!handler.hasPendingTrade(BUYER), "Partial sale also requires confirmation");
+            require(messages.stream().anyMatch(line -> line.contains("1x") && line.contains(vault.format(2.125))
+                    && line.contains("left-click") && line.contains("60")), "Partial sale quote uses the final payout");
             interact(handler, player, shop, false);
             settled(() -> {
                 assertEvent(before + 1, ShopBuySellEvent.Type.SELL, shop, 1, 2.125);

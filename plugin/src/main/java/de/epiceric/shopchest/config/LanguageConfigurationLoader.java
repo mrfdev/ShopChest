@@ -24,6 +24,11 @@ public class LanguageConfigurationLoader {
             logger.log(Level.WARNING, "Can not read the message registry", e);
             return Collections.emptyMap();
         }
+        return getTranslations(lines, logger);
+    }
+
+    @NotNull
+    public Map<String, String> getTranslations(@NotNull List<String> lines, @NotNull Logger logger) {
         final Map<String, String> registry = new HashMap<>();
         for (String line : lines) {
             line = line.trim();

@@ -14,6 +14,7 @@ import de.epiceric.shopchest.diagnostics.ShopAuditService;
 import de.epiceric.shopchest.diagnostics.ShopAuditSummary;
 import de.epiceric.shopchest.event.*;
 import de.epiceric.shopchest.language.Message;
+import de.epiceric.shopchest.language.ShopMessages;
 import de.epiceric.shopchest.language.MessageRegistry;
 import de.epiceric.shopchest.language.Replacement;
 import de.epiceric.shopchest.display.HologramTextFormatter;
@@ -218,7 +219,9 @@ class ShopCommandExecutor implements CommandExecutor {
                     Player p = (Player) sender;
 
                     if (subCommand.getName().equalsIgnoreCase("create")) {
-                        if (args.length == 4) {
+                        if (args.length == 1) {
+                            plugin.getShopMenu().openCreation(p);
+                        } else if (args.length == 4) {
                             create(args, Shop.ShopType.NORMAL, p);
                         } else if (args.length == 5) {
                             if (args[4].equalsIgnoreCase("normal")) {
@@ -1380,15 +1383,10 @@ class ShopCommandExecutor implements CommandExecutor {
                     blocked);
         }
 
-        final InventoryHealth inventoryHealth = inspectInventory(
-                container.getInventory(),
-                shop.getProduct().getItemStack());
-        return ShopListHealth.checked(
+        return ShopListHealth.normal(
                 shop.getBuyPrice(),
                 shop.getSellPrice(),
-                false,
-                inventoryHealth.stock(),
-                inventoryHealth.freeSpace(),
+                Utils.inspectShopInventory(container.getInventory(), shop.getProduct().getItemStack()),
                 transactionAmount,
                 blocked);
     }
@@ -1421,28 +1419,6 @@ class ShopCommandExecutor implements CommandExecutor {
         return !(block.getBlockData() instanceof Chest chest)
                 || chest.getType() == Chest.Type.SINGLE
                 || container.getLocations().size() == 2;
-    }
-
-    private InventoryHealth inspectInventory(Inventory inventory, ItemStack product) {
-        int stock = 0;
-        int freeSpace = 0;
-        final int maxStackSize = Math.max(1, product.getMaxStackSize());
-
-        for (ItemStack current : inventory.getStorageContents()) {
-            if (current == null || current.getType().isAir()) {
-                freeSpace += maxStackSize;
-                continue;
-            }
-
-            // Utils.isItemSimilar normalizes written-book metadata. Compare
-            // clones so this read-only report cannot mutate a live inventory.
-            if (Utils.isItemSimilar(current.clone(), product.clone())) {
-                stock += Math.max(0, current.getAmount());
-                freeSpace += Math.max(0, maxStackSize - current.getAmount());
-            }
-        }
-
-        return new InventoryHealth(stock, freeSpace);
     }
 
     private String shopListHealthBadges(ShopListHealth health) {
@@ -1505,6 +1481,9 @@ class ShopCommandExecutor implements CommandExecutor {
                         shop.getShopType() == ShopType.ADMIN
                                 ? Message.SHOP_INFO_ADMIN
                                 : Message.SHOP_INFO_NORMAL)));
+        if (health.inspection() == ShopListHealth.Inspection.INCOMPATIBLE) {
+            lines.add(Utils.SHULKER_SHOP_HINT);
+        }
         if (canTeleport) {
             lines.add(messageRegistry.getMessage(Message.SHOP_LIST_CLICK_TELEPORT));
         }
@@ -1544,9 +1523,6 @@ class ShopCommandExecutor implements CommandExecutor {
             return "<unavailable>";
         }
         return location.getWorld().getName();
-    }
-
-    private record InventoryHealth(int stock, int freeSpace) {
     }
 
     private void sendShopListNavigation(
@@ -1647,6 +1623,8 @@ class ShopCommandExecutor implements CommandExecutor {
 
         plugin.debug(sender.getName() + " is reloading the shops");
 
+        // The reload event itself invalidates trades and creation confirmations.
+        if (savingConfig(sender)) return;
         ShopReloadEvent event = new ShopReloadEvent(sender);
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
@@ -1654,6 +1632,7 @@ class ShopCommandExecutor implements CommandExecutor {
             return;
         }
 
+        if (savingConfig(sender)) return;
         invalidateEphemeralState();
         ClickType.clear();
 
@@ -1811,24 +1790,10 @@ class ShopCommandExecutor implements CommandExecutor {
             }
         }
 
-        if (amount <= 0) {
-            p.sendMessage(messageRegistry.getMessage(Message.AMOUNT_IS_ZERO));
-            plugin.debug(p.getName() + " has entered an invalid amount");
-            return;
-        }
-
-        if (!Config.allowDecimalsInPrice && (buyPrice != (int) buyPrice || sellPrice != (int) sellPrice)) {
-            p.sendMessage(messageRegistry.getMessage(Message.PRICES_CONTAIN_DECIMALS));
-            plugin.debug(p.getName() + " has entered an invalid price");
-            return;
-        }
-
-        boolean buyEnabled = buyPrice > 0;
-        boolean sellEnabled = sellPrice > 0;
-
-        if (!buyEnabled && !sellEnabled) {
-            p.sendMessage(messageRegistry.getMessage(Message.BUY_SELL_DISABLED));
-            plugin.debug(p.getName() + " has disabled buying and selling");
+        ShopTerms terms = new ShopTerms(amount, buyPrice, sellPrice);
+        var failure = ShopTermsValidator.validate(terms, Config.allowDecimalsInPrice, Config.buyGreaterOrEqualSell);
+        if (failure.isPresent()) {
+            sendShopTermsFailure(p, terms, failure.get());
             return;
         }
 
@@ -1882,9 +1847,18 @@ class ShopCommandExecutor implements CommandExecutor {
             return;
         }
 
-        double creationPrice = (shopType == Shop.ShopType.NORMAL) ?Config.shopCreationPriceNormal :Config.shopCreationPriceAdmin;
+        double creationPrice = CreateClickType.currentFee(shopType);
+        if (!Double.isFinite(creationPrice) || creationPrice < 0) {
+            p.sendMessage(messageRegistry.getMessage(Message.CREATION_CANCELLED));
+            return;
+        }
         if (creationPrice > 0) {
-            if (plugin.getEconomy().getBalance(p, p.getWorld().getName()) < creationPrice) {
+            double balance = plugin.getEconomy().getBalance(p, p.getWorld().getName());
+            if (!Double.isFinite(balance)) {
+                p.sendMessage(messageRegistry.getMessage(Message.BALANCE_UNAVAILABLE));
+                return;
+            }
+            if (balance < creationPrice) {
                 p.sendMessage(messageRegistry.getMessage(Message.SHOP_CREATE_NOT_ENOUGH_MONEY, new Replacement(Placeholder.CREATION_PRICE, String.valueOf(creationPrice))));
                 plugin.debug(p.getName() + " can not pay the creation price");
                 return;
@@ -1898,7 +1872,16 @@ class ShopCommandExecutor implements CommandExecutor {
         if (!event.isCancelled()) {
             plugin.getCmiWorthPriceAdvisor().advise(
                     p, product, buyPrice, sellPrice, shopType);
-            ClickType.setPlayerClickType(p, new CreateClickType(product, buyPrice, sellPrice, shopType));
+            var selection = new CreateClickType(product, buyPrice, sellPrice, shopType, creationPrice);
+            if (!selection.feeUnchanged() || !p.isOnline() || p.isDead()) {
+                p.sendMessage(messageRegistry.getMessage(Message.CREATION_CANCELLED));
+                return;
+            }
+            p.sendMessage(ShopMessages.terms(messageRegistry, new ShopTerms(amount, buyPrice, sellPrice), product.getLocalizedName()));
+            p.sendMessage(messageRegistry.getMessage(Message.SHOP_CREATION_FEE,
+                    new Replacement(Placeholder.CREATION_PRICE, creationPrice)));
+            ClickType.setPlayerClickType(p, selection);
+            if (ClickType.getPlayerClickType(p) != selection) return;
             plugin.debug(p.getName() + " can now click a chest");
             p.sendMessage(messageRegistry.getMessage(Message.CLICK_CHEST_CREATE));
         } else {
@@ -1982,18 +1965,14 @@ class ShopCommandExecutor implements CommandExecutor {
                                     proposedTerms.buyPrice(),
                                     proposedTerms.sellPrice(),
                                     selectedShop.getShopType());
+                            String disabled = messages.getMessage(Message.SHOP_INFO_DISABLED);
                             player.sendMessage(messages.getMessage(
                                     Message.SHOP_EDITED,
                                     new Replacement(Placeholder.AMOUNT, proposedTerms.amount()),
-                                    new Replacement(
-                                            Placeholder.ITEM_NAME,
-                                            selectedShop.getProduct().getLocalizedName()),
-                                    new Replacement(
-                                            Placeholder.BUY_PRICE,
-                                            proposedTerms.buyPrice()),
-                                    new Replacement(
-                                            Placeholder.SELL_PRICE,
-                                            proposedTerms.sellPrice())));
+                                    new Replacement(Placeholder.BUY_PRICE, proposedTerms.buyPrice() > 0 ? proposedTerms.buyPrice() : disabled),
+                                    new Replacement(Placeholder.SELL_PRICE, proposedTerms.sellPrice() > 0 ? proposedTerms.sellPrice() : disabled),
+                                    new Replacement(Placeholder.ITEM_NAME, HologramTextFormatter.sanitizeItemName(
+                                            selectedShop.getProduct().getLocalizedName(), 48))));
                         }
                         completion.run();
                     }
@@ -2361,6 +2340,9 @@ class ShopCommandExecutor implements CommandExecutor {
         if (shop.getShopType() != ShopType.ADMIN && shop.getSellPrice() > 0) {
             executor.sendMessage(chestSpace);
         }
+        if (shop.getShopType() == ShopType.NORMAL && !Utils.acceptsProduct(inventory, itemStack)) {
+            executor.sendMessage(Utils.SHULKER_SHOP_HINT);
+        }
         executor.sendMessage(priceString);
         executor.sendMessage(shopType);
         executor.sendMessage(" ");
@@ -2387,55 +2369,55 @@ class ShopCommandExecutor implements CommandExecutor {
         ClickType.setPlayerClickType(p, new ClickType(ClickType.EnumClickType.OPEN));
     }
 
+    private boolean savingConfig(CommandSender sender) {
+        if (!plugin.getShopChestConfig().isSaving()) return false;
+        sender.sendMessage(Component.text("Wait for the setting to finish saving before reloading.", NamedTextColor.YELLOW));
+        return true;
+    }
+
     private boolean changeConfig(CommandSender sender, String[] args) {
-        final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+        if (args.length != 4) return false;
+        final String property = args[2];
+        final Message message = switch (args[1].toLowerCase(java.util.Locale.ROOT)) {
+            case "set" -> Message.CHANGED_CONFIG_SET;
+            case "add" -> Message.CHANGED_CONFIG_ADDED;
+            case "remove" -> Message.CHANGED_CONFIG_REMOVED;
+            default -> null;
+        };
+        if (message == null) return false;
 
-        plugin.debug(sender.getName() + " is changing the configuration");
-
-        String property = args[2];
-        String value = args[3];
-        boolean updateHologramLocations = isHologramLocationProperty(property);
-        boolean updateHologramDisplays = isHologramDisplayProperty(property);
-        boolean updateFloatingIconAnimation = isFloatingIconAnimationProperty(property);
-        boolean updateStorefrontDisplayEffects = property.regionMatches(
-                true,
-                0,
-                "storefront-display.",
-                0,
-                "storefront-display.".length());
-
-        if (args[1].equalsIgnoreCase("set")) {
-            plugin.getShopChestConfig().set(property, value);
-            sender.sendMessage(messageRegistry.getMessage(Message.CHANGED_CONFIG_SET, new Replacement(Placeholder.PROPERTY, property), new Replacement(Placeholder.VALUE, value)));
-        } else if (args[1].equalsIgnoreCase("add")) {
-            plugin.getShopChestConfig().add(property, value);
-            sender.sendMessage(messageRegistry.getMessage(Message.CHANGED_CONFIG_ADDED, new Replacement(Placeholder.PROPERTY, property), new Replacement(Placeholder.VALUE, value)));
-        } else if (args[1].equalsIgnoreCase("remove")) {
-            plugin.getShopChestConfig().remove(property, value);
-            sender.sendMessage(messageRegistry.getMessage(Message.CHANGED_CONFIG_REMOVED, new Replacement(Placeholder.PROPERTY, property), new Replacement(Placeholder.VALUE, value)));
-        } else {
-            return false;
-        }
-
-        if (updateHologramLocations) {
-            for (Shop shop : shopUtils.getShops()) {
-                shop.updateHologramLocation();
+        plugin.getShopChestConfig().edit(args[1], property, args[3], edit -> {
+            boolean locations = isHologramLocationProperty(property);
+            boolean displays = isHologramDisplayProperty(property);
+            if (locations || displays) {
+                for (Shop shop : shopUtils.getShops()) {
+                    if (locations) shop.updateHologramLocation();
+                    if (displays) shop.updateHologramText();
+                }
+                plugin.getStorefrontDisplayManager().refreshAll();
+            } else if (property.startsWith("storefront-display.")) {
+                plugin.getStorefrontDisplayManager().refreshEffects();
+            } else if (isFloatingIconAnimationProperty(property)) {
+                plugin.getShopItemAnimator().refresh();
+            } else if (property.equals("cmi-worth-price-warning.enabled")) {
+                plugin.getCmiWorthPriceAdvisor().refresh();
             }
-        }
-        if (updateHologramDisplays) {
-            for (Shop shop : shopUtils.getShops()) {
-                shop.updateHologramText();
-            }
-        }
-        if (updateStorefrontDisplayEffects) {
-            plugin.getStorefrontDisplayManager().refreshEffects();
-        } else if (updateHologramLocations || updateHologramDisplays) {
-            plugin.getStorefrontDisplayManager().refreshAll();
-        }
-        if (updateFloatingIconAnimation) {
-            plugin.getShopItemAnimator().refresh();
-        }
 
+            if (sender instanceof Player player && !player.isOnline()) return;
+            switch (edit.activation()) {
+                case LIVE -> sender.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(message,
+                        new Replacement(Placeholder.PROPERTY, property),
+                        new Replacement(Placeholder.VALUE, edit.displayValue())));
+                case RELOAD -> sender.sendMessage(Component.text("Saved " + property + " = " + edit.displayValue()
+                        + ". Run /" + Config.mainCommandName + " reload to apply.", NamedTextColor.YELLOW));
+                case RESTART -> sender.sendMessage(Component.text("Saved " + property + " = " + edit.displayValue()
+                        + ". Restart the server to apply.", NamedTextColor.YELLOW));
+            }
+        }, error -> {
+            if (!(sender instanceof Player player) || player.isOnline()) {
+                sender.sendMessage(Component.text("No change saved. " + error, NamedTextColor.RED));
+            }
+        });
         return true;
     }
 

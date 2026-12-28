@@ -1,4 +1,7 @@
 import de.epiceric.shopchest.ShopChest;
+import de.epiceric.shopchest.config.Config;
+import de.epiceric.shopchest.utils.ClickType.CreateClickType;
+import org.bukkit.inventory.PlayerInventory;
 import de.epiceric.shopchest.listeners.CreativeModeListener;
 import de.epiceric.shopchest.listeners.ShopInteractListener;
 import de.epiceric.shopchest.utils.Permissions;
@@ -60,6 +63,9 @@ public final class ShopMenuSmoke extends JavaPlugin {
     private boolean running;
     private GameMode mode = GameMode.SURVIVAL;
     private boolean canCreate;
+    private double initialFee;
+    private boolean testingDraft;
+    private boolean bothOffers;
     private boolean canOpenOther;
     private boolean denyRestore;
     private final org.bukkit.persistence.PersistentDataContainer selectionData =
@@ -258,27 +264,135 @@ public final class ShopMenuSmoke extends JavaPlugin {
             later(() -> {
                 material(13, Material.SHULKER_BOX, "Owner details show actual product material");
                 material(32, Material.ARMOR_STAND, "Owner orientation control appears");
-                menus.openSettings(player);
-                awaitItem(10, Material.NAME_TAG, 200, () -> {
-                    material(12, Material.WRITABLE_BOOK, "Persisted description field appears");
-                    menus.openRecent(player, 1);
-                    awaitItem(13, Material.CLOCK, 200, () -> {
-                        ItemStack refresh = view.getTopInventory().getItem(10);
-                        require(refresh != null, "Transaction query completed with refresh control");
-                        var tooltip = refresh.getData(DataComponentTypes.TOOLTIP_DISPLAY);
-                        require(tooltip != null && !tooltip.splitLines() && !tooltip.hideTooltip(),
-                                "ShopChest menu keeps authored tooltip lines visible");
-                        new ShopMenuAdvertising(shops, menus).open(player);
-                        awaitItem(10, Material.PAPER, 200, () -> {
-                            material(12, Material.CLOCK, "Advertising queue state loaded");
-                            require(view.getTopInventory().getItem(14) != null, "Advertising eligibility state loaded");
-                            menus.invalidate();
-                            creativeSelection();
-                        });
-                    });
+                dispatch(left(10));
+                later(() -> {
+                    material(32, Material.ARMOR_STAND, "Refresh stays on details");
+                    dispatch(left(46));
+                    awaitItem(19, Material.SHULKER_BOX, 200, this::settingsAndHistory);
                 });
             });
         });
+    }
+
+    private void settingsAndHistory() {
+        menus.openSettings(player);
+        awaitItem(10, Material.NAME_TAG, 200, () -> {
+            material(12, Material.WRITABLE_BOOK, "Persisted description field appears");
+            menus.openRecent(player, 1);
+            awaitItem(13, Material.CLOCK, 200, () -> {
+                ItemStack refresh = view.getTopInventory().getItem(10);
+                require(refresh != null, "Transaction query completed with refresh control");
+                var tooltip = refresh.getData(DataComponentTypes.TOOLTIP_DISPLAY);
+                require(tooltip != null && !tooltip.splitLines() && !tooltip.hideTooltip(),
+                        "ShopChest menu keeps authored tooltip lines visible");
+                new ShopMenuAdvertising(shops, menus).open(player);
+                awaitItem(10, Material.PAPER, 200, () -> {
+                    material(12, Material.CLOCK, "Advertising queue state loaded");
+                    require(view.getTopInventory().getItem(14) != null, "Advertising eligibility state loaded");
+                    menus.invalidate();
+                    creationDraft();
+                });
+            });
+        });
+    }
+
+    private void creationDraft() {
+        initialFee = Config.shopCreationPriceNormal;
+        testingDraft = true;
+        Config.shopCreationPriceNormal = 0;
+        canCreate = true;
+        menus.openHome(player);
+        material(22, Material.CRAFTING_TABLE, "Create from the dashboard");
+        dispatch(left(22));
+        later(() -> {
+            material(13, Material.DIAMOND, "Sample comes from hand");
+            material(32, Material.GRAY_DYE, "Two disabled offers cannot continue");
+            material(24, Material.GRAY_DYE, "Missing sell permission respected");
+            answer(20, "8", () -> answer(22, "NaN", () -> {
+                material(32, Material.GRAY_DYE, "Invalid price leaves draft unchanged");
+                answer(22, "40", () -> answer(20, "cancel", this::checkFeeChange));
+            }));
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void answer(int slot, String value, Runnable done) {
+        dispatch(left(slot));
+        later(() -> {
+            var chat = new org.bukkit.event.player.AsyncPlayerChatEvent(false, player, value, new java.util.HashSet<>());
+            dispatchGuard(chat, org.bukkit.event.Listener.class);
+            require(chat.isCancelled(), "Menu response stays private");
+            later(done);
+        });
+    }
+
+    private void checkFeeChange() {
+        material(32, Material.LIME_DYE, "Valid offer unlocks container selection");
+        Config.shopCreationPriceNormal = 1;
+        dispatch(left(32));
+        later(() -> {
+            require(selection() == null, "A changed fee must be reviewed again");
+            material(40, Material.PAPER, "Updated fee warning");
+            Config.shopCreationPriceNormal = 0;
+            dispatch(left(32));
+            later(() -> {
+                canCreate = false;
+                dispatch(left(32));
+                later(() -> {
+                    require(selection() == null, "Revoked create permission prevents selection");
+                    material(32, Material.GRAY_DYE, "Rejected draft remains open for correction");
+                    canCreate = true;
+                    shops.getShopCommand().executeMenuAction(player, "create");
+                    answer(22, "40", this::checkSampleChange);
+                });
+            });
+        });
+    }
+
+    private void checkSampleChange() {
+        var original = bottom.getItem(0).clone();
+        var changed = original.clone();
+        changed.editMeta(meta -> meta.displayName(net.kyori.adventure.text.Component.text("Another variant")));
+        bottom.setItem(0, changed);
+        dispatch(left(32));
+        later(() -> {
+            require(selection() == null && changed.equals(bottom.getItem(0)), "A changed exact variant cannot be substituted");
+            bottom.setItem(0, null);
+            menus.openCreation(player);
+            material(22, Material.ITEM_FRAME, "Empty hand gives instructions without entering Creative");
+            require(mode == GameMode.SURVIVAL && selection() == null, "No temporary mode or selection");
+            bottom.setItem(0, original);
+            bothOffers = true;
+            menus.openHelp(player);
+            dispatch(left(10));
+            later(() -> answer(20, "8", () -> answer(22, "40", () -> answer(24, "20", this::confirmDraft))));
+        });
+    }
+
+    private void confirmDraft() {
+        dispatch(left(32));
+        dispatch(left(32));
+        later(() -> {
+            require(selection() instanceof CreateClickType, "One guided creation selected");
+            var creation = (CreateClickType) selection();
+            require(creation.getProduct().getAmount() == 8 && creation.getBuyPrice() == 40
+                    && creation.getSellPrice() == 20 && creation.getShopType() == Shop.ShopType.NORMAL,
+                    "Exact two-way draft follows the normal command path");
+            require(bottom.getItem(0).getAmount() == 17 && creation.getProduct().getItemStack().isSimilar(bottom.getItem(0)),
+                    "Exact sample preserved");
+            Config.shopCreationPriceNormal = 1;
+            require(!creation.feeUnchanged(), "Stale container selection cannot accept a new fee");
+            de.epiceric.shopchest.utils.ClickType.removePlayerClickType(player);
+            Config.shopCreationPriceNormal = initialFee;
+            testingDraft = false;
+            bothOffers = false;
+            canCreate = false;
+            creativeSelection();
+        });
+    }
+
+    private de.epiceric.shopchest.utils.ClickType selection() {
+        return de.epiceric.shopchest.utils.ClickType.getPlayerClickType(player);
     }
 
     private void stockAccess() {
@@ -362,7 +476,7 @@ public final class ShopMenuSmoke extends JavaPlugin {
                 canCreate = false;
                 running = false;
                 getLogger().info("SHOP_MENU_SMOKE_PASS assertions=" + assertions
-                        + " stockAccess=open,revocation,clicks,drag creativeSelection=permission,swap,stale,close,reset-veto,rejoin"
+                        + " guided=private,fees,permissions,variant,repeat,back stockAccess=open,revocation,clicks,drag creativeSelection=permission,swap,stale,close,reset-veto,rejoin"
                         + " real=Paper-inventories-events-and-repositories synthetic=Player-and-InventoryView");
             });
         });
@@ -407,9 +521,16 @@ public final class ShopMenuSmoke extends JavaPlugin {
     }
 
     private Player player(UUID id) {
+        var inventory = (PlayerInventory) Proxy.newProxyInstance(PlayerInventory.class.getClassLoader(),
+                new Class<?>[]{PlayerInventory.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "getItemInMainHand" -> Objects.requireNonNullElseGet(bottom.getItem(0), () -> ItemStack.of(Material.AIR));
+                    case "getItemInOffHand" -> ItemStack.of(Material.AIR);
+                    default -> throw new UnsupportedOperationException("Menu sample inventory: " + method);
+                });
         return (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getUniqueId" -> id;
+                    case "getInventory" -> inventory;
                     case "getName" -> ".MenuProbe";
                     case "getPlayer" -> proxy;
                     case "getServer" -> Bukkit.getServer();
@@ -427,7 +548,8 @@ public final class ShopMenuSmoke extends JavaPlugin {
                         yield Set.of("shopchest.profile", "shopchest.recent", "shopchest.search", "shopchest.advertise").contains(permission)
                                 || admin && permission.startsWith("shopchest.admin")
                                 || canOpenOther && permission.equals(Permissions.OPEN_OTHER)
-                                || canCreate && permission.equals("shopchest.create.buy");
+                                || canCreate && (permission.equals("shopchest.create.buy")
+                                    || bothOffers && permission.equals("shopchest.create.sell"));
                     }
                     case "getItemOnCursor" -> cursor;
                     case "getOpenInventory" -> view;
@@ -494,6 +616,7 @@ public final class ShopMenuSmoke extends JavaPlugin {
     private void guarded(Runnable action) {
         try { action.run(); }
         catch (Throwable failure) {
+            if (testingDraft) Config.shopCreationPriceNormal = initialFee;
             running = false;
             menus.invalidate();
             getLogger().log(java.util.logging.Level.SEVERE, "SHOP_MENU_SMOKE_FAIL", failure);

@@ -61,8 +61,13 @@ public final class ShopMenuAdmin {
                     "This saves a server-wide configuration change.", "It affects every player's shops."));
             confirm.button(21, Material.LIME_DYE, "Apply setting", List.of(), administrator -> {
                 if (!administrator.hasPermission(Permissions.CONFIG)) return;
+                if (enabled.getAsBoolean() == target) {
+                    administrator.sendMessage("That setting has already changed. Review the current value.");
+                    open(administrator);
+                    return;
+                }
+                administrator.closeInventory();
                 plugin.getShopCommand().executeMenuAction(administrator, "config", "set", property, Boolean.toString(target));
-                open(administrator);
             });
             confirm.button(23, Material.ARROW, "Keep current setting", List.of(), this::open);
             menus.show(viewer, confirm);

@@ -9,14 +9,13 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Chest;
-import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /** Read-only inventory observation, never loading a world or a container partner chunk. */
 record ShopMenuStock(State state, int amount, boolean full, boolean blocked) {
-    enum State { AVAILABLE, OUT_OF_STOCK, NOT_SOLD, UNLIMITED, UNCHECKED, UNAVAILABLE }
+    enum State { AVAILABLE, OUT_OF_STOCK, NOT_SOLD, UNLIMITED, UNCHECKED, UNAVAILABLE, INCOMPATIBLE }
 
     static ShopMenuStock inspect(ShopChest plugin, Shop shop) {
         Location location = shop.getLocation();
@@ -48,26 +47,15 @@ record ShopMenuStock(State state, int amount, boolean full, boolean blocked) {
         if (shop.getShopType() == Shop.ShopType.ADMIN) {
             return new ShopMenuStock(State.UNLIMITED, 0, false, blocked);
         }
-        ItemStack product = shop.getProduct().getItemStack();
-        int stock = 0;
-        int space = 0;
-        int maxStack = Math.max(1, product.getMaxStackSize());
-        for (ItemStack current : container.getInventory().getStorageContents()) {
-            if (current == null || current.getType().isAir()) {
-                space += maxStack;
-            } else if (Utils.isItemSimilar(current.clone(), product.clone())) {
-                stock += Math.max(0, current.getAmount());
-                space += Math.max(0, maxStack - current.getAmount());
-            }
-        }
         return classify(shop.getBuyPrice(), shop.getSellPrice(), shop.getProduct().getAmount(),
-                stock, space, blocked);
+                Utils.inspectShopInventory(container.getInventory(), shop.getProduct().getItemStack()), blocked);
     }
 
-    static ShopMenuStock classify(double buy, double sell, int bundle, int stock, int space, boolean blocked) {
+    static ShopMenuStock classify(double buy, double sell, int bundle, Utils.InventoryHealth inventory, boolean blocked) {
+        if (!inventory.compatible()) return new ShopMenuStock(State.INCOMPATIBLE, 0, false, blocked);
         int required = Math.max(1, bundle);
-        State state = buy <= 0 ? State.NOT_SOLD : stock < required ? State.OUT_OF_STOCK : State.AVAILABLE;
-        return new ShopMenuStock(state, Math.max(0, stock), sell > 0 && space < required, blocked);
+        State state = buy <= 0 ? State.NOT_SOLD : inventory.stock() < required ? State.OUT_OF_STOCK : State.AVAILABLE;
+        return new ShopMenuStock(state, Math.max(0, inventory.stock()), sell > 0 && inventory.freeSpace() < required, blocked);
     }
 
     private static ShopMenuStock unknown(State state) {
@@ -75,7 +63,7 @@ record ShopMenuStock(State state, int amount, boolean full, boolean blocked) {
     }
 
     boolean needsAttention() {
-        return state == State.OUT_OF_STOCK || state == State.UNAVAILABLE || full || blocked;
+        return state == State.OUT_OF_STOCK || state == State.UNAVAILABLE || state == State.INCOMPATIBLE || full || blocked;
     }
 
     List<String> lines() {
@@ -87,6 +75,7 @@ record ShopMenuStock(State state, int amount, boolean full, boolean blocked) {
             case UNLIMITED -> "Admin shop: unlimited stock";
             case UNCHECKED -> "Stock unchecked: chunk is unloaded";
             case UNAVAILABLE -> "Shop container is unavailable";
+            case INCOMPATIBLE -> Utils.SHULKER_SHOP_HINT;
         });
         if (full) lines.add("Full: no space for a customer-sell bundle");
         if (blocked) lines.add("Display space is blocked");

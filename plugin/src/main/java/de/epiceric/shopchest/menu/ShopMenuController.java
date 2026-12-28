@@ -94,8 +94,15 @@ public final class ShopMenuController implements Listener {
                 && player.getOpenInventory().getTopInventory() == page.getInventory();
     }
 
+    public void openCreation(Player player) {
+        settings.creation.open(player);
+    }
+
     public void openHome(Player player) {
         MenuSession page = page(player, "Your shops");
+        page.button(22, Material.CRAFTING_TABLE, "Create a shop", List.of(
+                "Hold the product you want to trade.", "Click to choose quantities and prices.",
+                "Review the fee before you select a container."), this::openCreation);
         page.button(11, Material.CHEST, "My shops", List.of("Browse all your shops", "Stock, prices and container health"),
                 viewer -> openOverview(viewer, 1));
         page.button(13, Material.COMPARATOR, "Needs attention", List.of("Out of stock, full or blocked shops", "Unloaded chunks are shown as unchecked"),
@@ -162,11 +169,15 @@ public final class ShopMenuController implements Listener {
                     lore.add("Click to view this shop");
                     page.button(MenuSession.CONTENT_SLOTS[7 + index - start], productMaterial(row.shop),
                             productName(row.shop) + " (#" + row.shop.getID() + ")", lore,
-                            viewer -> openShop(viewer, row.shop));
+                            viewer -> openShop(viewer, row.shop, back -> openOverview(back, number, attentionOnly)));
                 }
-                if (filtered.isEmpty()) page.item(31, Material.PAPER,
-                        attentionOnly ? "No checked shops need attention" : "You do not have any shops yet",
-                        List.of(attentionOnly ? "Unchecked shops may still need restocking." : "Open Help to learn how to create one."));
+                if (rows.isEmpty()) {
+                    page.button(31, Material.CRAFTING_TABLE, "Create your first shop",
+                            List.of("Hold your product.", "Click to choose quantities and prices."), ShopMenuController.this::openCreation);
+                } else if (filtered.isEmpty()) {
+                    page.item(31, Material.PAPER, "No checked shops need attention",
+                            List.of("Unchecked shops may still need restocking."));
+                }
                 paginate(page, number, pages, next -> openOverview(player, next, attentionOnly));
                 show(player, page);
             }
@@ -177,10 +188,14 @@ public final class ShopMenuController implements Listener {
     }
 
     public void openShop(Player player, Shop snapshot) {
+        openShop(player, snapshot, null);
+    }
+
+    private void openShop(Player player, Shop snapshot, Consumer<Player> returnToList) {
         Shop active = snapshot.getLocation() == null ? null : plugin.getShopUtils().getShop(snapshot.getLocation());
         if (active != null && active.getID() != snapshot.getID()) {
             player.sendMessage(Component.text("This shop has changed. Refresh your shop list.", NamedTextColor.RED));
-            openHome(player);
+            if (returnToList == null) openHome(player); else returnToList.accept(player);
             return;
         }
         Shop shop = active == null ? snapshot : active;
@@ -192,10 +207,14 @@ public final class ShopMenuController implements Listener {
         }
         ShopMenuStock stock = ShopMenuStock.inspect(plugin, shop);
         MenuSession page = page(player, owner ? "Your shop details" : "Shop details");
+        if (returnToList != null) {
+            page.button(46, Material.ARROW, "Back to your shop list", List.of("Return to the same page and filter."), returnToList);
+        }
+        Consumer<Player> reopen = viewer -> openShop(viewer, shop, returnToList);
         page.item(13, productMaterial(shop), productName(shop), shopLore(shop, stock, owner));
-        page.item(11, Material.EMERALD, "Customer buys", List.of(price(shop.getBuyPrice()), "Per bundle of " + shop.getProduct().getAmount()));
-        page.item(15, Material.GOLD_INGOT, "Customer sells", List.of(price(shop.getSellPrice()), "Per bundle of " + shop.getProduct().getAmount()));
-        page.button(10, Material.CLOCK, "Refresh", List.of("Check this shop again"), viewer -> openShop(viewer, shop));
+        page.item(11, Material.EMERALD, "Customers pay", List.of(price(shop.getBuyPrice()), "Per bundle of " + shop.getProduct().getAmount()));
+        page.item(15, Material.GOLD_INGOT, "Customers receive", List.of(price(shop.getSellPrice()), "Per bundle of " + shop.getProduct().getAmount()));
+        page.button(10, Material.CLOCK, "Refresh", List.of("Check this shop again"), reopen);
         if (player.hasPermission(Permissions.PROFILE)) {
             page.button(22, Material.NAME_TAG, owner ? "Your storefront settings" : "View owner's storefront",
                     List.of("Title, description and public shop listings"), viewer -> {
@@ -207,14 +226,14 @@ public final class ShopMenuController implements Listener {
         }
         boolean editable = owner && active != null && (shop.getShopType() != Shop.ShopType.ADMIN || player.hasPermission(Permissions.CREATE_ADMIN));
         if (editable) {
-            page.button(28, Material.EMERALD, "Set customer-buy price", List.of("Current: " + price(shop.getBuyPrice()), "Enter 0 to disable this direction"),
-                    viewer -> settings.editShopTerms(viewer, shop, "buy"));
-            page.button(29, Material.GOLD_INGOT, "Set customer-sell price", List.of("Current: " + price(shop.getSellPrice()), "Enter 0 to disable this direction"),
-                    viewer -> settings.editShopTerms(viewer, shop, "sell"));
+            page.button(28, Material.EMERALD, "Set what customers pay", List.of("Current: " + price(shop.getBuyPrice()), "Enter 0 to disable this direction"),
+                    viewer -> settings.editShopTerms(viewer, shop, "buy", () -> reopen.accept(viewer)));
+            page.button(29, Material.GOLD_INGOT, "Set what customers receive", List.of("Current: " + price(shop.getSellPrice()), "Enter 0 to disable this direction"),
+                    viewer -> settings.editShopTerms(viewer, shop, "sell", () -> reopen.accept(viewer)));
             page.button(30, Material.CHEST, "Set bundle amount", List.of("Current: " + shop.getProduct().getAmount(), "Existing trade rules and permissions apply"),
-                    viewer -> settings.editShopTerms(viewer, shop, "amount"));
+                    viewer -> settings.editShopTerms(viewer, shop, "amount", () -> reopen.accept(viewer)));
             page.button(32, Material.ARMOR_STAND, "Hologram orientation", List.of("Face you, choose a direction or reset"),
-                    viewer -> openOrientation(viewer, shop));
+                    viewer -> openOrientation(viewer, shop, reopen));
             if (player.hasPermission(Permissions.PROFILE)) page.button(33, Material.NETHER_STAR, "Manage featured listings",
                     List.of("Choose up to three shops for your storefront"), viewer -> settings.openFeatured(viewer, 1));
         } else if (owner) {
@@ -228,7 +247,7 @@ public final class ShopMenuController implements Listener {
         show(player, page);
     }
 
-    private void openOrientation(Player player, Shop shop) {
+    private void openOrientation(Player player, Shop shop, Consumer<Player> reopen) {
         if (editableShop(player, shop) == null) return;
         MenuSession page = page(player, "Hologram orientation");
         ShopDisplayOrientation[] directions = ShopDisplayOrientation.values();
@@ -246,10 +265,10 @@ public final class ShopMenuController implements Listener {
                 }
                 plugin.getShopCommand().editShopAfterSelected(viewer, current,
                         new EditClickType(new ShopEditOperation.Holograms(direction)));
-                openShop(viewer, current);
+                reopen.accept(viewer);
             });
         }
-        page.button(46, Material.ARROW, "Back to shop details", List.of(), viewer -> openShop(viewer, shop));
+        page.button(46, Material.ARROW, "Back to shop details", List.of(), reopen);
         show(player, page);
     }
 
@@ -305,7 +324,9 @@ public final class ShopMenuController implements Listener {
 
     public void openHelp(Player player) {
         MenuSession page = page(player, "Shop menu help");
-        page.item(10, Material.CHEST, "Create a shop", List.of("Hold the product and use:", "/" + Config.mainCommandName + " create <amount> <buy> <sell>", "Then select the container.", "Prices are from the customer's point of view.", "A price of 0 disables that trade direction."));
+        page.button(10, Material.CHEST, "Create a shop", List.of("Hold the product and set bundle prices.",
+                "Click for guided creation, or use", "/" + Config.mainCommandName + " create <amount> <buy> <sell>",
+                "A price of 0 disables that offer."), this::openCreation);
         page.item(12, Material.EMERALD, "Trade and restock", List.of("Buy: the customer pays and receives items.", "Sell: the customer supplies items and gets paid.", "Keep a full bundle of matching items in stock.", "Leave space when buying items from customers."));
         page.item(14, Material.NAME_TAG, "Storefront settings", List.of("A storefront describes all of your shops.", "Set its title, description and advertisement.", "Visibility and featured listings affect discovery.", "Shop prices and stock remain authoritative."));
         page.item(16, Material.SUNFLOWER, "Advertisements", List.of("Open Advertisements to check eligibility.", "A pass permits a limited number of requests.", "Buying a pass does not itself broadcast an ad.", "Review the preview, price and queue status."));
@@ -334,8 +355,8 @@ public final class ShopMenuController implements Listener {
         List<String> lore = new ArrayList<>();
         lore.add("Owner: " + clean(shop.getVendor().getName() == null ? "Unknown" : shop.getVendor().getName(), 24));
         lore.add("Bundle: " + shop.getProduct().getAmount() + " items");
-        lore.add("Customer buys: " + price(shop.getBuyPrice()));
-        lore.add("Customer sells: " + price(shop.getSellPrice()));
+        lore.add("Customers pay: " + price(shop.getBuyPrice()));
+        lore.add("Customers receive: " + price(shop.getSellPrice()));
         lore.addAll(stock.lines());
         if (owner) {
             Location location = shop.getLocation();
@@ -356,8 +377,8 @@ public final class ShopMenuController implements Listener {
         loading.item(22, Material.REDSTONE_BLOCK, "Unable to load", List.of(message, "Return home and try again."));
     }
 
-    private String price(double value) { return value <= 0 ? "Disabled" : money(value); }
-    private String money(double value) { return plugin.getEconomy() == null ? String.format(java.util.Locale.ROOT, "%.2f", value) : plugin.getEconomy().format(value); }
+    String price(double value) { return value <= 0 ? "Disabled" : money(value); }
+    String money(double value) { return plugin.getEconomy() == null ? String.format(java.util.Locale.ROOT, "%.2f", value) : plugin.getEconomy().format(value); }
     private static String clean(String text, int limit) { return HologramTextFormatter.sanitizeItemName(text == null ? "" : text, limit); }
     private static String productName(Shop shop) { return clean(shop.getProduct().getLocalizedName(), 48); }
     private static Material productMaterial(Shop shop) { return shop.getProduct().getItemStack().getType(); }

@@ -198,17 +198,19 @@ Repeat both commands in separate new fixtures with the following options as need
 - Keep `--copper-lifecycle` and omit `--placeholderapi` and
   `--autosell-dependencies` together with its path to run the same copper and
   customer trades without those optional plugins.
-- Replace `--copper-lifecycle` with `--upgrade-from-820 "$PRIVATE_820_BUILD"`.
+- Replace `--copper-lifecycle` with `--upgrade-from-828 "$PRIVATE_828_BUILD"`
+  for 1.15.5 or `--upgrade-from-820 "$PRIVATE_820_BUILD"` for 1.15.4.
   Point it to the private archived `plugin/build` folder containing the exact
   archived plugin in `libs/` and the matching `PaperStableSmoke.jar` and
   `AdvertisingFairnessSmoke.jar` in `paper-smoke/`. The runner verifies all
-  three digests. Build 820 creates two fresh shops and profiles, a Storefront
+  three digests. The baseline creates two fresh shops and profiles, a Storefront
   Display and advertising records. With that disposable server stopped, the
   runner seeds one featured listing per owner. It then verifies the new
   artifact twice and restores the old database and JAR from the disposable
   backup. The runner compares display and listing rows, advertising balances,
   opt-in choices, requests, passes, credit history and operator settings.
-  No maintained data is copied.
+  Build 828 already has the trade journal. The runner checks for its tables
+  before and after the upgrade, including rollback. No maintained data is copied.
 - For supplemental integration checks, replace `--copper-lifecycle` with
   `--protection-hooks "$PRIVATE_HOOKS"`. The private cache contains `90/` and
   `91/` with matching PlotSquared, Multiverse-Core and BentoBox plugins, a

@@ -2,6 +2,40 @@
 
 ShopChest creates `config.yml`, `hologram-format.yml`, and a `lang/` directory under `plugins/ShopChest/`. Keep backups before changing database settings or updating the plugin.
 
+## Editing settings in game
+
+Staff with `shopchest.config` can use tab completion to find editable settings.
+Use `set` for one value and `add` or `remove` for one entry in a list.
+
+```text
+/shops config set hologram-text-scale 0.80
+/shops config add blacklist DIAMOND
+/shops config remove blacklist DIAMOND
+```
+
+Wait for the save confirmation before making another edit or reloading. The
+command rejects unknown settings, invalid types, unsupported values, and
+numbers outside the documented bounds. For example, a text scale of `2`
+leaves the previous scale in place and shows the allowed range. The clamping
+rules below apply when loading YAML directly. List removal matches the value,
+including a numeric entry. Duplicate additions and missing removals leave the
+file unchanged. Price limits and blacklist additions match material and damage
+as they do when creating a shop. For example, `DIAMOND` and `minecraft:diamond`
+refer to the same item. Use the existing key when updating a price limit.
+
+The command writes a temporary copy and replaces `config.yml` atomically before
+applying the edit. If the file changed on disk, review those edits and reload
+before trying again. Keep all `database.*` settings in the private file and
+change them with the server stopped. Never enter credentials in commands,
+which can appear in server logs.
+
+The confirmation tells you when a change needs another step.
+
+- Restart for the command name, debug file, integration switches or WorldGuard flag defaults.
+- Use `/shops reload` for language, economy log cleanup, storefront discovery
+  and advertising terms, sound or polling. The advertising on/off switch applies immediately.
+- Reopen existing menus to see tooltip wrapping changes. Display settings update loaded shops after saving.
+
 ## General and Trading
 
 | Key | Default | Behavior |
@@ -195,9 +229,9 @@ by the built-in config migration are added to existing files automatically.
 | `floating-icon-bob-period-seconds` | `3.14` | Seconds per complete bob cycle, clamped from `0.50` through `60`. Larger values move more slowly. |
 | `floating-icon-rotation-enabled` | `true` | Enables rotation around the vertical axis. |
 | `floating-icon-rotation-period-seconds` | `6.28` | Seconds per complete rotation, clamped from `0.50` through `120`. Larger values rotate more slowly. |
-| `maximal-distance` | `2` | Hologram visibility radius in blocks. |
+| `maximal-distance` | `2` | Hologram visibility radius in blocks. YAML values are clamped to 0 through 256 to bound per-player sight checks. Non-finite values fall back to 2. |
 | `maximal-item-distance` | `40` | Floating product visibility radius in blocks. |
-| `append-potion-level-to-item-name` | `false` | Adds a Roman-numeral potion level when the product has no custom name. |
+| `append-potion-level-to-item-name` | `false` | Legacy key retained for existing files. It has no effect and is unavailable in the editor. |
 | `enable-vendor-messages` | `true` | Notifies online vendors about trades and empty stock. |
 | `enable-vendor-bungee-messages` | `false` | Publishes vendor notifications through the BungeeCord plugin channel. |
 
@@ -336,6 +370,9 @@ protection hook uses its own switch for shop creation and extension.
 shops; valid values are `DELETE`, `UNRENT`, `RESELL`, and `SELL`.
 
 ## Database
+
+Database settings take effect only at startup. Reloading reconnects to the
+existing database with the original table prefix.
 
 `database.type` accepts exactly `SQLite` or `MySQL`.
 `database.table-prefix` defaults to `shopchest_` and may contain only letters,

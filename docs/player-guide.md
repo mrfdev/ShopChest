@@ -10,7 +10,7 @@ Run `/shops` for your dashboard, or look at a shop and run `/shops menu` to
 open that shop's details. When you are not looking at a shop, `/shops menu`
 opens the dashboard. `/shops help` still shows the command reference in chat.
 
-The dashboard brings together your shops, shops needing attention, recent
+The dashboard brings together guided shop creation, your shops, shops needing attention, recent
 transactions, Storefront Profile settings, advertising and help. Lists have
 page controls. The blue border surrounds the content; the bottom row has your
 player head to return home, a back arrow, page arrows when needed, a help book,
@@ -22,6 +22,9 @@ Shops in unloaded chunks are labelled unchecked rather than guessed to be empty.
 view highlights out-of-stock shops, full containers, unavailable containers
 and blocked display space. These are observations when the page opens; refresh
 or reopen it after restocking. Viewing a menu does not load remote chunks.
+The back arrow on shop details returns to the same page and filter, even
+after a refresh, a price change or a change of orientation. Your head always
+returns to the dashboard.
 
 Your loaded shop's details include owner controls for bundle amount, buy and sell
 prices, and hologram orientation. Use Face me while in that shop's world, or
@@ -52,8 +55,15 @@ swapped or used as storage.
 
 1. Place a supported container with open space directly above it.
 2. Hold the exact item you want the shop to trade.
-3. Run `/shops create <amount> <buy-price> <sell-price>`.
-4. Click the container within 15 seconds.
+3. Open `/shops` and click **Create a shop**. You can also use `/shops create`,
+   the empty **My shops** list or the chest in Help. Set **Items per trade**,
+   **Customers pay** and **Customers receive**. Each price covers the entire
+   bundle. Enter answers privately in chat. Type `cancel` to keep the previous
+   value. Zero disables that offer. At least one price must be positive.
+4. Check your product, remaining shop slots, bundle prices and creation fee.
+   Choose **Choose a container** and right-click the container within 15 seconds.
+   **Cancel creation** discards your draft for free. Keep the same item in
+   hand while editing. If the fee changes, review it again.
 5. Wait for the saved-shop confirmation before adding stock. Put stock in the container when players should be able to buy from you. Leave room in it when players should be able to sell to you.
 
 Supported containers are normal and trapped chests, barrels, undyed and dyed
@@ -83,7 +93,7 @@ Standard vanilla item names use Minecraft's client-side language, including
 items introduced by newer supported server releases. Renamed items retain the
 name chosen by the player.
 
-Example: `/shops create 8 40 20` creates a shop that trades 8 held items at a time. Other players pay 40 to buy that bundle and receive 20 when selling that bundle to the shop.
+The direct command `/shops create 8 40 20` creates a shop that trades 8 held items at a time. Other players pay 40 to buy that bundle and receive 20 when selling that bundle to the shop.
 
 Set either price to `0` to disable that direction. For example, `/shops create 16 100 0` only sells items to players.
 
@@ -126,6 +136,11 @@ exact `north`, `south`, `east`, or `west` direction. Use
 ## How Players Use It
 
 By default, right-click buys from a shop and left-click sells to it. The server can invert those controls. Sneak while clicking to trade up to one full item stack instead of the shop's normal bundle size. A shop cannot complete a trade when the buyer, vendor, container, or inventory lacks the required money, items, or space.
+
+If the server requires confirmation, the first click shows the item, actual
+quantity, total and controls. Repeat that action within 60 seconds. A changed
+quote asks for confirmation again. When a trade fails, check the message for
+missing items, space or money. The shop owner's balance stays private.
 
 Wait for the result of a trade before clicking again. Stay close to the same
 shop and keep your inventory available. ShopChest checks your permissions,

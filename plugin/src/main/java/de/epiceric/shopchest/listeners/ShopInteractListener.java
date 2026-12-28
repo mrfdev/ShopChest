@@ -10,6 +10,7 @@ import de.epiceric.shopchest.external.PlotSquaredShopFlag;
 import de.epiceric.shopchest.language.Message;
 import de.epiceric.shopchest.language.MessageRegistry;
 import de.epiceric.shopchest.language.Replacement;
+import de.epiceric.shopchest.language.ShopMessages;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.ShopContainer;
 import de.epiceric.shopchest.shop.Shop.ShopType;
@@ -180,7 +181,11 @@ public class ShopInteractListener implements Listener {
             double sellPrice = clickType.getSellPrice();
             ShopType shopType = clickType.getShopType();
     
-            create(p, b.getLocation(), product, buyPrice, sellPrice, shopType);
+            if (clickType.feeUnchanged()) {
+                create(p, b.getLocation(), product, buyPrice, sellPrice, shopType);
+            } else {
+                p.sendMessage("The creation fee changed. Start again to review the new fee. Nothing was charged.");
+            }
         }
 
         e.setCancelled(true);
@@ -218,8 +223,14 @@ public class ShopInteractListener implements Listener {
         }
 
         plugin.debug("Needs confirmation");
-        player.sendMessage(plugin.getLanguageManager().getMessageRegistry()
-                .getMessage(Message.CLICK_TO_CONFIRM));
+        try {
+            player.sendMessage(ShopMessages.confirmation(plugin.getLanguageManager().getMessageRegistry(),
+                    proposal, Config.invertMouseButtons, shop.getProduct().getLocalizedName()));
+        } catch (RuntimeException | LinkageError failure) {
+            // A failed quote must never turn the next click into an unseen confirmation.
+            tradeConfirmations.clear(playerId);
+            throw failure;
+        }
         return false;
     }
 
@@ -558,15 +569,23 @@ public class ShopInteractListener implements Listener {
         int available = buying && admin ? requested : Utils.getAmount(buying ? stock : player.getInventory(), item);
         int minimum = Config.autoCalculateItemAmount ? 1 : requested;
         if (available < minimum) {
-            deny(player, shop, buying ? Message.OUT_OF_STOCK : Message.NOT_ENOUGH_ITEMS);
+            deny(player, shop, ShopMessages.shortage(plugin.getLanguageManager().getMessageRegistry(),
+                    buying ? Message.OUT_OF_STOCK : Message.NOT_ENOUGH_ITEMS,
+                    minimum, available, shop.getProduct().getLocalizedName()));
             if (buying) notifyVendor(shop, null, Message.VENDOR_OUT_OF_STOCK,
                     new Replacement(Placeholder.AMOUNT, String.valueOf(bundle)),
                     new Replacement(Placeholder.ITEM_NAME, shop.getProduct().getLocalizedName()));
             return;
         }
+        if (!buying && !admin && !Utils.acceptsProduct(stock, item)) {
+            deny(player, shop, LegacyColorUtils.color('c', Utils.SHULKER_SHOP_HINT));
+            return;
+        }
         int capacity = !buying && admin ? requested : Utils.getFreeSpaceForItem(buying ? player.getInventory() : stock, item);
         if (capacity < minimum) {
-            deny(player, shop, buying ? Message.NOT_ENOUGH_INVENTORY_SPACE : Message.CHEST_NOT_ENOUGH_INVENTORY_SPACE);
+            deny(player, shop, ShopMessages.shortage(plugin.getLanguageManager().getMessageRegistry(),
+                    buying ? Message.NOT_ENOUGH_INVENTORY_SPACE : Message.CHEST_NOT_ENOUGH_INVENTORY_SPACE,
+                    minimum, capacity, shop.getProduct().getLocalizedName()));
             return;
         }
 
@@ -575,7 +594,7 @@ public class ShopInteractListener implements Listener {
         if (payer != null) {
             double balance = econ.getBalance(payer, shop.getLocation().getWorld().getName());
             if (!Double.isFinite(balance) || balance < 0) {
-                deny(player, shop, buying ? Message.NOT_ENOUGH_MONEY : Message.VENDOR_NOT_ENOUGH_MONEY);
+                deny(player, shop, Message.BALANCE_UNAVAILABLE);
                 return;
             }
             if (Config.autoCalculateItemAmount && balance < priceFor(unitOffer, bundle, amount)) {
@@ -584,7 +603,15 @@ public class ShopInteractListener implements Listener {
                         .min(BigDecimal.valueOf(amount)).intValueExact();
             }
             if (amount < minimum || balance < priceFor(unitOffer, bundle, amount)) {
-                deny(player, shop, buying ? Message.NOT_ENOUGH_MONEY : Message.VENDOR_NOT_ENOUGH_MONEY);
+                double required = priceFor(unitOffer, bundle, minimum);
+                if (!buying) {
+                    deny(player, shop, Message.VENDOR_NOT_ENOUGH_MONEY);
+                } else if (Double.isFinite(required) && required > 0 && balance < required) {
+                    deny(player, shop, ShopMessages.insufficientFunds(
+                            plugin.getLanguageManager().getMessageRegistry(), required, balance));
+                } else {
+                    deny(player, shop, Message.BALANCE_UNAVAILABLE);
+                }
                 return;
             }
         }
@@ -623,7 +650,11 @@ public class ShopInteractListener implements Listener {
     }
 
     private void deny(Player player, Shop shop, Message message) {
-        player.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(message));
+        deny(player, shop, plugin.getLanguageManager().getMessageRegistry().getMessage(message));
+    }
+
+    private void deny(Player player, Shop shop, String reason) {
+        player.sendMessage(reason);
         TradeFeedback.failure(player, shop);
     }
 
