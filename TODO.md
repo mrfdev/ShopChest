@@ -21,6 +21,13 @@ or intentionally shelved.
 
 ## Release roadmap
 
+- [ ] Implement the complete [1.16.0 marketplace](#1160--find-products-and-buyers)
+  and [1.16.1 owner and staff](#1161--owner-dashboard-and-staff-support)
+  checklists below on `codex/shopchest-1.15.6`. Keep the 1.15.6 build 831
+  checkpoint available. Verify each feature with local fixtures and test
+  upgrades and rollback on both supported Paper builds. Leave the branch
+  unmerged and the live server untouched.
+
 ### 1.15.6 · Guided creation and everyday use
 
 - [x] Add guided creation from the dashboard, empty owner list, Help and bare
