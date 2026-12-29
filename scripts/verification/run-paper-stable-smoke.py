@@ -366,6 +366,14 @@ def main():
                      'islandworld', 'griefprevention', 'areashop'):
             shop_config += f'enable-{hook}-integration: false\n'
     if hooks:
+        # Only the shop at x=4 is public. The second fixture shop at x=8 stays outside the region.
+        shop_config = ('enable-economy-log: true\nstorefront-discovery:\n  location-scope: MARKETPLACE\n'
+                       '  marketplace-world: stable-fixture\n  marketplace-region: shops\n')
+        region_folder = plugins / 'WorldGuard/worlds/stable-fixture'
+        region_folder.mkdir(parents=True)
+        (region_folder / 'regions.yml').write_text(
+            'regions:\n  shops:\n    type: cuboid\n    priority: 1\n    members: {}\n    owners: {}\n'
+            '    flags: {}\n    min: {x: 2, y: 90, z: 2}\n    max: {x: 6, y: 110, z: 6}\n')
         shop_config += ''.join(f'enable-{hook}-integration: true\n' for hook in ('worldguard', 'plotsquared', 'bentobox'))
     for folder, config in {
         'CMI': 'LanguageDownload: false\nEconomy:\n  Enabled: true\n',
@@ -496,6 +504,34 @@ def main():
                         if label == 'hooks-off':
                             require('WorldGuard unavailable or disabled' in status, 'Missing scope warning with hooks off')
                     command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
+                    if hooks:
+                        require('Discovery scope: MARKETPLACE' in status, 'Wrong discovery scope')
+                        target = 'shops profile shopowner 98e15927-4dd2-4b2b-91b8-928f402d9871'
+                        query = 'shops search sell category:all'
+                        if label == 'hooks-on':
+                            require('WorldGuard region available' in status, 'Fixture region is missing')
+                            if 'with 1 eligible scoped listings' not in log.read_text():
+                                wait('with 1 eligible scoped listings', timeout=30)
+                            page = command(query, 'Location: stable-fixture 4, 100, 4', timeout=30)
+                            page += command(target, 'Stable compatibility', timeout=30)
+                            require('1 with room across 1 storefront' in page and 'BedrockFixture' not in page
+                                    and 'Location: stable-fixture 8,' not in page, 'Out-of-scope listing leaked')
+                            # This process runs only in the newly created loopback fixture.
+                            command('rg remove -w stable-fixture shops', 'removed', timeout=20)
+                            missing = command('shops debug status', '=== End ShopChest support report ===')
+                            require('WorldGuard region missing' in missing, 'Removed region still active')
+                            hidden = command(query + ' 1', '1 result changed', timeout=20)
+                            for suffix in ('', ' shops'):
+                                hidden += command(target + suffix, 'This storefront is not currently public.', timeout=20)
+                            require('Location:' not in hidden and 'Java Fixture' not in hidden
+                                    and 'Stable compatibility' not in hidden, 'Stale region exposed public details')
+                            receipt['revoked_marketplace'] = True
+                        else:
+                            if 'Public shop catalogue is ready' not in log.read_text():
+                                wait('Public shop catalogue is ready', timeout=30)
+                            blocked = command(query, 'Funds are checked when you trade.', timeout=20)
+                            require('0 with room across 0 storefronts' in blocked, 'Disabled hook exposed listings')
+                            receipt['disabled_marketplace'] = True
                     if upgrade:
                         if action == 'verify':
                             require('[ShopChest] Loaded 1 Storefront Display' in log.read_text(),
@@ -541,6 +577,7 @@ def main():
                     require('discovery=directions,categories,permission,held,variants' in menu,
                             'Missing discover menu or real product variant checks')
                     require('owner=dashboard,periods,history,permissions' in menu, 'Owner dashboard checks missing')
+                    require('featured=variants,primary,order,stale' in menu, 'Featured menu checks missing')
                     command(f'chatprivacysmoke {chat_mode}', 'CHAT_PRIVACY_SMOKE_PASS')
                     command(f'adfairnesssmoke {action}', 'AD_FAIRNESS_SMOKE_PASS')
                     if args.copper_lifecycle:

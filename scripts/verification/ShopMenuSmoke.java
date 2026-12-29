@@ -10,6 +10,8 @@ import de.epiceric.shopchest.listeners.CreativeModeListener;
 import de.epiceric.shopchest.listeners.ShopInteractListener;
 import de.epiceric.shopchest.utils.Permissions;
 import de.epiceric.shopchest.shop.Shop;
+import de.epiceric.shopchest.shop.ShopProduct;
+import de.epiceric.shopchest.utils.Callback;
 import de.epiceric.shopchest.utils.ClickType.SelectClickType;
 import de.epiceric.shopchest.menu.ShopMenuController;
 import de.epiceric.shopchest.menu.ShopMenuAdvertising;
@@ -46,6 +48,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -380,20 +383,135 @@ public final class ShopMenuSmoke extends JavaPlugin {
         menus.openSettings(player);
         awaitItem(10, Material.NAME_TAG, 200, () -> {
             material(12, Material.WRITABLE_BOOK, "Persisted description field appears");
-            menus.openRecent(player, 1);
-            awaitItem(13, Material.CLOCK, 200, () -> {
-                ItemStack refresh = view.getTopInventory().getItem(10);
-                require(refresh != null, "Transaction query completed with refresh control");
-                var tooltip = refresh.getData(DataComponentTypes.TOOLTIP_DISPLAY);
-                require(tooltip != null && !tooltip.splitLines() && !tooltip.hideTooltip(),
-                        "ShopChest menu keeps authored tooltip lines visible");
-                new ShopMenuAdvertising(shops, menus).open(player);
-                awaitItem(10, Material.PAPER, 200, () -> {
-                    material(12, Material.CLOCK, "Advertising queue state loaded");
-                    require(view.getTopInventory().getItem(14) != null, "Advertising eligibility state loaded");
-                    menus.invalidate();
-                    creationDraft();
-                });
+            new FeaturedProbe().begin();
+        });
+    }
+
+    /** Drive the real deferred menu handler, compare-and-set write and reload with three normal shops. */
+    private final class FeaturedProbe {
+        private final List<Shop> temporary = new java.util.ArrayList<>();
+        private List<Integer> original;
+        private List<Integer> ids;
+
+        void begin() {
+            shops.getStorefrontRepository().findFeatured(VIEWER, checked(saved -> {
+                original = saved;
+                add(Material.ENCHANTED_BOOK);
+            }));
+        }
+
+        void add(Material material) {
+            var world = Bukkit.getWorlds().getFirst();
+            var at = new org.bukkit.Location(world, 3 + temporary.size() * 3, 101, 12);
+            require(world.getName().equals("stable-fixture") && Bukkit.getOnlinePlayers().isEmpty()
+                    && world.isChunkLoaded(0, 0) && at.getBlock().getType().isAir(), "Fresh menu fixture only");
+            at.getBlock().setType(Material.BARREL, false);
+            var product = ItemStack.of(material);
+            if (material == Material.ENCHANTED_BOOK) product.editMeta(org.bukkit.inventory.meta.EnchantmentStorageMeta.class,
+                    meta -> meta.addStoredEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, true));
+            else product.editMeta(org.bukkit.inventory.meta.PotionMeta.class,
+                    meta -> meta.setBasePotionType(org.bukkit.potion.PotionType.STRONG_SWIFTNESS));
+            var shop = new Shop(shops, Bukkit.getOfflinePlayer(VIEWER), new ShopProduct(product), at, 5, 2, Shop.ShopType.NORMAL);
+            require(shop.create(true), "Create temporary featured shop");
+            temporary.add(shop);
+            shops.getShopUtils().addShop(shop, true, checked(id -> {
+                require(id > 0, "Persisted featured shop");
+                if (temporary.size() == 1) add(Material.POTION);
+                else {
+                    shops.getPublicCatalogue().refresh();
+                    awaitCatalogue(200);
+                }
+            }));
+        }
+
+        void awaitCatalogue(int attempts) {
+            ids = shops.getPublicCatalogue().ownerEntries(VIEWER).stream()
+                    .map(RuntimeCatalogueEntry::shopId).sorted().toList();
+            if (ids.size() != 3) {
+                require(attempts > 0, "All three owner listings were indexed");
+                later(() -> awaitCatalogue(attempts - 1));
+                return;
+            }
+            shops.getStorefrontRepository().replaceFeatured(VIEWER, ids, checked(done -> {
+                dispatch(left(22));
+                later(() -> awaitItem(16, Material.GOLD_INGOT, 200, this::promoteThird));
+            }));
+        }
+
+        void promoteThird() {
+            material(20, Material.ENCHANTED_BOOK, "Selected book");
+            material(21, Material.POTION, "Selected potion");
+            for (int slot : List.of(20, 21)) {
+                var lore = view.getTopInventory().getItem(slot).getItemMeta().lore();
+                require(lore != null && lore.toString().contains(slot == 20 ? "Mending I" : "Speed II (1:30)"),
+                        "Featured variant visible without native hover");
+            }
+            InventoryView previous = view;
+            dispatch(left(16));
+            dispatch(left(16));
+            awaitReopen(previous, 200, () -> {
+                var promoted = List.of(ids.get(2), ids.get(0), ids.get(1));
+                shops.getStorefrontRepository().findFeatured(VIEWER, checked(saved -> {
+                    require(promoted.equals(saved), "Move third to primary once and retain order");
+                    // Change the saved order behind the open menu. The stale gold button must not overwrite it.
+                    shops.getStorefrontRepository().replaceFeatured(VIEWER, ids, checked(done -> stale()));
+                }));
+            });
+        }
+
+        void stale() {
+            InventoryView previous = view;
+            dispatch(left(16));
+            awaitReopen(previous, 200, () -> shops.getStorefrontRepository().findFeatured(VIEWER, checked(saved -> {
+                require(ids.equals(saved), "Stale primary click rejected");
+                shops.getStorefrontRepository().replaceFeatured(VIEWER, original, checked(done -> cleanup()));
+            })));
+        }
+
+        void awaitReopen(InventoryView previous, int attempts, Runnable next) {
+            if (previous != view) {
+                awaitItem(16, Material.GOLD_INGOT, 200, next);
+                return;
+            }
+            require(attempts > 0, "Featured menu refreshed after save");
+            later(() -> awaitReopen(previous, attempts - 1, next));
+        }
+
+        void cleanup() {
+            if (temporary.isEmpty()) {
+                shops.getPublicCatalogue().refresh();
+                history();
+                return;
+            }
+            var shop = temporary.removeLast();
+            shops.getShopUtils().removeShop(shop, true, checked(done -> {
+                shop.getLocation().getBlock().setType(Material.AIR, false);
+                cleanup();
+            }));
+        }
+
+        <T> Callback<T> checked(java.util.function.Consumer<T> next) {
+            return new Callback<>(shops) {
+                @Override public void onResult(T value) { guarded(() -> next.accept(value)); }
+                @Override public void onError(Throwable error) { guarded(() -> { throw new IllegalStateException(error); }); }
+            };
+        }
+    }
+
+    private void history() {
+        menus.openRecent(player, 1);
+        awaitItem(13, Material.CLOCK, 200, () -> {
+            ItemStack refresh = view.getTopInventory().getItem(10);
+            require(refresh != null, "Transaction query completed with refresh control");
+            var tooltip = refresh.getData(DataComponentTypes.TOOLTIP_DISPLAY);
+            require(tooltip != null && !tooltip.splitLines() && !tooltip.hideTooltip(),
+                    "ShopChest menu keeps authored tooltip lines visible");
+            new ShopMenuAdvertising(shops, menus).open(player);
+            awaitItem(10, Material.PAPER, 200, () -> {
+                material(12, Material.CLOCK, "Advertising queue state loaded");
+                require(view.getTopInventory().getItem(14) != null, "Advertising eligibility state loaded");
+                menus.invalidate();
+                creationDraft();
             });
         });
     }
@@ -579,7 +697,7 @@ public final class ShopMenuSmoke extends JavaPlugin {
                 running = false;
                 getLogger().info("SHOP_MENU_SMOKE_PASS assertions=" + assertions
                         + " discovery=directions,categories,permission,held,variants"
-                        + " owner=dashboard,periods,history,permissions"
+                        + " owner=dashboard,periods,history,permissions featured=variants,primary,order,stale"
                         + " guided=private,fees,permissions,variant,repeat,back stockAccess=open,revocation,clicks,drag creativeSelection=permission,swap,stale,close,reset-veto,rejoin"
                         + " real=Paper-inventories-events-and-repositories synthetic=Player-and-InventoryView");
             });
