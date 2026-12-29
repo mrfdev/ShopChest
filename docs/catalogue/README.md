@@ -1,15 +1,11 @@
 # Marketplace Snapshot Source
 
-`marketplace-snapshot.json` and `marketplace-snapshot.csv` are the reviewed
-source pair for the ShopChest marketplace page on docs.1moreblock.com.
+The 29 December 2026 capture lists 417 customer-buy offers from 30 owners
+at `/warp shops`. All 417 have `UNCHECKED` stock. Use `/shops search <item>`
+in game for current availability.
 
-The checked-in files contain the latest reviewed marketplace snapshot. Replace
-both together only with one reviewed live export created by:
-
-```text
-/shops admin export marketplace
-```
-
-See [Marketplace Snapshot Export](../marketplace-snapshot.md) for the data
-boundary and publication checklist. Never hand-copy UUIDs, exact coordinates,
-inventory data, or private database fields into these files.
+Keep `marketplace-snapshot.json` and `marketplace-snapshot.csv` together.
+Both come from the same capture and use the ShopChest snapshot writer.
+Review the [export and publication checklist](../marketplace-snapshot.md)
+before replacing the pair. Keep identifiers, exact coordinates, inventory
+contents and private storage fields out of both files.
