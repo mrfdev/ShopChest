@@ -30,6 +30,14 @@ or intentionally shelved.
   unmerged and the live server untouched. Connected-client checks are
   tracked separately below for promotion.
 
+- [x] Install the frozen 1.16.1 build 856 on the local Paper 26.4.1
+  build 91 server and start it for the owner playtest. Verify the
+  loopback listener, whitelist, build number, database and market region.
+  Leave the branch unmerged and the live server untouched.
+- [ ] Complete the [build 856 local playtest](docs/storefront-beta-test.md#build-856-local-playtest)
+  and record any client issues before considering a merge. Track the
+  separate multiplayer and Floodgate checks below.
+
 ### 1.15.6 · Guided creation and everyday use
 
 - [x] Add guided creation from the dashboard, empty owner list, Help and bare

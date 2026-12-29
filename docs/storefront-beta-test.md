@@ -6,6 +6,75 @@ queue ordering are visible. The default audience boundary checks need up to 17
 online accounts; the automated fixture separately verifies the policy with
 synthetic audience snapshots.
 
+## Build 856 local playtest
+
+Connect with Java 26.4.1 on the same Mac at `127.0.0.1:28683`.
+The local world is `general`. The WorldGuard region `shops` spans X and Z
+from −64 to 64 around spawn. Stay near spawn for the discovery checks.
+Only the existing local test operator is whitelisted. Trade confirmations
+and history are on for this playtest. Leave the live server alone.
+
+### Solo checks
+
+- [ ] **Open the menu.** Run `/shops info` and `/shops debug status`.
+  Expect 1.16.1-SNAPSHOT, build 856, schema 3 and a ready marketplace.
+  Try `/shops`, Help, Back and Close. Check the text at your usual GUI scale.
+- [ ] **Set up.** In Survival, use `/minecraft:give @s barrel 5` and
+  `/minecraft:give @s diamond 32`. Place two barrels with air above.
+  Check `/cmi balance`. Keep some diamonds in hand for later searches.
+- [ ] **Create a normal shop.** Hold diamonds, run `/shops create` and
+  set 8 per bundle, 40 for customers to buy and 20 for them to sell.
+  Try an invalid price, then correct it. Confirm the fee and click the
+  first barrel within 15 seconds. Expect one shop and one quoted fee.
+  Right-click your barrel to stock it with 24 diamonds.
+- [ ] **Compare both directions.** Wait for the catalogue refresh.
+  Run `/shops search held`, then `/shops search sell held` with the
+  same sample. Expect 40 per bundle (5 each) and a payout of 20
+  (2.50 each), with free space shown for sales. Try both directions
+  under Discover shops and check that Back preserves the choice.
+- [ ] **Check restocking.** Open `/shops menu dashboard`. Expect three
+  complete bundles. Take eight diamonds out and refresh. Two bundles
+  should trigger Needs attention. Rejoin, wait a few seconds and check
+  the combined reminder and its link. Restock and refresh again.
+- [ ] **Trade solo.** A normal shop opens for its owner. To trade alone,
+  hold a diamond, use `/shops create 8 40 20 admin` and click the second
+  barrel. Stay in Survival with AutoSell off. Right-click once to see
+  the quote and check that nothing moves. Repeat after a second, within
+  60 seconds. Expect eight diamonds and a debit of 40. Left-click
+  twice with the same pause to sell eight for 20. Compare `/cmi balance`
+  and `/shops recent`. The round trip costs 20. Admin trades should stay
+  out of normal-shop owner statistics and public search.
+- [ ] **Test both fixes.** Give yourself two shulker boxes with
+  `/minecraft:give @s shulker_box 2`. Place one, hold the other and try
+  `/shops create 1 10 5` on the placed box. Expect a rejection and no fee.
+  Try `/shops config set hologram-text-scale 2`. Expect a validation
+  message and the previous scale to stay in effect.
+- [ ] **Test variants and Featured Listings.** Use Creative to obtain
+  a Mending book and a Speed II potion, then return to Survival. Create
+  a normal shop for each, stock them and try
+  `/shops search category:books enchant:mending` and
+  `/shops search category:potions effect:speed:2`. Compare the summary
+  lines with the item tooltips. Feature the three normal shops, make the
+  third primary, then reopen `/shops profile shops`. Expect it first and
+  the other two in their original order.
+- [ ] **Check staff tools.** Run
+  `/shops admin audit world:general product:diamond age:newer-1d`
+  and `/shops admin recent <your-name>`. Verify the filters and totals.
+  If a trade warning includes a full receipt UUID, keep it private and
+  use `/shops admin trade <reference>` to inspect it. Do not retry an
+  uncertain trade.
+
+### Checks for a separate multiplayer session
+
+- [ ] Have an ordinary customer trade at the normal shop. Compare both
+  balances and inventories with the owner's per-shop history, Today,
+  7 days and 30 days. Check private chat prompts from the other account.
+- [ ] Repeat navigation and item tooltips with a connected Floodgate
+  client using touch and controller input. This local setup is Java-only.
+
+For any failure, record the command or click, expected and actual result,
+game mode and shop ID. Keep player information and trade references private.
+
 ## Menu and Client Input
 
 Use both a Java player and a Floodgate/Bedrock player for this section. These
