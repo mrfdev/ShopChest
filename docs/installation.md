@@ -68,6 +68,20 @@ and `trade_holds`. Keep them with the database. If startup reports an interrupte
 trade, ask staff to reconcile the exact balances and inventory before releasing
 the affected shop or UUIDs. Avoid older builds while any trade is held.
 
+In 1.16.1, schema 3 adds nullable `created_ms` to the shops table.
+New shops record their creation time. Older shops keep an unknown age
+even when edited or moved. ShopChest also tries to create history indexes
+for customers, vendors and shops. A warning about index creation means
+reports may take longer. Check database permissions and free space.
+
+Verify schema 3 with `/shops debug status`. Check one existing shop with
+`/shops admin audit age:unknown state:ready` and a new shop with
+`/shops admin audit age:newer-1d state:ready`. Before allowing trades, test
+the owner dashboard and confirm that the original log settings remain in
+effect. To roll back a test upgrade, restore the matching pre-upgrade data
+and JAR together. After new trades, reconcile all affected stores before
+any restore to avoid losing balances, inventory changes or receipts.
+
 Legacy database migrations create backup tables before converting old
 unprefixed shop and economy-log schemas. They do not migrate data between
 database engines.

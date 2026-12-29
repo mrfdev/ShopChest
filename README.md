@@ -14,7 +14,7 @@ Paper-first 1MoreBlock build.
 Player-facing documentation is published at
 <https://docs.1moreblock.com/player-guides/custom-server-plugins/shopchest/>.
 
-See the [changelog](CHANGELOG.md), [1.15.6 verification](docs/verification/shopchest-1156-2026-12-28.md)
+See the [changelog](CHANGELOG.md), [1.16.1 verification](docs/verification/shopchest-1161-2026-12-29.md)
 and [release roadmap](TODO.md#release-roadmap).
 
 ## Compatibility
@@ -118,6 +118,9 @@ tests, test-server startup, and focused shop testing pass.
   unavailable, and unloaded shops
 - Recent purchase and sale history with earned, spent, and net totals when
   economy logging is enabled
+- Owner dashboard with complete bundles, restock reminders, per-shop history,
+  recorded sales and spending for today, seven days and 30 days
+- Private staff history and read-only receipt and hold lookup
 - Staff shop lookup with authorized click-to-teleport rows
 - Batched, read-only staff audits for persisted records, container state, and
   conflict/stale candidates without force-loading chunks
@@ -189,8 +192,12 @@ Modern display, feedback, cooldown, palette, and CMI advisory settings managed
 by the built-in config migration are added without overwriting existing values.
 Review newly added settings after an update. Database migrations can create
 backup tables, but do not migrate data between SQLite and MySQL. ShopChest
-creates its profile, display, and advertising tables automatically; there is no
-manual schema command to run.
+creates its profile, display and advertising tables automatically.
+
+Version 1.16.1 adds creation dates for new shops and three history indexes.
+Existing shops retain an unknown age. Check for schema 3 in `/shops debug status`.
+For rollback, restore the matching pre-upgrade data and plugin together.
+See [updating ShopChest](docs/installation.md#updating) for the full procedure.
 
 A normal shulker-box shop cannot trade shulker boxes. Use a chest or barrel
 for those products. ShopChest checks this before charging the creation fee.
@@ -232,7 +239,11 @@ By default, right-click buys from a shop and left-click sells to it. Sneaking
 while clicking trades up to one full item stack instead of one configured
 bundle. Server configuration can invert or otherwise adjust these controls.
 
-Useful player commands:
+To find a buyer for the exact item in your hand, run `/shops search sell held`.
+To shop for a potion, try `/shops search category:potions effect:speed:2`.
+Open `/shops menu dashboard` to see your own sales and restock needs.
+
+### More player commands
 
 ```text
 /shops info
@@ -278,7 +289,7 @@ requires a clean server restart.
 | `/shops profile shopowner <player\|uuid> [shops [page]]` | Shows another shop owner's public Storefront Profile or paginated listings. Player names are suggested only after `shopowner`. | `shopchest.profile` |
 | `/shops profile set <name\|advertisement\|description\|location> <text>` | Sets one safe plain-text storefront field. | `shopchest.profile` |
 | `/shops profile clear <field>` | Clears one storefront field without changing shops or the remaining profile. | `shopchest.profile` |
-| `/shops profile featured <add\|remove> <shop-id>` | Manages up to three ordered Featured Listings; `featured clear` removes all. | `shopchest.profile` |
+| `/shops profile featured <add\|remove\|primary> <shop-id>` | Manages up to three ordered Featured Listings. Use `featured clear` to remove all selections. | `shopchest.profile` |
 | `/shops profile display <create\|remove\|status>` | Manages the player's one persistent Ender Chest-anchored Storefront Display. | `shopchest.profile` |
 | `/shops advertise [pass\|status\|cancel\|credits]` | Previews or manages a token-funded pass, saved broadcast credits and queued request. | `shopchest.advertise` |
 | `/shops advertise offline <on\|off>` | Allows or disallows advertising while the owner is offline; defaults to off. | `shopchest.advertise` |
@@ -296,7 +307,7 @@ requires a clean server restart.
 | `/shops admin recent <player\|uuid> [page]` | Opens private history for a player using a server UUID or an exact cached name. | `shopchest.admin.recent` |
 | `/shops admin trade <reference>` | Looks up a full receipt UUID and displays its state, stage, timestamps and active holds privately. | `shopchest.admin.trade` |
 | `/shops admin list <player> [page]` | Lists a player's shops. In-game rows can teleport authorized staff. | `shopchest.admin.list` |
-| `/shops admin audit [player\|all] [page]` | Runs a paginated dry-run maintenance audit over all shops or one player UUID or cached name. | `shopchest.admin.audit` |
+| `/shops admin audit [player\|all] [filters] [page]` | Runs a paginated dry-run maintenance audit over all shops or one player UUID or cached name. | `shopchest.admin.audit` |
 | `/shops admin storefront <player> <hide\|show\|suspend\|unsuspend\|clear>` | Moderates storefront text or public discovery independently from shop records. | `shopchest.admin.storefront` |
 | `/shops admin storefront <player> display remove` | Removes a persistent Storefront Display without changing the Ender Chest, profile, or shops. | `shopchest.admin.storefront` |
 | `/shops admin advertise currency <status\|capture\|clear>` | Manages the authoritative AFK Shrine Token ItemStack template; no template means purchases fail closed. | `shopchest.admin.advertise` |
@@ -322,8 +333,14 @@ requires a clean server restart.
 # Customer-sell-only shop
 /shops create 64 0 25
 
-# Find registered offers, with currently verified stock shown first
+# Find sellers of stone bricks, with verified stock first
 /shops search stone_bricks
+
+# Find buyers with room for a matching bundle
+/shops search sell held
+
+# Compare Speed II potions lasting at least one minute
+/shops search category:potions effect:speed:2 duration:60
 
 # Set and preview a public Storefront Profile
 /shops profile set name JahLion's special gear shop!
@@ -358,6 +375,8 @@ requires a clean server restart.
 # Audit every persisted shop, or only one player UUID or cached name
 /shops admin audit
 /shops admin audit mrfloris
+/shops admin audit world:general product:diamond state:ready age:newer-7d
+/shops admin recent mrfloris 2
 
 # Use a four-block hologram visibility distance
 /shops config set maximal-distance 4
@@ -394,7 +413,7 @@ means granted to server operators by default.
 | `shopchest.extend.other` | `op` | Extends another player's shop into a double chest. |
 | `shopchest.extend.protected` | `op` | Extends a shop into a protected location. |
 | `shopchest.external.bypass` | `op` | Bypasses an integrated claim, region, plot, or island denial. |
-| `shopchest.recent` | `true` | Views the player's recorded transaction history. |
+| `shopchest.recent` | `true` | Views personal and per-shop history and financial totals in the owner dashboard. |
 | `shopchest.profile` | `true` | Creates, edits, and views public storefront profiles, Featured Listings, and the player's one Storefront Display. |
 | `shopchest.search` | `true` | Finds scoped buy and sell offers by exact material, held item, category and filters. |
 | `shopchest.advertise` | `true` | Purchases a pass and previews, queues, checks, or cancels a storefront advertisement. |
@@ -606,7 +625,10 @@ save to `config.yml` and update loaded displays immediately. Animation periods
 are measured in seconds; increasing a period slows that animation.
 
 `/shops recent` reads database-backed history. New rows are recorded only while
-`enable-economy-log` is enabled; disabling it preserves existing history.
+`enable-economy-log` is enabled. Disabling it preserves existing history.
+`/shops menu dashboard` separates recorded activity at your own normal
+shops from personal shopping elsewhere. See the [owner dashboard guide](docs/player-guide.md#owner-dashboard)
+and [reminder settings](docs/configuration.md#owner-dashboard).
 
 `/shops list` and the admin listing do not force-load chunks. Their health line
 covers the complete owner result, not only the current page. A loaded normal
@@ -620,13 +642,17 @@ counts may overlap, while the attention count includes each affected shop once.
 Admin shops have unlimited stock and capacity but can still be blocked or
 unavailable.
 
-`/shops admin audit [player|all] [page]` builds a complete, immutable report
+`/shops admin audit [player|all] [filters] [page]` builds a complete, immutable report
 snapshot from the shop table and reports malformed owner/type/terms/product
 data, unavailable worlds (missing or unloaded), missing containers,
 unsupported or incomplete containers, blocked display space, and persisted
 record conflicts. Invoking the command without a page number refreshes the
 snapshot. Pagination reuses the completed snapshot for up to 60 seconds so
 pages cannot drift while staff review them.
+
+Use `world:`, `owner:`, `product:`, `state:` and `age:` to narrow results.
+Schema 3 captures creation time for new shops. Existing records match
+`age:unknown`. See the [staff command reference](docs/commands.md#administrative-commands).
 
 Only one audit build can be in flight globally, preventing competing scans on
 the live server. The database `SELECT` and non-Bukkit preprocessing run off the

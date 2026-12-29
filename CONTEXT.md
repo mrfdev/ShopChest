@@ -40,6 +40,20 @@ configured customer-buy bundle, is out of stock, is unchecked, or is
 unavailable.
 _Avoid_: Live guarantee, inventory status
 
+**Listing Capacity** measures how many complete matching bundles a
+container can accept from a customer. Unloaded containers have unchecked
+capacity. The trade verifies funds separately.
+
+The **Owner dashboard** shows normal shop health and recorded customer
+activity privately. When a customer buys, the owner records a sale.
+When a customer sells, the owner records a purchase. The owner's personal
+transactions elsewhere appear in recent history.
+
+A **Trade receipt** records a single attempted transaction even across
+a restart. Staff can inspect its state, stage, timestamps and outstanding
+holds by reference. Staff must reconcile an interrupted trade before
+resolving any uncertain payments or inventory changes.
+
 **Featured Listing**:
 One of up to three owner-selected shop listings given prominence on a
 storefront and in its advertisements.
@@ -86,10 +100,10 @@ The configured boundary within which ordinary players may see exact shop
 locations; it can be limited to the public marketplace or made global.
 _Avoid_: Storefront visibility
 
-**Discovery direction**:
-Buy and sell refer to the visiting customer. A buyer needs verified stock
-and a seller needs verified room for the exact bundle. Both checks can be
-unknown for unloaded containers. Trading checks funds separately.
+**Discovery direction** uses the visiting customer's perspective.
+A buyer needs verified stock and a seller needs verified room for the
+exact bundle. Both checks can be unknown for unloaded containers.
+Trading checks funds separately.
 
 **Marketplace Snapshot**:
 A dated, sanitized public catalogue of the Storefronts and Shop Listings found

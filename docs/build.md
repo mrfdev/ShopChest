@@ -162,7 +162,9 @@ major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
 though those test classes were compiled with JDK 25. Inspect project classes
 separately from bundled third-party dependencies, whose bytecode may be older.
 
-See the [1.15.6 verification record](verification/shopchest-1156-2026-12-28.md)
+See the [1.16.1 verification record](verification/shopchest-1161-2026-12-29.md),
+[1.16.0 marketplace verification](verification/shopchest-1160-2026-12-29.md),
+[1.15.6 verification record](verification/shopchest-1156-2026-12-28.md)
 and [26.4.1 migration record](verification/paper-2641-2026-12-27.md) for the
 candidate history, test matrix and checksums. The [build 814 verification](verification/oracle-jdk-refresh-build-814-2026-11-17.md)
 records the earlier Oracle refresh.
@@ -199,8 +201,14 @@ Repeat both commands in separate new fixtures with the following options as need
 - Keep `--copper-lifecycle` and omit `--placeholderapi` and
   `--autosell-dependencies` together with its path to run the same copper and
   customer trades without those optional plugins.
-- Replace `--copper-lifecycle` with `--upgrade-from-828 "$PRIVATE_828_BUILD"`
-  for 1.15.5 or `--upgrade-from-820 "$PRIVATE_820_BUILD"` for 1.15.4.
+- For an upgrade, omit `--placeholderapi` and `--autosell-dependencies` and
+  replace `--copper-lifecycle` with one of these baseline options. Run each
+  applicable baseline separately against both Paper builds.
+  - `--upgrade-from-840 "$PRIVATE_840_BUILD"` for 1.16.0
+  - `--upgrade-from-831 "$PRIVATE_831_BUILD"` for 1.15.6
+  - `--upgrade-from-828 "$PRIVATE_828_BUILD"` for 1.15.5
+  - `--upgrade-from-820 "$PRIVATE_820_BUILD"` for 1.15.4
+
   Point it to the private archived `plugin/build` folder containing the exact
   archived plugin in `libs/` and the matching `PaperStableSmoke.jar` and
   `AdvertisingFairnessSmoke.jar` in `paper-smoke/`. The runner verifies all
@@ -210,14 +218,18 @@ Repeat both commands in separate new fixtures with the following options as need
   artifact twice and restores the old database and JAR from the disposable
   backup. The runner compares display and listing rows, advertising balances,
   opt-in choices, requests, passes, credit history and operator settings.
-  Build 828 already has the trade journal. The runner checks for its tables
-  before and after the upgrade, including rollback. No maintained data is copied.
+  Builds 828, 831 and 840 include the journal. Check the journal tables
+  across upgrade and rollback. The candidate must report schema 3 and
+  `age:unknown` for pre-existing shops, even after a second start. The
+  restored baseline must report schema 2. Use only disposable data.
 - For supplemental integration checks, replace `--copper-lifecycle` with
   `--protection-hooks "$PRIVATE_HOOKS"`. The private cache contains `90/` and
   `91/` with matching PlotSquared, Multiverse-Core and BentoBox plugins, a
   `libraries/` tree of BentoBox dependencies, and a `sha256.json` object mapping
-  relative input paths to SHA-256 values. The test only changes hook settings in
-  a fresh fixture, then rechecks the saved shops and profiles after restart.
+  relative input paths to SHA-256 values. In a fresh fixture the runner
+  creates a WorldGuard region containing only the first shop. It removes
+  that synthetic region, checks a cached result and both public profile
+  views, then restarts with hooks off and checks stored rows again.
 
 The runner accepts only the two approved digests and compares the boot log's
 server and API versions with the digest. Each healthy phase checks SQLite
@@ -227,6 +239,10 @@ suites compare shop rows, profiles and operator settings. The copper tests inclu
 inventory write with an actual Vault refund, a cancelled trade, stale sessions,
 an advertising lock, a duplicate click and confirmed partial-stack trades using
 the offhand. Unit tests cover provider rejection and ambiguous results.
+
+For a MySQL installation, also exercise a backup and restore with a separate
+disposable database. The [build 856 procedure](verification/shopchest-1161-2026-12-29.md#mysql-verification)
+describes the SQL checks. The standard runner verifies SQLite only.
 
 The runner resolves and validates installed Oracle JDK 27 independently. It
 accepts `ONE_MB_TEST_JAVA_HOME`, or an explicit `--java-home` installed-home

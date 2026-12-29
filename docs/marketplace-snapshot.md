@@ -13,6 +13,11 @@ Generating an export never publishes it. Staff must review the files and copy
 the approved snapshot into the documentation source before deploying the
 website.
 
+If a profile changes during capture, ShopChest cancels the export. Wait
+for the catalogue refresh and repeat the command. Confirm the new capture
+time on both files before reviewing them. Check for later moderation
+changes before publication.
+
 ## What the Snapshot Means
 
 The website is a dated directory, not a live stock promise. Its banner and

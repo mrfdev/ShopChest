@@ -123,7 +123,10 @@ When a future maintenance window is approved:
 
 ## Trade recovery
 
-The journal adds two prefixed tables without rewriting schema 2 shop rows.
+The journal uses two prefixed tables and remains independent of the
+schema 3 shop creation timestamp. A legacy shop with unknown age keeps
+its existing identity and holds. Verify the [upgrade and restore procedure](installation.md#updating)
+on matching backups before a rollout.
 `trade_receipts` stores a transaction UUID before any money or goods move.
 `trade_holds` prevents another journaled operation from reusing those resources.
 
@@ -140,6 +143,13 @@ refund, including restored inventory where a trade was reversed. `FINALIZED`
 means a verified purchase, sale or paid creation. Creation and removal fees
 do not appear in buy/sell history. The optional economy log does not control
 the journal.
+
+Staff with `shopchest.admin.trade` can inspect a full receipt UUID privately
+using `/shops admin trade <reference>`. Capture the state, stage, timestamps
+and holds for the incident record. The lookup never changes a receipt,
+unlocks an account, pays a refund or schedules a retry. The optional
+`/shops admin recent <player|uuid>` history can have gaps and cannot
+establish delivery.
 
 A crash or lost callback can leave `PENDING`. An ambiguous balance, refund or
 inventory write leaves `REVIEW`. Both hold the affected resources across restarts.

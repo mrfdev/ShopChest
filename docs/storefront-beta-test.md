@@ -69,6 +69,41 @@ Do not install these fixtures or test changes on the live server.
    displayed total with the receipt. Test short stock, space and funds.
    Verify sellers never see the owner's balance.
 
+### Owner dashboard and staff support
+
+Use disposable data. Keep separate results for keyboard and mouse, controller
+and touch. Record the client versions and input method for each pass.
+
+1. Give one owner a normal shop with 17 matching items in bundles of 8,
+   a full shop buying from customers, an empty shop, an admin shop and
+   an unloaded shop. Open `/shops menu dashboard` and compare the active,
+   full, restock, unchecked and complete bundle counts with the containers.
+   Check the attention list and Back from a filtered second page.
+2. With logging enabled, buy from the owner, sell to them and have them
+   buy elsewhere. Check Today, 7 days, 30 days, best seller by units and
+   per-shop history. Compare earned and spent totals from the owner's
+   perspective. Check server midnight, a short retention period and disabled
+   logging. Remove `shopchest.recent` while a page is loading and while
+   choosing a period. Financial data must remain private.
+3. Join or finish several purchases in a burst. Expect a single reminder
+   with a working attention link. Reconnect during cooldown. Repeat after
+   restocking, unloading and blocking the only qualifying shop before the
+   scan reaches it. No notice should consume cooldown in those cases.
+4. Move one of three Featured Listings to first place in the menu and
+   via `/shops profile featured primary <id>`. Check the remaining order.
+   With an old menu open, change the selection, suspend the profile or
+   remove the region. The stale action must fail. Confirm both the profile
+   header and details disappear when the last eligible shop is held.
+5. Give staff only `shopchest.admin.recent`. Check a Java name, a prefixed
+   Bedrock name, ambiguous and renamed records, an exact UUID and pagination.
+   Revoke the permission before the next page. Grant `shopchest.admin.trade`
+   separately and compare a read-only inspection with an existing receipt.
+   Confirm no money, items or holds change. Keep screenshots private.
+6. Combine owner, world, product, state and age filters on a multi-page
+   audit. Revisit a page within 60 seconds and compare order and counts.
+   Check `age:unknown` against an upgraded database and `age:newer-1d`
+   against a newly created shop. No filter should load a remote chunk.
+
 ## 1. Staff Setup
 
 1. Confirm WorldGuard contains region `shops` in world `general`, or change the

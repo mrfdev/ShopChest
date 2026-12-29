@@ -20,7 +20,7 @@ Defaults below come from `plugin.yml`. `true` means all players, and `op` means 
 | `shopchest.extend.other` | `op` | Extends another player's shop into a double chest. |
 | `shopchest.extend.protected` | `op` | Extends a shop into a protected location. |
 | `shopchest.external.bypass` | `op` | Bypasses an integrated plot, region, island, or claim denial when using a shop. |
-| `shopchest.recent` | `true` | Uses `/shops recent` to view the player's own recorded transaction history. |
+| `shopchest.recent` | `true` | Views personal and per-shop history and financial totals in the owner dashboard. Shop health remains available without this node. |
 | `shopchest.profile` | `true` | Creates, edits, and views public Storefront Profiles, scoped shop pages, Featured Listings, and the player's one Storefront Display. |
 | `shopchest.search` | `true` | Finds scoped buy and sell offers by exact material, held item, category and filters. |
 | `shopchest.advertise` | `true` | Purchases an Advertising Pass with exact captured tokens and previews, queues, checks, or cancels the player's storefront advertisement. |

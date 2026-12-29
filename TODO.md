@@ -4,8 +4,9 @@ This backlog tracks planned work for the 1MoreBlock ShopChest fork. The current
 Paper 26.2 and 26.3 instances are preserved as rollback material. The maintained
 test target is Paper 26.4.1 build 91 beta on installed Oracle JDK 27, with
 Oracle JDK 25 compilation and Java 25 bytecode. See
-[the 1.15.6 verification record](docs/verification/shopchest-1156-2026-12-28.md)
-for the local candidate and selected JDK updates. Resolve installed JDK paths on each
+the local verification records for [1.15.6](docs/verification/shopchest-1156-2026-12-28.md),
+[1.16.0](docs/verification/shopchest-1160-2026-12-29.md) and
+[1.16.1](docs/verification/shopchest-1161-2026-12-29.md). Resolve installed JDK paths on each
 invocation using [the build workflow](docs/build.md).
 
 The [2026-10-11 platform refresh](docs/verification/paper-26.3-stable-2026-10-11.md)
@@ -21,12 +22,13 @@ or intentionally shelved.
 
 ## Release roadmap
 
-- [ ] Implement the complete [1.16.0 marketplace](#1160--find-products-and-buyers)
+- [x] Implement the complete [1.16.0 marketplace](#1160--find-products-and-buyers)
   and [1.16.1 owner and staff](#1161--owner-dashboard-and-staff-support)
   checklists below on `codex/shopchest-1.15.6`. Keep the 1.15.6 build 831
   checkpoint available. Verify each feature with local fixtures and test
   upgrades and rollback on both supported Paper builds. Leave the branch
-  unmerged and the live server untouched.
+  unmerged and the live server untouched. Connected-client checks are
+  tracked separately below for promotion.
 
 ### 1.15.6 · Guided creation and everyday use
 
@@ -67,23 +69,32 @@ or intentionally shelved.
 
 ### 1.16.1 · Owner dashboard and staff support
 
-- [ ] Show active shops, restock and full counts, complete bundles remaining,
+- [x] Show active shops, restock and full counts, complete bundles remaining,
   earnings today and over seven days, and the best-selling item. Add a
   per-shop history shortcut and 7-day and 30-day statistics. Reuse the
   [owner statistics proposal](#approved-feature-proposals) and handle disabled
   logging and incomplete days explicitly.
-- [ ] Add configurable, combined low-stock reminders with a cooldown and
+- [x] Add configurable, combined low-stock reminders with a cooldown and
   direct access to the attention list. Exclude unloaded or unchecked shops.
-- [ ] Show owners why a listing is missing from public discovery. Add catalogue
+- [x] Show owners why a listing is missing from public discovery. Add catalogue
   readiness, refresh age and WorldGuard scope diagnostics to staff support.
-- [ ] Let owners make a Featured Listing primary in one action. Recheck
+- [x] Let owners make a Featured Listing primary in one action. Recheck
   eligibility and preserve the relative order of the other listings.
-- [ ] Implement [staff transaction history](#staff-and-diagnostics) and
+- [x] Implement [staff transaction history](#staff-and-diagnostics) and
   read-only `/shops admin trade <reference>` for authorized staff. Show the
   receipt state, stage, timestamp and holds privately. Keep manual recovery
   separate and never retry, unlock or refund from this view.
-- [ ] Add world, owner, product, state and age filters to the existing dry-run
+- [x] Add world, owner, product, state and age filters to the existing dry-run
   audit, using its bounded scans and immutable pages.
+
+### Before promotion
+
+- [ ] Complete the [owner and staff client scenarios](docs/storefront-beta-test.md#owner-dashboard-and-staff-support)
+  with real Java and Floodgate inputs. Verify tooltips, clicks, private
+  responses, permissions and combined reminder delivery.
+- [x] Exercise the schema 3 upgrade and backup restore on a disposable
+  [MySQL instance](docs/verification/shopchest-1161-2026-12-29.md#mysql-verification).
+  The deployment checklist still requires a backup of the installation itself.
 
 ### Later · Marketplace discovery
 
@@ -207,7 +218,7 @@ or intentionally shelved.
   useful maintenance commands.
 - [x] Add `/shops admin list <player>` to find every shop registered to a player.
   In-game staff retain click-to-teleport on the compact, stock-aware rows.
-- [ ] Add `/shops admin recent <player|uuid> [page]` so authorized staff can
+- [x] Add `/shops admin recent <player|uuid> [page]` so authorized staff can
   review another player's transaction history in game.
   - Reuse the `/shops recent` view from the target player's perspective,
     including their own purchases and sales, customer activity at their normal
@@ -601,11 +612,12 @@ or intentionally shelved.
     shadowed by a different loaded shop, and persisted records not active in
     the loaded runtime are advisory conflict/stale candidates. The audit never
     chooses a winner or claims that a record is safe to delete.
-  - Adds no database write, schema migration, stored field, PDC value, or
-    configuration setting and performs no chunk load, repair, or removal.
+  - The audit performs no writes, chunk loads, repairs or removals. Schema
+    3 stores the creation time for new shops separately. Old rows retain
+    an unknown age until there is authoritative evidence.
   - Rows contain staff-sensitive owner UUIDs, world names, and exact
     coordinates and must be reviewed or redacted before they are shared.
-- [ ] Add owner statistics for purchases, sales, earnings, and spending over a
+- [x] Add owner statistics for purchases, sales, earnings, and spending over a
   bounded configurable period, building on the existing economy log and its
   indexes.
 - [ ] Add recent seller leaderboards through `/shops top` and external
@@ -627,10 +639,11 @@ or intentionally shelved.
   - Aggregate asynchronously and serve placeholders from a bounded refreshed
     cache so frequent CMI hologram updates never perform database work or force
     chunks to load.
-- [ ] Improve staff maintenance with filters for owner, world, product, shop
-  state, and age, followed by explicit confirmed actions for selected invalid
-  shops.
-  - Keep database scans asynchronous and avoid bulk chunk loading.
+- [x] Filter the read-only staff audit by owner, world, product, state and
+  age. Keep database scans asynchronous and avoid bulk chunk loading.
+- [ ] Design explicit confirmed actions for selected invalid shops after
+  staff have reviewed the dry-run results. Preserve holds and require a
+  fresh check before changing any shop.
 
 ## Shelved future ideas
 

@@ -131,10 +131,11 @@ switch. See [the integration reference](https://docs.1moreblock.com/staff-refere
 
 ## Search or a Storefront Is Missing a Shop
 
-Start with `/shops list` and `/shops inspect` to confirm the registered shop and
-its trade direction. Public item search includes only a normal shop with a
-positive customer-buy price. It intentionally excludes admin shops and shops
-that only buy items from customers.
+Open the individual shop from **My shops** to read its discovery status.
+Check the direction and prices with `/shops inspect`. A plain search finds
+normal shops selling to customers. Use `/shops search sell diamond` to
+find shops paying customers for diamonds. Check for at least one full
+bundle of stock or matching room. Admin shops stay out of public search.
 
 With the default `MARKETPLACE` scope, confirm that the shop is in the exact
 configured world and inside the exact WorldGuard region ID. The default is
@@ -143,20 +144,38 @@ or the lookup fails. A staff-suspended storefront is excluded from profiles,
 search, advertising, and export; hiding only its text should leave eligible
 listings visible.
 
-`/shops search` takes an exact base material, not a fuzzy name. Use a key such
-as `stone_bricks` or `minecraft:stone_bricks`. A loaded matching shop is
-verified against its exact configured ItemStack variant and full bundle amount.
-A matching database-known shop in an unloaded chunk remains visible with
-`STOCK UNCHECKED`; its row confirms that the offer exists but does not claim
-that its unseen chest currently has stock. Visit the location to load the chunk
-and search again for a verified count. Confirmed out-of-stock shops are counted
-below the results, unavailable records are omitted, and no discovery command
-force-loads a chunk.
+Material keys such as `stone_bricks` or `minecraft:stone_bricks` include
+variants. Try `/shops search held` for the exact sample in your hand.
+Loaded shops check the configured variant and full bundle amount.
+`STOCK UNCHECKED` and `CAPACITY UNCHECKED` mean that a chunk needed
+for inspection is unloaded. Visit the location, then repeat the search
+for fresh totals. The original totals stay fixed while paging. A row can
+change when a container loads or become unavailable and disappear.
 
 The public catalogue warms up in bounded batches after startup or reload. If
 the command says it is warming, wait briefly and retry. Shop create/remove and
 profile moderation request a refresh; the periodic refresh also reconciles
-persisted changes.
+persisted changes. Check `/shops debug status` for readiness, last refresh,
+WorldGuard availability and truncation. The catalogue processes the first
+20,000 stored shops in ID order. A refresh alone cannot include a shop
+beyond that limit. Review the dry-run audit before planning maintenance.
+
+## Statistics or Reminders Are Missing
+
+Check `shopchest.recent` for financial access and `enable-economy-log`
+for new history. Earlier gaps cannot be reconstructed by enabling logging.
+The owner view includes only recorded customer trades at normal shops.
+Compare a single shop's history for the same dates in server time. Staff
+can use `/shops admin recent <player|uuid>` for personal purchases too.
+For a disputed payment, use `/shops admin trade <reference>` and keep
+the receipt and holds private. Follow the recovery procedure before
+taking any action.
+
+Reminders require both `enable-vendor-messages` and
+`owner-dashboard.low-stock-reminders`. After joining or selling stock,
+wait for the delayed scan. It skips unloaded, blocked and held shops.
+One message covers all low-stock shops during the owner cooldown. Open
+`/shops menu attention` at any time for the current list.
 
 ## Storefront Profile Text Is Rejected
 

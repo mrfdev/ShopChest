@@ -18,10 +18,9 @@ a Nether Star for the server's `/menu`, and a Barrier to close.
 Gold lines in item lore highlight click instructions; ordinary details stay gray.
 
 Click one of your shops to see its product, bundle prices, location and stock.
-Shops in unloaded chunks are labelled unchecked rather than guessed to be empty. The attention
-view highlights out-of-stock shops, full containers, unavailable containers
-and blocked display space. These are observations when the page opens; refresh
-or reopen it after restocking. Viewing a menu does not load remote chunks.
+Shops in unloaded chunks are labelled unchecked. **Needs attention**
+highlights low stock, full or unavailable containers, trade holds and
+blocked display space. Refresh or reopen the page after restocking. Viewing a menu does not load remote chunks.
 The back arrow on shop details returns to the same page and filter, even
 after a refresh, a price change or a change of orientation. Your head always
 returns to the dashboard.
@@ -32,8 +31,9 @@ choose a fixed compass direction or automatic facing.
 Other players see information without those controls. Existing shop commands
 remain available, and their permission and ownership requirements still apply.
 
-Discover shops accepts a product name through private chat input and opens the
-existing clickable search results in chat.
+**Discover shops** helps you compare what you can buy or sell. Browse
+categories, search for your exact held item or enter a name privately.
+Results open in chat.
 
 Storefront settings show the current name, advertisement line, description,
 directions, Featured Listings and Storefront Display. These profile fields
@@ -50,6 +50,29 @@ Staff with relevant permissions also see an administration button. It is hidden
 from ordinary players, and each staff action checks its own permission.
 Left-click controls with an empty cursor. Menu icons cannot be taken, moved,
 swapped or used as storage.
+
+## Owner Dashboard
+
+Choose **Owner dashboard** in `/shops`, or type `/shops menu dashboard`.
+The chest shows active normal shops and complete bundles remaining.
+A loaded, unobstructed shop counts as active when it has stock or space
+for at least one enabled direction. Payment is checked at trade time.
+A shop can be both active and low on stock.
+
+- **Needs attention** opens `/shops menu attention`. By default, two or
+  fewer complete bundles trigger a restock flag. After login or a sale
+  you may get a combined reminder. Click it to see the shops to check.
+- Open a shop to see how many complete bundles remain. If it is missing from
+  search, check the discovery message, its prices, its stock and free space.
+  Choose **History for shop** to see trades at that shop alone.
+- Choose **Today**, **7 days** or **30 days** for your normal shops' sales,
+  purchases, income, spending and net amount. The best seller is the
+  recorded product name with the most units sold. An extra period may
+  appear if the server uses a different default.
+- All periods include today so far in server time. Only recorded trades
+  count. Logging gaps and deleted records can leave a period incomplete.
+  The page warns when logging is disabled. Your personal shopping at
+  other stores appears separately under `/shops recent`.
 
 ## Quick Start
 
@@ -231,7 +254,7 @@ location when you need the shop ID.
 
 When you browse your own storefront's shop pages, each row shows its shop ID.
 Eligible Customer-Buy Offers include a clickable Feature action, while current
-Featured Listings include a Remove action. The grey
+Featured Listings include Remove and, for later selections, Make primary. The grey
 `/shops profile featured add <shop-id>` prompt opens this picker, and pressing
 Tab after `/shops profile featured add ` suggests your eligible shop IDs.
 
@@ -270,23 +293,27 @@ listing:
 /shops profile shopowner 00000000-0000-0000-0000-000000000000
 ```
 
-The overview summarizes how many public shops sell to players and buy from
-players. Customer-Buy Offers show stock; Customer-Sell Offers show whether the
-container has room for at least one complete exact bundle, is full, unchecked,
-or unavailable. Shop pages show each direction separately with its price and
-current stock or capacity state.
+The overview counts your public shops that sell to players and those that
+buy from players. Unavailable shops and shops on a trade hold stay out of
+public profiles. If none qualify, your profile stays private. Each shop page
+shows the price for each direction. When you buy, check the stock. When
+you sell, look for room for at least one matching bundle. An unchecked
+container still needs a capacity check.
 
 Choose up to three ordered Featured Listings for advertising. `/shops list`
 shows each owned shop's `#ID`:
 
 ```text
 /shops profile featured add 123
+/shops profile featured add 456
+/shops profile featured primary 456
 /shops profile featured remove 123
 /shops profile featured clear
 ```
 
-The first Featured Listing is the primary advertised product; the next two can
-support it. Only your eligible normal shops that sell to customers can be
+The first Featured Listing is the primary advertised product. Choose
+**Make primary** on another selection to move it to the front and keep the
+other two in order. The primary shop needs stock before an ad can run. Only your eligible normal shops that sell to customers can be
 featured. Remove a field without affecting the others with, for example,
 `/shops profile clear description`.
 
@@ -419,7 +446,7 @@ follow the status message before attempting another purchase.
 - `/shops profile shopowner <player|uuid> [shops [page]]` - View another seller's Storefront Profile and scoped public shops; player names are suggested after `shopowner`.
 - `/shops profile set <name|advertisement|description|location> <text>` - Set one public profile field.
 - `/shops profile clear <field>` - Clear one public profile field.
-- `/shops profile featured <add|remove> <shop-id>` - Manage up to three ordered Featured Listings; use `featured clear` to remove all.
+- `/shops profile featured <add|remove|primary> <shop-id>` - Manage up to three ordered Featured Listings. Use `featured clear` to remove all.
 - `/shops profile display <create|remove|status>` - Place, remove, or inspect your one persistent Ender Chest-anchored Storefront Display.
 - `/shops advertise` - Open the Advertising Pass, preview, and queue dashboard.
 - `/shops advertise status` - Show the active pass, remaining broadcasts, cooldown, and open request.

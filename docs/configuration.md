@@ -131,6 +131,16 @@ chunk or the other half of a double chest is unloaded.
 These settings apply to new requests after a successful configuration edit.
 Reports use `enable-economy-log` and the retained history. A shorter
 `cleanup-economy-log-days` period limits the records that remain available.
+Each report scans at most the newest 100,000 eligible records from the
+last 30 calendar days and flags truncation or invalid rows. The best
+seller groups sales by recorded product name and counts units. Customer
+activity at other shops, owner self-trades and admin shops are excluded.
+
+The reminder checks loaded shops five seconds after a request at normal
+tick speed. The first verified low-stock shop prompts one message linking
+to the current attention list. A held, blocked, unloaded or missing
+container cannot trigger it. Only delivery starts the cooldown, which
+lasts across reconnects and resets when the server restarts.
 
 ### Storefront Advertising
 
