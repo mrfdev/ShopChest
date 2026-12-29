@@ -9,6 +9,8 @@
 - The export checks membership again at capture time, including in `GLOBAL`
   discovery mode. If the region is unavailable, the command keeps both
   previous files and tells staff what to check.
+- See the [build 857 verification](docs/verification/marketplace-export-857-2026-12-29.md) for the
+  artifact checksum and results on Paper builds 90 and 91.
 
 ### Compatibility
 
