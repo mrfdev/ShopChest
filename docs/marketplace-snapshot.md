@@ -16,8 +16,9 @@ website.
 ## What the Snapshot Means
 
 The website shows the offers found at capture time. Keep the date, time
-zone and stock warning visible. A read-only capture shows `UNCHECKED`
-for every listing because it does not inspect shop inventories. That label
+zone and stock warning visible. The 29 December 2026 snapshot at 10:28 CET was exported
+by build 857 from an isolated copy of the shop records. All 417 offers show
+`UNCHECKED` because the export did not open live inventories. That label
 says nothing about whether the item has sold out.
 
 Players should use `/shops search <item>` in game for a fresher stock check.
@@ -83,7 +84,17 @@ its capture details and zero-listing outcome are still reviewable.
 The two files should always come from the same export. Do not publish only one
 side of the pair or combine files captured at different times.
 
-## Read-only capture on 29 December 2026
+## Build 857 capture on 29 December 2026
+
+At 10:28 CET the standard command ran on an isolated Paper 26.4.1 instance
+with the protection hook off and global discovery. The configured WorldGuard
+region matched the server boundary. The export included 417 offers for 273
+materials from 30 owners. An independent database query confirmed the count.
+All listings matched the earlier review except for 119 item display names,
+including enchantments and custom labels. The JSON and CSV were reviewed
+together. The running game server still used build 820 during this capture.
+
+## Earlier read-only capture on 29 December 2026
 
 On the installed 1.15.4 build, the standard command found no candidates
 because WorldGuard integration was disabled. The reviewed capture used the
