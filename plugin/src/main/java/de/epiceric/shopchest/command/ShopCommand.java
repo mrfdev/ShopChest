@@ -58,7 +58,7 @@ public class ShopCommand {
         addSubCommand(new ShopSubCommand("menu", true, executor, tabCompleter) {
             @Override
             public String getHelpMessage(CommandSender sender) {
-                return "§6/" + name + " menu §7- Open your shops, sales, settings and help";
+                return "§6/" + name + " menu [dashboard|attention] §7- Open your shops, sales, settings and help";
             }
         });
 
@@ -188,6 +188,8 @@ public class ShopCommand {
             @Override
             public String getHelpMessage(CommandSender sender) {
                 if (sender.hasPermission(Permissions.ADMIN_LIST)
+                        || sender.hasPermission(Permissions.ADMIN_RECENT)
+                        || sender.hasPermission(Permissions.ADMIN_TRADE)
                         || sender.hasPermission(Permissions.ADMIN_AUDIT)
                         || sender.hasPermission(Permissions.ADMIN_DEBUG)
                         || sender.hasPermission(Permissions.ADMIN_STOREFRONT)

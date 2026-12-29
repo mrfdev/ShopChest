@@ -37,6 +37,14 @@ public final class ShopMenuAdmin {
         command(page, player, 16, Material.GOLD_NUGGET, "Advertising currency status", Permissions.ADMIN_ADVERTISE,
                 List.of("Inspect the saved token template.", "This does not capture or replace tokens."),
                 "admin", "advertise", "currency", "status");
+        if (player.hasPermission(Permissions.ADMIN_RECENT))
+            page.button(20, Material.CLOCK, "Player transaction history", List.of(
+                    "Enter a player name or server UUID privately.", "View trades from that player's perspective."),
+                    viewer -> menus.promptStaffLookup(viewer, false));
+        if (player.hasPermission(Permissions.ADMIN_TRADE))
+            page.button(24, Material.WRITABLE_BOOK, "Check a trade receipt", List.of(
+                    "Enter a full receipt UUID privately.", "Read its state, stage and holds."),
+                    viewer -> menus.promptStaffLookup(viewer, true));
         if (player.hasPermission(Permissions.CONFIG)) {
             toggle(page, 28, Material.FIREWORK_ROCKET, "Advertising", "advertising.enabled", () -> Config.advertisingEnabled);
             toggle(page, 30, Material.ENDER_EYE, "Display particles", "storefront-display.particles.enabled", () -> Config.storefrontDisplayParticlesEnabled);
@@ -127,6 +135,8 @@ public final class ShopMenuAdmin {
                 command(page, player, 30, Material.CHEST, "List this player's shops", Permissions.ADMIN_LIST,
                         List.of("Includes saved shops in unloaded chunks.", "Results and teleport links open in chat."),
                         "admin", "list", owner.toString());
+                command(page, player, 31, Material.CLOCK, "Player transaction history", Permissions.ADMIN_RECENT,
+                        List.of("See recorded activity from this player's perspective."), "admin", "recent", owner.toString());
                 command(page, player, 32, Material.SPYGLASS, "Audit this player's shops", Permissions.ADMIN_AUDIT,
                         List.of("Read-only persisted shop audit.", "Results open in chat."), "admin", "audit", owner.toString());
                 page.button(46, Material.ARROW, "Back to player storefronts", List.of(), viewer -> openProfiles(viewer, 1));
@@ -167,6 +177,7 @@ public final class ShopMenuAdmin {
 
     private boolean allowed(Player player) {
         return player.hasPermission(Permissions.ADMIN_LIST) || player.hasPermission(Permissions.ADMIN_AUDIT)
+                || player.hasPermission(Permissions.ADMIN_RECENT) || player.hasPermission(Permissions.ADMIN_TRADE)
                 || player.hasPermission(Permissions.ADMIN_DEBUG) || player.hasPermission(Permissions.ADMIN_STOREFRONT)
                 || player.hasPermission(Permissions.ADMIN_ADVERTISE) || player.hasPermission(Permissions.ADMIN_EXPORT)
                 || player.hasPermission(Permissions.CONFIG);

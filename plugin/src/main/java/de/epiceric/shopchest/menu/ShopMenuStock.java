@@ -15,7 +15,7 @@ import java.util.List;
 
 /** Read-only inventory observation, never loading a world or a container partner chunk. */
 record ShopMenuStock(State state, int amount, boolean full, boolean blocked) {
-    enum State { AVAILABLE, OUT_OF_STOCK, NOT_SOLD, UNLIMITED, UNCHECKED, UNAVAILABLE, INCOMPATIBLE }
+    enum State { AVAILABLE, OUT_OF_STOCK, NOT_SOLD, UNLIMITED, UNCHECKED, UNAVAILABLE, INCOMPATIBLE, HELD }
 
     static ShopMenuStock inspect(ShopChest plugin, Shop shop) {
         Location location = shop.getLocation();
@@ -24,6 +24,8 @@ record ShopMenuStock(State state, int amount, boolean full, boolean blocked) {
         if (!world.isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4)) {
             return unknown(State.UNCHECKED);
         }
+        if (shop.hasId() && plugin.getShopDatabase().isShopHeld(shop.getID())) return unknown(State.HELD);
+        if (shop.hasId() && !shop.equals(plugin.getShopUtils().getShop(location))) return unknown(State.UNAVAILABLE);
         Block block = world.getBlockAt(location.getBlockX(), location.getBlockY(), location.getBlockZ());
         if (block.getBlockData() instanceof Chest chest && chest.getType() != Chest.Type.SINGLE) {
             BlockFace partner = switch (chest.getFacing()) {
@@ -58,12 +60,26 @@ record ShopMenuStock(State state, int amount, boolean full, boolean blocked) {
         return new ShopMenuStock(state, Math.max(0, inventory.stock()), sell > 0 && inventory.freeSpace() < required, blocked);
     }
 
-    private static ShopMenuStock unknown(State state) {
+    static ShopMenuStock unknown(State state) {
         return new ShopMenuStock(state, 0, false, false);
     }
 
+    int completeBundles(int bundleSize) {
+        return bundleSize > 0 && state == State.AVAILABLE ? amount / bundleSize : 0;
+    }
+
+    boolean lowStock(int bundleSize, int threshold) {
+        return !blocked && bundleSize > 0 && (state == State.AVAILABLE || state == State.OUT_OF_STOCK)
+                && completeBundles(bundleSize) <= threshold;
+    }
+
+    boolean active(boolean buysFromCustomers) {
+        return !blocked && (state == State.AVAILABLE || buysFromCustomers && !full
+                && (state == State.OUT_OF_STOCK || state == State.NOT_SOLD));
+    }
+
     boolean needsAttention() {
-        return state == State.OUT_OF_STOCK || state == State.UNAVAILABLE || state == State.INCOMPATIBLE || full || blocked;
+        return state == State.OUT_OF_STOCK || state == State.UNAVAILABLE || state == State.INCOMPATIBLE || state == State.HELD || full || blocked;
     }
 
     List<String> lines() {
@@ -76,6 +92,7 @@ record ShopMenuStock(State state, int amount, boolean full, boolean blocked) {
             case UNCHECKED -> "Stock unchecked: chunk is unloaded";
             case UNAVAILABLE -> "Shop container is unavailable";
             case INCOMPATIBLE -> Utils.SHULKER_SHOP_HINT;
+            case HELD -> "Trade on hold. Ask staff to review the receipt.";
         });
         if (full) lines.add("Full: no space for a customer-sell bundle");
         if (blocked) lines.add("Display space is blocked");

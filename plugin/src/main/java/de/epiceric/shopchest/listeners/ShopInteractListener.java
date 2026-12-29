@@ -837,6 +837,7 @@ public class ShopInteractListener implements Listener {
                 TradeFeedback.success(player, shop);
             }
             if (!receipt.admin()) {
+                if (buying) plugin.getShopMenu().requestLowStockReminder(receipt.vendor());
                 notifyVendor(shop, receipt.vendorName(), buying ? Message.SOMEONE_BOUGHT : Message.SOMEONE_SOLD,
                         quantity, item, price, new Replacement(Placeholder.PLAYER, receipt.customerName()));
             }

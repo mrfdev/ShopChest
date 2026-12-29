@@ -34,6 +34,12 @@ final class StorefrontCommandComponents {
                         "/" + commandName + " profile featured add " + shopId));
     }
 
+    static Component primaryFeaturedAction(String commandName, int shopId) {
+        return Component.text("[Make primary]", NamedTextColor.AQUA)
+                .hoverEvent(HoverEvent.showText(Component.text("Move this listing to the front of your storefront")))
+                .clickEvent(ClickEvent.runCommand("/" + commandName + " profile featured primary " + shopId));
+    }
+
     static Component removeFeaturedAction(String commandName, int shopId) {
         return Component.text("[Remove]", NamedTextColor.RED)
                 .hoverEvent(HoverEvent.showText(Component.text(

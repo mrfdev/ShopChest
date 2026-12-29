@@ -119,6 +119,19 @@ count changes are announced. Search performs a bounded live stock and capacity i
 of already-loaded containers. A result can therefore be `UNCHECKED` when its
 chunk or the other half of a double chest is unloaded.
 
+### Owner dashboard
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `owner-dashboard.statistics-days` | `7` | Initially selected period, 1 to 30 calendar days including today. Today, 7 and 30 days remain available. |
+| `owner-dashboard.low-stock-reminders` | `true` | Combine reminders to online owners after login or a finalized customer purchase. Requires `enable-vendor-messages`. |
+| `owner-dashboard.low-stock-bundles` | `2` | Flag normal shops at or below this many complete bundles, 0 to 64. Zero means out of stock. |
+| `owner-dashboard.cooldown-minutes` | `60` | Per-owner reminder cooldown, 1 to 1440 minutes. Reconnecting preserves the cooldown during the server run. |
+
+These settings apply to new requests after a successful configuration edit.
+Reports use `enable-economy-log` and the retained history. A shorter
+`cleanup-economy-log-days` period limits the records that remain available.
+
 ### Storefront Advertising
 
 Advertising Passes are durable database records. The advertising currency is

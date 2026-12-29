@@ -10,8 +10,14 @@ import java.util.Set;
 public record ShopAuditFinding(
         ShopAuditRecord record,
         Inspection inspection,
-        Set<ShopAuditIssue> issues
+        Set<ShopAuditIssue> issues,
+        String material,
+        Long ageDays
 ) {
+    public ShopAuditFinding(ShopAuditRecord record, Inspection inspection, Set<ShopAuditIssue> issues) {
+        this(record, inspection, issues, null, null);
+    }
+
 
     public ShopAuditFinding {
         if (record == null || inspection == null || issues == null) {

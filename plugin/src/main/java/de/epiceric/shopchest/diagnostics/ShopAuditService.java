@@ -54,7 +54,7 @@ public final class ShopAuditService {
 
     public void inspect(
             List<ShopAuditRecord> records,
-            UUID ownerFilter,
+            ShopAuditFilter filter,
             Consumer<ShopAuditReport> completion,
             Consumer<Throwable> failure
     ) {
@@ -70,7 +70,7 @@ public final class ShopAuditService {
                     Bukkit.getScheduler().runTask(plugin, () -> inspectPrepared(
                             snapshot,
                             storedLocationConflicts,
-                            ownerFilter,
+                            filter,
                             completion,
                             failure));
                 } catch (RuntimeException exception) {
@@ -83,10 +83,11 @@ public final class ShopAuditService {
     private void inspectPrepared(
             List<ShopAuditRecord> snapshot,
             Set<Long> storedLocationConflicts,
-            UUID ownerFilter,
+            ShopAuditFilter filter,
             Consumer<ShopAuditReport> completion,
             Consumer<Throwable> failure
     ) {
+        final long capturedAt = System.currentTimeMillis();
         final List<MutableFinding> inspected = new ArrayList<>(snapshot.size());
         final Map<PhysicalContainerKey, MutableFinding> firstByContainer = new HashMap<>();
         final List<ShopAuditFinding> selected = new ArrayList<>();
@@ -108,9 +109,11 @@ public final class ShopAuditService {
                                 && (processed == 0 || System.nanoTime() < deadline)) {
                             processed++;
                             final ShopAuditRecord record = snapshot.get(index++);
+                            final String material = productMaterial(record.product());
                             final MutableFinding finding = inspectRecord(
-                                    record,
+                                    record.withoutProduct(), material != null,
                                     storedLocationConflicts.contains(record.rowNumber()));
+                            finding.material = material;
                             inspected.add(finding);
                             registerPhysicalContainer(finding, firstByContainer);
                         }
@@ -126,9 +129,9 @@ public final class ShopAuditService {
                             && (processed == 0 || System.nanoTime() < deadline)) {
                         processed++;
                         final MutableFinding mutableFinding = inspected.get(index++);
-                        if (ownerFilter == null
-                                || ownerMatches(mutableFinding.record.vendor(), ownerFilter)) {
-                            final ShopAuditFinding finding = mutableFinding.toFinding();
+                        final ShopAuditFinding finding = mutableFinding.toFinding(capturedAt);
+                        // Filter after both conflict passes so hidden siblings cannot mask a duplicate.
+                        if (filter.matches(finding)) {
                             selected.add(finding);
                             if (finding.needsReview()) {
                                 selectedReview.add(finding);
@@ -154,10 +157,10 @@ public final class ShopAuditService {
     }
 
     private MutableFinding inspectRecord(
-            ShopAuditRecord record,
+            ShopAuditRecord record, boolean validProduct,
             boolean storedLocationConflict
     ) {
-        final EnumSet<ShopAuditIssue> issues = intrinsicIssues(record);
+        final EnumSet<ShopAuditIssue> issues = intrinsicIssues(record, validProduct);
         if (storedLocationConflict) {
             issues.add(ShopAuditIssue.CONFLICTING_RECORD);
         }
@@ -278,7 +281,7 @@ public final class ShopAuditService {
         }
     }
 
-    private EnumSet<ShopAuditIssue> intrinsicIssues(ShopAuditRecord record) {
+    private EnumSet<ShopAuditIssue> intrinsicIssues(ShopAuditRecord record, boolean validProduct) {
         final EnumSet<ShopAuditIssue> issues = EnumSet.noneOf(ShopAuditIssue.class);
         final Integer id = record.parsedId();
         if (id == null || id <= 0) {
@@ -293,7 +296,7 @@ public final class ShopAuditService {
         if (!hasValidTerms(record)) {
             issues.add(ShopAuditIssue.INVALID_TERMS);
         }
-        if (!hasValidProduct(record.product())) {
+        if (!validProduct) {
             issues.add(ShopAuditIssue.INVALID_PRODUCT);
         }
         return issues;
@@ -314,11 +317,11 @@ public final class ShopAuditService {
                 && (buyPrice > 0 || sellPrice > 0);
     }
 
-    private boolean hasValidProduct(String encodedProduct) {
+    private String productMaterial(String encodedProduct) {
         if (encodedProduct == null
                 || encodedProduct.isBlank()
                 || encodedProduct.length() > MAX_ENCODED_PRODUCT_LENGTH) {
-            return false;
+            return null;
         }
         try {
             final byte[] decoded = Base64.getDecoder().decode(encodedProduct);
@@ -327,9 +330,10 @@ public final class ShopAuditService {
             final ItemStack itemStack = configuration.getItemStack("i", null);
             return itemStack != null
                     && !itemStack.getType().isAir()
-                    && itemStack.getType().isItem();
+                    && itemStack.getType().isItem()
+                    ? itemStack.getType().name().toLowerCase(java.util.Locale.ROOT) : null;
         } catch (InvalidConfigurationException | RuntimeException ignored) {
-            return false;
+            return null;
         }
     }
 
@@ -428,11 +432,6 @@ public final class ShopAuditService {
         }
     }
 
-    private boolean ownerMatches(String storedOwner, UUID ownerFilter) {
-        return storedOwner != null
-                && storedOwner.equalsIgnoreCase(ownerFilter.toString());
-    }
-
     private boolean isCanonicalUuid(String value) {
         if (value == null) {
             return false;
@@ -462,6 +461,7 @@ public final class ShopAuditService {
         private final ShopAuditFinding.Inspection inspection;
         private final EnumSet<ShopAuditIssue> issues;
         private final PhysicalContainerKey physicalKey;
+        private String material;
 
         private MutableFinding(
                 ShopAuditRecord record,
@@ -475,8 +475,8 @@ public final class ShopAuditService {
             this.physicalKey = physicalKey;
         }
 
-        private ShopAuditFinding toFinding() {
-            return new ShopAuditFinding(record, inspection, issues);
+        private ShopAuditFinding toFinding(long capturedAt) {
+            return new ShopAuditFinding(record, inspection, issues, material, record.ageDays(capturedAt));
         }
     }
 }

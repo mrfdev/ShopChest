@@ -273,7 +273,9 @@ public record ConfigEdit(String property, Object value, String displayValue) {
             case "advertising.pass-days" -> range(value, 1, 90);
             case "advertising.broadcasts-per-pass" -> range(value, 1, 30);
             case "advertising.owner-cooldown-hours", "advertising.request-ttl-hours" -> range(value, 1, 168);
-            case "advertising.global-cooldown-minutes" -> range(value, 1, 1440);
+            case "advertising.global-cooldown-minutes", "owner-dashboard.cooldown-minutes" -> range(value, 1, 1440);
+            case "owner-dashboard.low-stock-bundles" -> range(value, 0, 64);
+            case "owner-dashboard.statistics-days" -> range(value, 1, 30);
             case "advertising.minimum-online-players" -> range(value, 1, 1000);
             case "shop-limits.default" -> range(value, -1, Integer.MAX_VALUE);
             default -> {

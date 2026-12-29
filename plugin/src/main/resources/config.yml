@@ -73,6 +73,16 @@ enable-economy-log: false
 # Set this to 0 to disable this feature.
 cleanup-economy-log-days: 30
 
+# Owner reports use local calendar days, including today. Choose 1 to 30 days.
+# Remind online vendors after login or a sale. Only checked, loaded normal shops
+# with at most this many complete bundles count. Zero means out of stock only.
+# Reminders also respect enable-vendor-messages. Cooldown is per owner, 1 to 1440 minutes.
+owner-dashboard:
+  statistics-days: 7
+  low-stock-reminders: true
+  low-stock-bundles: 2
+  cooldown-minutes: 60
+
 # Set whether a debug log file should be created.
 # The file may get large! Please enable this setting when reporting issues.
 enable-debug-log: false
@@ -278,7 +288,7 @@ cmi-worth-price-warning:
   low-multiplier: 0.50
   high-multiplier: 20.00
 
-# Public discovery is limited to normal customer-buy shops. MARKETPLACE mode
+# Public discovery lists normal shops in the requested direction. MARKETPLACE mode
 # discloses coordinates only for shops inside the named WorldGuard region in
 # the named world. Set location-scope to GLOBAL to include eligible shops in
 # every world; ordinary player results still never provide teleport actions.

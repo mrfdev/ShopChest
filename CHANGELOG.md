@@ -1,5 +1,16 @@
 # ShopChest changelog
 
+## 1.16.1-SNAPSHOT · Owner dashboard and staff support · local candidate
+
+- Check active shops, complete bundles, restock needs, full containers,
+  earnings, spending and the best-selling item. Open one shop's history.
+- Combine low-stock reminders, explain missing discovery results and make
+  an existing Featured Listing primary in one action.
+- Inspect private player history and trade receipts with separate staff
+  permissions. Check catalogue refresh age and WorldGuard scope in diagnostics.
+- Filter dry-run audits by owner, world, product, state and age. Schema 3
+  stores the creation time for new shops. Existing dates remain unknown.
+
 ## 1.16.0-SNAPSHOT · Find products and buyers · local candidate
 
 - Choose **I want to buy** or **I want to sell** in Discover shops. Browse

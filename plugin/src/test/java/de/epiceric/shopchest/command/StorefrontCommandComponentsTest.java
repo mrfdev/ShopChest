@@ -47,6 +47,9 @@ class StorefrontCommandComponentsTest {
                 StorefrontCommandComponents.addFeaturedAction("shops", 31),
                 "/shops profile featured add 31");
         assertRunCommand(
+                StorefrontCommandComponents.primaryFeaturedAction("market", 31),
+                "/market profile featured primary 31");
+        assertRunCommand(
                 StorefrontCommandComponents.removeFeaturedAction("shops", 31),
                 "/shops profile featured remove 31");
     }

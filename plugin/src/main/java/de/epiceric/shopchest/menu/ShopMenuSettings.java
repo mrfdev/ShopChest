@@ -26,7 +26,7 @@ import java.util.Optional;
 
 /** Owner-level profile settings remain separate from each container shop's trade terms. */
 public final class ShopMenuSettings {
-    private static final int[] CONTENT = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
+    private static final int[] CONTENT = {19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
     private final ShopChest plugin;
     private final ShopMenuController menus;
     private final ShopMenuTextInput input;
@@ -166,6 +166,17 @@ public final class ShopMenuSettings {
                 page.getInventory().setItem(22, null);
                 if (ids.isEmpty()) page.item(22, Material.BOOK, "No eligible shops", List.of(
                         "A normal public shop needs a customer-buy offer.", "Set a buy price and check the marketplace scope."));
+                page.item(10, Material.NETHER_STAR, "Primary listing", selected.isEmpty()
+                        ? List.of("Feature a shop below to select it.")
+                        : List.of("Shop #" + selected.getFirst(), "Used first for your ads."));
+                for (int i = 1; i < selected.size(); i++) {
+                    int id = selected.get(i);
+                    var candidate = entries.stream().filter(row -> row.shopId() == id).findFirst().orElse(null);
+                    if (candidate == null || !plugin.getPublicCatalogue().isCurrentListing(candidate)) continue;
+                    page.button(10 + 3 * i, Material.GOLD_INGOT, "Make #" + id + " primary",
+                            List.of("Move this shop to first place.", "Keep the other listings in order."),
+                            viewer -> changeFeatured(viewer, page, selected, id, true, number));
+                }
                 for (int offset = 0; offset < CONTENT.length; offset++) {
                     final int index = (number - 1) * CONTENT.length + offset;
                     if (index >= ids.size()) break;
@@ -185,12 +196,8 @@ public final class ShopMenuSettings {
                     lore.add(position >= 0 ? "Click to remove from Featured Listings." : "Click to feature this shop.");
                     lore.add("Selected: " + selected.size() + "/3");
                     page.button(CONTENT[offset], entry == null ? Material.BARRIER : entry.material(),
-                            "Shop #" + id + " • " + state, lore, viewer -> {
-                        page.lock();
-                        plugin.getShopCommand().profileMenuActions().toggleMenuFeatured(viewer, id, () -> {
-                            if (menus.isCurrent(viewer, page)) openFeatured(viewer, number);
-                        });
-                    });
+                            "Shop #" + id + " • " + state, lore,
+                            viewer -> changeFeatured(viewer, page, selected, id, false, number));
                 }
                 page.button(46, Material.ARROW, "Back to settings", List.of(), ShopMenuSettings.this::open);
                 if (number > 1) page.button(48, Material.ARROW, "Previous page", List.of(), viewer -> openFeatured(viewer, number - 1));
@@ -199,6 +206,18 @@ public final class ShopMenuSettings {
             }
             @Override public void onError(Throwable throwable) { error(player, page, throwable); }
         });
+    }
+
+    private void changeFeatured(Player viewer, MenuSession page, List<Integer> selected, int id,
+                                boolean primary, int number) {
+        if (!menus.isCurrent(viewer, page) || !allowed(viewer)) return;
+        page.lock();
+        plugin.getShopCommand().profileMenuActions().editMenuFeatured(viewer, id, selected, primary,
+                () -> menus.isCurrent(viewer, page), () -> {
+                    if (!menus.isCurrent(viewer, page)) return;
+                    if (allowed(viewer)) openFeatured(viewer, number);
+                    else menus.openHome(viewer);
+                });
     }
 
     public void editShopTerms(Player player, Shop shop, String field) {
@@ -234,6 +253,15 @@ public final class ShopMenuSettings {
                         returnToShop.run();
                     }
                 }, returnToShop);
+    }
+
+    void promptStaffLookup(Player player, boolean receipt, Runnable back) {
+        String permission = receipt ? Permissions.ADMIN_TRADE : Permissions.ADMIN_RECENT;
+        if (!player.hasPermission(permission)) return;
+        input.begin(player, receipt ? "the full receipt UUID" : "a cached player name or UUID", 36, text -> {
+            if (player.isOnline() && player.hasPermission(permission))
+                plugin.getShopCommand().executeMenuAction(player, "admin", receipt ? "trade" : "recent", text.strip());
+        }, back);
     }
 
     void promptSearch(Player player, Direction direction) {

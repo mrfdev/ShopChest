@@ -94,6 +94,19 @@ public abstract class Database {
         }
     }
 
+    /** Schema 3 is additive. A row predating timestamp capture must keep an unknown age. */
+    static void ensureShopCreationTime(Connection connection, String table) throws SQLException {
+        if (!table.matches("[a-zA-Z0-9_-]+")) throw new IllegalArgumentException("Invalid shop table");
+        try (var query = connection.createStatement()) {
+            try (var rows = query.executeQuery("SELECT * FROM `" + table + "` WHERE 1=0")) {
+                var metadata = rows.getMetaData();
+                for (int i = 1; i <= metadata.getColumnCount(); i++)
+                    if (metadata.getColumnName(i).equalsIgnoreCase("created_ms")) return;
+            }
+            query.executeUpdate("ALTER TABLE `" + table + "` ADD COLUMN created_ms BIGINT NULL");
+        }
+    }
+
     private boolean update() throws SQLException {
         String queryGetTable = getQueryGetTable();
 
@@ -158,7 +171,9 @@ public abstract class Database {
                         is.setAmount(1);
                         String product = Utils.encode(is);
                         
-                        String insertQuery = "INSERT INTO " + tableShops + " SELECT id,vendor,?,?,world,x,y,z,buyprice,sellprice,shoptype FROM backup_shops WHERE id = ?";
+                        String insertQuery = "INSERT INTO " + tableShops
+                                + " (id,vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype)"
+                                + " SELECT id,vendor,?,?,world,x,y,z,buyprice,sellprice,shoptype FROM backup_shops WHERE id = ?";
                         try (PreparedStatement ps = con.prepareStatement(insertQuery)) {
                             ps.setString(1, product);
                             ps.setInt(2, amount);
@@ -226,11 +241,11 @@ public abstract class Database {
             int databaseVersion = getDatabaseVersion();
 
             if (databaseVersion < 3) {
-                // plugin.getLogger().info("Updating database... (#3)");
-
-                // Update database structure...
-
-                // setDatabaseVersion(3);
+                try (var statement = con.createStatement()) {
+                    statement.executeUpdate(getQueryCreateTableShops());
+                }
+                ensureShopCreationTime(con, tableShops);
+                setDatabaseVersion(3);
             }
 
             int newDatabaseVersion = getDatabaseVersion();
@@ -296,6 +311,13 @@ public abstract class Database {
                         s.executeUpdate(getQueryCreateTableLog());
                     }
 
+                    try {
+                        OwnerStatistics.ensureIndexes(con, tableLogs, Database.this instanceof SQLite);
+                    } catch (SQLException failure) {
+                        plugin.getLogger().warning("Economy history indexes could not be created. Reports may run slowly.");
+                        plugin.debug(failure);
+                    }
+
                     // Create logout table
                     try (Statement s = con.createStatement()) {
                         s.executeUpdate(getQueryCreateTableLogout());
@@ -359,7 +381,7 @@ public abstract class Database {
     public void removeShop(final Shop shop, final Callback<Void> callback) {
         int id = shop.getID();
         var journal = tradeJournal;
-        writeAsync(con -> {
+        executeAsync(con -> {
             journal.deleteUnheld(con, id);
             return null;
         }, new Callback<Void>(plugin) {
@@ -511,7 +533,7 @@ public abstract class Database {
             String shopsTable
     ) throws SQLException {
         final String query = "SELECT id,vendor,product,amount,world,x,y,z,"
-                + "buyprice,sellprice,shoptype FROM " + shopsTable + " ORDER BY id";
+                + "buyprice,sellprice,shoptype,created_ms FROM " + shopsTable + " ORDER BY id";
         final List<ShopAuditRecord> records = new ArrayList<>();
         try (PreparedStatement statement = connection.prepareStatement(query);
                 ResultSet resultSet = statement.executeQuery()) {
@@ -529,10 +551,20 @@ public abstract class Database {
                         resultSet.getString("z"),
                         resultSet.getString("buyprice"),
                         resultSet.getString("sellprice"),
-                        resultSet.getString("shoptype")));
+                        resultSet.getString("shoptype"),
+                        creationTime(resultSet.getString("created_ms"))));
             }
         }
         return List.copyOf(records);
+    }
+
+    private static Long creationTime(String raw) {
+        if (raw == null || raw.length() > 19) return null;
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException malformed) {
+            return null;
+        }
     }
 
     private void hydrateShopsOnServerThread(
@@ -710,7 +742,7 @@ public abstract class Database {
         String table = tableShops;
         boolean sqlite = this instanceof SQLite;
         var journal = tradeJournal;
-        writeAsync(con -> charge == null ? saveShop(con, table, row, sqlite)
+        executeAsync(con -> charge == null ? saveShop(con, table, row, sqlite)
                 : journal.createShop(con, charge, row, sqlite), new Callback<Integer>(plugin) {
             @Override public void onResult(Integer id) {
                 if (!shop.hasId()) shop.setId(id);
@@ -726,13 +758,14 @@ public abstract class Database {
 
     static int saveShop(Connection con, String table, PersistedShopRow row, boolean sqlite) throws SQLException {
         boolean insert = row.id() == -1;
-        String query = "REPLACE INTO `" + table + "` (" + (insert ? "" : "id,")
-                + "vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype) VALUES("
-                + (insert ? "" : "?,") + "?,?,?,?,?,?,?,?,?,?)" + (sqlite && insert ? " RETURNING id" : "");
+        String query = insert
+                ? "INSERT INTO `" + table + "` (vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype,created_ms)"
+                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?)" + (sqlite ? " RETURNING id" : "")
+                : "UPDATE `" + table + "` SET vendor=?,product=?,amount=?,world=?,x=?,y=?,z=?,buyprice=?,"
+                        + "sellprice=?,shoptype=? WHERE id=? AND vendor=?";
         try (PreparedStatement ps = sqlite ? con.prepareStatement(query)
                 : con.prepareStatement(query, Statement.RETURN_GENERATED_KEYS)) {
             int i = 0;
-            if (!insert) ps.setInt(++i, row.id());
             ps.setString(++i, row.vendor());
             ps.setString(++i, row.product());
             ps.setInt(++i, row.amount());
@@ -743,8 +776,14 @@ public abstract class Database {
             ps.setDouble(++i, row.buyPrice());
             ps.setDouble(++i, row.sellPrice());
             ps.setString(++i, row.shopType());
-            if (!sqlite || !insert) ps.executeUpdate();
-            if (!insert) return row.id();
+            if (!insert) {
+                ps.setInt(++i, row.id());
+                ps.setString(++i, row.vendor());
+                if (ps.executeUpdate() != 1) throw new SQLException("Shop absent or owner changed during save");
+                return row.id();
+            }
+            ps.setLong(++i, System.currentTimeMillis());
+            if (!sqlite) ps.executeUpdate();
             try (ResultSet keys = sqlite ? ps.executeQuery() : ps.getGeneratedKeys()) {
                 if (!keys.next()) throw new SQLException("Shop insert returned no id");
                 return keys.getInt(1);
@@ -853,36 +892,41 @@ public abstract class Database {
         }
         var record = TradeReceipt.capture(plugin, executor, shop, product, price, type);
         String logs = tableLogs;
-        writeAsync(connection -> {
+        executeAsync(connection -> {
             record.appendHistory(connection, logs);
             return null;
         }, callback);
     }
 
+    public void inspectTrade(UUID reference, Callback<java.util.Optional<TradeInspection>> callback) {
+        var journal = tradeJournal;
+        executeAsync(con -> journal.inspect(con, reference), callback);
+    }
+
     public void reserveTrade(TradeReceipt trade, Callback<Boolean> callback) {
         var journal = tradeJournal;
-        writeAsync(connection -> journal.reserve(connection, trade), callback);
+        executeAsync(connection -> journal.reserve(connection, trade), callback);
     }
 
     public void finishTrade(TradeReceipt trade, TradeSettlement.Result result, Callback<Void> callback) {
         var journal = tradeJournal;
-        writeAsync(connection -> {
+        executeAsync(connection -> {
             journal.finish(connection, trade, result);
             return null;
         }, callback);
     }
 
     @FunctionalInterface
-    private interface Write<T> {
+    private interface Query<T> {
         T execute(Connection connection) throws SQLException;
     }
 
-    private <T> void writeAsync(Write<T> write, Callback<T> callback) {
+    private <T> void executeAsync(Query<T> query, Callback<T> callback) {
         HikariDataSource source = dataSource;
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             T result;
             try (Connection connection = source.getConnection()) {
-                result = write.execute(connection);
+                result = query.execute(connection);
             } catch (SQLException | RuntimeException error) {
                 plugin.debug(error);
                 if (callback != null && plugin.isEnabled()) callback.callSyncError(error);
@@ -902,23 +946,24 @@ public abstract class Database {
             int pageSize,
             Callback<RecentTransactionPage> callback
     ) {
+        getRecentTransactions(playerId, null, requestedPage, pageSize, callback);
+    }
+
+    /** A shop filter narrows the owner's activity, never the customer's activity at a different shop. */
+    public void getRecentTransactions(UUID playerId, Integer shopId, int requestedPage, int pageSize,
+                                      Callback<RecentTransactionPage> callback) {
         if (pageSize < 1) {
             throw new IllegalArgumentException("Page size must be positive");
         }
 
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                try (Connection con = dataSource.getConnection()) {
-                    callback.callSyncResult(queryRecentTransactions(
-                            con, tableLogs, playerId, requestedPage, pageSize));
-                } catch (SQLException | IllegalArgumentException exception) {
-                    plugin.getLogger().severe("Failed to load recent ShopChest transactions");
-                    plugin.debug(exception);
-                    callback.callSyncError(exception);
-                }
-            }
-        }.runTaskAsynchronously(plugin);
+        String table = tableLogs;
+        executeAsync(con -> queryRecentTransactions(con, table, playerId, shopId, requestedPage, pageSize), callback);
+    }
+
+    public void getOwnerStatistics(UUID owner, int defaultDays, Callback<OwnerStatistics> callback) {
+        String table = tableLogs;
+        executeAsync(con -> OwnerStatistics.query(con, table, owner, java.time.Instant.now(),
+                java.time.ZoneId.systemDefault(), defaultDays), callback);
     }
 
     /**
@@ -1028,14 +1073,22 @@ public abstract class Database {
             throw new IllegalArgumentException("Page size must be positive");
         }
 
-        final String involvement = "(player_uuid = ? OR (vendor_uuid = ? AND admin = ?))";
+        return queryRecentTransactions(connection, table, playerId, null, requestedPage, pageSize);
+    }
+
+    static RecentTransactionPage queryRecentTransactions(
+            Connection connection, String table, UUID playerId, Integer shopId, int requestedPage, int pageSize
+    ) throws SQLException {
+        if (pageSize < 1 || shopId != null && shopId <= 0) throw new IllegalArgumentException("Invalid history filter");
+        final String involvement = shopId == null ? "(player_uuid = ? OR (vendor_uuid = ? AND admin = ?))"
+                : "shop_id = ? AND vendor_uuid = ? AND admin = ? AND vendor_uuid <> player_uuid";
         final String countQuery = "SELECT COUNT(id) FROM " + table + " WHERE " + involvement;
         final String pageQuery = "SELECT id,shop_id,timestamp,time,player_name,player_uuid,product_name,amount,"
                 + "vendor_name,vendor_uuid,admin,world,x,y,z,price,type FROM " + table
                 + " WHERE " + involvement + " ORDER BY time DESC,id DESC LIMIT ? OFFSET ?";
         final int totalEntries;
         try (PreparedStatement countStatement = connection.prepareStatement(countQuery)) {
-            bindRecentPlayer(countStatement, playerId);
+            bindRecentPlayer(countStatement, playerId, shopId);
             try (ResultSet resultSet = countStatement.executeQuery()) {
                 totalEntries = resultSet.next() ? resultSet.getInt(1) : 0;
             }
@@ -1047,7 +1100,7 @@ public abstract class Database {
         final List<RecentTransaction> entries = new ArrayList<>();
 
         try (PreparedStatement pageStatement = connection.prepareStatement(pageQuery)) {
-            bindRecentPlayer(pageStatement, playerId);
+            bindRecentPlayer(pageStatement, playerId, shopId);
             pageStatement.setInt(4, pageSize);
             pageStatement.setInt(5, offset);
             try (ResultSet resultSet = pageStatement.executeQuery()) {
@@ -1076,8 +1129,9 @@ public abstract class Database {
         return new RecentTransactionPage(entries, page, pageCount, totalEntries);
     }
 
-    private static void bindRecentPlayer(PreparedStatement statement, UUID playerId) throws SQLException {
-        statement.setString(1, playerId.toString());
+    private static void bindRecentPlayer(PreparedStatement statement, UUID playerId, Integer shopId) throws SQLException {
+        if (shopId == null) statement.setString(1, playerId.toString());
+        else statement.setInt(1, shopId);
         statement.setString(2, playerId.toString());
         statement.setBoolean(3, false);
     }

@@ -72,12 +72,18 @@ public final class StorefrontProfileCommandHandler {
                 "Your storefront " + field.name().toLowerCase(Locale.ROOT) + " was saved.", completion);
     }
 
-    /** Toggle one authoritative listing, without trusting the previously rendered selection. */
-    public void toggleMenuFeatured(Player player, int shopId, Runnable completion) {
-        changeFeatured(player, "toggle", shopId, completion);
+    public void editMenuFeatured(Player player, int shopId, List<Integer> selected, boolean primary,
+                                 java.util.function.BooleanSupplier currentPage, Runnable completion) {
+        String action = primary ? "primary" : selected.contains(shopId) ? "remove" : "add";
+        changeFeatured(player, action, shopId, selected, currentPage, completion);
     }
 
     private void changeFeatured(Player player, String action, int shopId, Runnable completion) {
+        changeFeatured(player, action, shopId, null, () -> true, completion);
+    }
+
+    private void changeFeatured(Player player, String action, int shopId, List<Integer> selection,
+                                java.util.function.BooleanSupplier currentPage, Runnable completion) {
         if (!player.isOnline() || !player.hasPermission(Permissions.PROFILE)
                 || !pendingProfileUpdates.add(player.getUniqueId())) {
             completion.run();
@@ -89,28 +95,48 @@ public final class StorefrontProfileCommandHandler {
                     finish();
                     return;
                 }
-                final List<Integer> updated = new ArrayList<>(current);
-                final boolean present = updated.contains(shopId);
+                if (!currentPage.getAsBoolean() || selection != null && !selection.equals(current)) {
+                    if (currentPage.getAsBoolean()) player.sendMessage(Component.text(
+                            "Your selection changed. Review the refreshed listings.", NamedTextColor.YELLOW));
+                    finish();
+                    return;
+                }
+                List<Integer> updated = new ArrayList<>(current);
+                Integer checkShop = null;
                 if (action.equals("clear")) {
                     updated.clear();
-                } else if (action.equals("remove") || (action.equals("toggle") && present)) {
+                } else if (action.equals("remove")) {
                     updated.remove(Integer.valueOf(shopId));
-                } else if (!present) {
-                    final boolean eligible = plugin.getPublicCatalogue().ownerEntries(player.getUniqueId())
-                            .stream().anyMatch(entry -> entry.shopId() == shopId
-                                    && FeaturedListingChoices.isEligible(player.getUniqueId(), entry.candidate()));
-                    if (!eligible || updated.size() >= 3) {
+                } else {
+                    boolean primary = action.equals("primary");
+                    if (primary && !current.contains(shopId)) {
+                        player.sendMessage(Component.text("Choose a Featured Listing first.", NamedTextColor.YELLOW));
+                        finish();
+                        return;
+                    }
+                    var catalogue = plugin.getPublicCatalogue();
+                    var entry = catalogue.ownerEntries(player.getUniqueId()).stream()
+                            .filter(row -> row.shopId() == shopId).findFirst().orElse(null);
+                    boolean eligible = entry != null && FeaturedListingChoices.isEligible(
+                            player.getUniqueId(), entry.candidate()) && catalogue.isCurrentListing(entry)
+                            && catalogue.inspect(entry).stock().availability()
+                                    != de.epiceric.shopchest.catalog.ListingAvailability.UNAVAILABLE;
+                    if (!eligible || !primary && !current.contains(shopId) && current.size() >= 3) {
                         player.sendMessage(Component.text(!eligible
                                 ? "That shop is no longer eligible to feature."
                                 : "You can feature at most three shops. Remove one first.", NamedTextColor.YELLOW));
                         finish();
                         return;
                     }
-                    updated.add(shopId);
+                    checkShop = shopId;
+                    if (primary) updated = FeaturedListingChoices.primary(current, shopId);
+                    else if (!current.contains(shopId)) updated.add(shopId);
                 }
-                repository().replaceFeatured(player.getUniqueId(), updated, new Callback<Void>(plugin) {
-                    @Override public void onResult(Void ignored) {
-                        player.sendMessage(Component.text("Your Featured Listings were updated.", NamedTextColor.GREEN));
+                repository().replaceFeaturedIfCurrent(player.getUniqueId(), current, updated, checkShop, new Callback<Boolean>(plugin) {
+                    @Override public void onResult(Boolean saved) {
+                        if (player.isOnline()) player.sendMessage(Component.text(
+                                saved ? "Your Featured Listings were updated." : "The listing changed. Refresh and try again.",
+                                saved ? NamedTextColor.GREEN : NamedTextColor.YELLOW));
                         finish();
                     }
                     @Override public void onError(Throwable throwable) {
@@ -319,7 +345,7 @@ public final class StorefrontProfileCommandHandler {
             changeFeatured(player, action, -1, () -> {});
             return true;
         }
-        if ((!action.equals("add") && !action.equals("remove")) || arguments.length != 4) {
+        if (!List.of("add", "remove", "primary").contains(action) || arguments.length != 4) {
             featuredHelp(player);
             return true;
         }
@@ -587,6 +613,9 @@ public final class StorefrontProfileCommandHandler {
                                 "  ★ Featured shop #" + entry.shopId(),
                                 NamedTextColor.GOLD)
                         .append(Component.space())
+                        .append(featured.get(entry.shopId()) == 0 ? Component.text("Primary ", NamedTextColor.GRAY)
+                                : StorefrontCommandComponents.primaryFeaturedAction(
+                                        Config.mainCommandName, entry.shopId()).append(Component.space()))
                         .append(StorefrontCommandComponents.removeFeaturedAction(
                                 Config.mainCommandName, entry.shopId())));
             } else if (eligible) {
@@ -861,7 +890,7 @@ public final class StorefrontProfileCommandHandler {
     private void featuredHelp(CommandSender sender) {
         sender.sendMessage(Component.text(
                 "Use /" + Config.mainCommandName
-                        + " profile featured <add|remove> <shop-id>, or featured clear.",
+                        + " profile featured <add|remove|primary> <shop-id>, or featured clear.",
                 NamedTextColor.YELLOW));
         sender.sendMessage(StorefrontCommandComponents.featuredPickerPrompt(
                 Config.mainCommandName));

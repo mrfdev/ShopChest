@@ -7,6 +7,8 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 | Command | Description | Permission |
 | --- | --- | --- |
 | `/shops` | Opens the player's shop dashboard. Console senders receive the command index. | None |
+| `/shops menu dashboard` | Shows shop health, restock needs, and summaries for today, 7 days and 30 days. | `shopchest.recent` for financial details |
+| `/shops menu attention` | Opens your shops needing attention, including low stock. | None |
 | `/shops menu` | Opens details for the shop in sight, or the dashboard when no shop is targeted. | None; each action retains its existing permission and ownership checks |
 | `/shops help` | Shows the permission-aware command index in chat. | None |
 | `/shops info` | Shows a short introduction, numbered shop-creation instructions, installed version, clickable shop-health shortcut, and player-guide link. | None |
@@ -201,6 +203,8 @@ the primary listing is at the marketplace. Public text prefers the
 | --- | --- | --- |
 | `/shops create <amount> <buy-price> <sell-price> admin` | Creates an unlimited-stock admin shop after supported-container selection. | `shopchest.create.admin` |
 | `/shops admin` | Shows the ShopChest administration commands permitted for the sender. | Any permitted `shopchest.admin.*` action |
+| `/shops admin recent <player\|uuid> [page]` | Opens private history for a player using a server UUID or an exact cached name. | `shopchest.admin.recent` |
+| `/shops admin trade <reference>` | Looks up a full receipt UUID and displays its state, stage, timestamps and active holds privately. | `shopchest.admin.trade` |
 | `/shops admin list <player> [page]` | Lists every normal and admin shop registered to a player UUID or cached name. In-game staff get the same detailed hover and can click a row to teleport onto the block above its container; console rows retain plain-text coordinates. | `shopchest.admin.list` |
 | `/shops admin audit [player\|all] [page]` | Runs a paginated, read-only maintenance audit across all persisted shops or one player UUID or cached name. | `shopchest.admin.audit` |
 | `/shops admin storefront <player> <hide\|show\|suspend\|unsuspend\|clear>` | Moderates public profile text or removes a storefront from discovery without changing the player's shop records. | `shopchest.admin.storefront` |

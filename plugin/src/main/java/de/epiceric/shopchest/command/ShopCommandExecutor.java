@@ -8,6 +8,7 @@ import de.epiceric.shopchest.config.hologram.HologramItemDetails;
 import de.epiceric.shopchest.diagnostics.ShopChestSupportReport;
 import de.epiceric.shopchest.diagnostics.PluginBuildInfo;
 import de.epiceric.shopchest.diagnostics.ShopAuditFinding;
+import de.epiceric.shopchest.diagnostics.ShopAuditFilter;
 import de.epiceric.shopchest.diagnostics.ShopAuditIssue;
 import de.epiceric.shopchest.diagnostics.ShopAuditReport;
 import de.epiceric.shopchest.diagnostics.ShopAuditService;
@@ -165,6 +166,10 @@ class ShopCommandExecutor implements CommandExecutor {
             if (subCommand.getName().equalsIgnoreCase("menu")) {
                 if (sender instanceof Player player && args.length == 1) {
                     plugin.getShopMenu().open(player);
+                } else if (sender instanceof Player player && args.length == 2 && args[1].equalsIgnoreCase("attention")) {
+                    plugin.getShopMenu().openAttention(player);
+                } else if (sender instanceof Player player && args.length == 2 && args[1].equalsIgnoreCase("dashboard")) {
+                    plugin.getShopMenu().openDashboard(player);
                 } else if (!(sender instanceof Player)) {
                     sender.sendMessage(Component.text("Only players can open the shop menu.", NamedTextColor.RED));
                 } else {
@@ -271,7 +276,8 @@ class ShopCommandExecutor implements CommandExecutor {
                         } else {
                             final Integer page = parsePage(p, args.length == 2 ? args[1] : null);
                             if (page != null) {
-                                listRecentTransactions(p, page);
+                                listRecentTransactions(p, new HistoryView(
+                                        new StaffLookup(p.getUniqueId(), p.getName()), false), page);
                             }
                         }
                     } else {
@@ -286,22 +292,23 @@ class ShopCommandExecutor implements CommandExecutor {
         return false;
     }
 
-    private void listRecentTransactions(Player player, int requestedPage) {
+    private void listRecentTransactions(CommandSender viewer, HistoryView view, int requestedPage) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+        if (!view.allowed(viewer)) return;
         if (!Config.enableEconomyLog) {
-            player.sendMessage(messageRegistry.getMessage(Message.RECENT_LOGGING_DISABLED));
+            viewer.sendMessage(messageRegistry.getMessage(Message.RECENT_LOGGING_DISABLED));
         }
-        player.sendMessage(messageRegistry.getMessage(Message.RECENT_LOADING));
+        viewer.sendMessage(messageRegistry.getMessage(Message.RECENT_LOADING));
 
         plugin.getShopDatabase().getRecentTransactions(
-                player.getUniqueId(),
+                view.target().id(),
                 requestedPage,
                 RECENT_PAGE_SIZE,
                 new Callback<RecentTransactionPage>(plugin) {
                     @Override
                     public void onResult(RecentTransactionPage result) {
-                        if (player.isOnline()) {
-                            displayRecentTransactions(player, result);
+                        if (view.allowed(viewer)) {
+                            displayRecentTransactions(viewer, view, result);
                         }
                     }
 
@@ -310,22 +317,25 @@ class ShopCommandExecutor implements CommandExecutor {
                         if (throwable != null) {
                             plugin.debug(throwable);
                         }
-                        if (player.isOnline()) {
-                            player.sendMessage(messageRegistry.getMessage(Message.RECENT_ERROR));
+                        if (view.allowed(viewer)) {
+                            viewer.sendMessage(messageRegistry.getMessage(Message.RECENT_ERROR));
                         }
                     }
                 });
     }
 
-    private void displayRecentTransactions(Player player, RecentTransactionPage page) {
+    private void displayRecentTransactions(CommandSender viewer, HistoryView view, RecentTransactionPage page) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+        if (view.staff()) viewer.sendMessage(Component.text(
+                "Private history for " + view.target().label() + " • from their perspective", NamedTextColor.GOLD));
         if (page.entries().isEmpty()) {
-            player.sendMessage(messageRegistry.getMessage(Message.RECENT_EMPTY));
+            viewer.sendMessage(view.staff() ? "No recorded trades for this player."
+                    : messageRegistry.getMessage(Message.RECENT_EMPTY));
             return;
         }
 
-        player.sendMessage(" ");
-        player.sendMessage(messageRegistry.getMessage(
+        viewer.sendMessage(" ");
+        viewer.sendMessage(messageRegistry.getMessage(
                 Message.RECENT_HEADER,
                 new Replacement(Placeholder.PAGE, page.page()),
                 new Replacement(Placeholder.PAGES, page.pageCount()),
@@ -334,21 +344,21 @@ class ShopCommandExecutor implements CommandExecutor {
         double earned = 0;
         double spent = 0;
         for (RecentTransaction transaction : page.entries()) {
-            final double moneyDelta = transaction.moneyDelta(player.getUniqueId());
+            final double moneyDelta = transaction.moneyDelta(view.target().id());
             if (moneyDelta > 0) {
                 earned += moneyDelta;
             } else if (moneyDelta < 0) {
                 spent -= moneyDelta;
             }
 
-            final Message entryMessage = recentEntryMessage(transaction.perspective(player.getUniqueId()));
+            final Message entryMessage = recentEntryMessage(transaction.perspective(view.target().id()));
             if (entryMessage == null) {
                 continue;
             }
             final String itemName = HologramTextFormatter.sanitizeItemName(
                     transaction.productName(), RECENT_ITEM_NAME_LENGTH);
             final String counterparty = HologramTextFormatter.sanitizeItemName(
-                    transaction.counterparty(player.getUniqueId()), 24);
+                    transaction.counterparty(view.target().id()), 24);
             final String signedPrice = formatSignedMoney(moneyDelta);
             final String entry = messageRegistry.getMessage(
                     entryMessage,
@@ -356,18 +366,18 @@ class ShopCommandExecutor implements CommandExecutor {
                     new Replacement(Placeholder.ITEM_NAME, itemName),
                     new Replacement(Placeholder.COUNTERPARTY, counterparty),
                     new Replacement(Placeholder.PRICE, signedPrice));
-            player.sendMessage(LEGACY_SERIALIZER.deserialize(entry)
+            viewer.sendMessage(LEGACY_SERIALIZER.deserialize(entry)
                     .hoverEvent(buildRecentHover(
                             transaction, itemName, counterparty, signedPrice)));
         }
 
-        player.sendMessage(messageRegistry.getMessage(
+        viewer.sendMessage(messageRegistry.getMessage(
                 Message.RECENT_SUMMARY,
                 new Replacement(Placeholder.EARNED, plugin.getEconomy().format(earned)),
                 new Replacement(Placeholder.SPENT, plugin.getEconomy().format(spent)),
                 new Replacement(Placeholder.NET, formatSignedMoney(earned - spent))));
-        sendRecentNavigation(player, page);
-        player.sendMessage(" ");
+        sendRecentNavigation(viewer, view, page);
+        viewer.sendMessage(" ");
     }
 
     private Message recentEntryMessage(RecentTransaction.Perspective perspective) {
@@ -434,7 +444,7 @@ class ShopCommandExecutor implements CommandExecutor {
         return plugin.getEconomy().format(0);
     }
 
-    private void sendRecentNavigation(Player player, RecentTransactionPage page) {
+    private void sendRecentNavigation(CommandSender viewer, HistoryView view, RecentTransactionPage page) {
         if (page.pageCount() <= 1) {
             return;
         }
@@ -445,7 +455,7 @@ class ShopCommandExecutor implements CommandExecutor {
             navigation = navigation.append(LEGACY_SERIALIZER
                     .deserialize(messageRegistry.getMessage(Message.SHOP_LIST_PREVIOUS))
                     .clickEvent(ClickEvent.runCommand(
-                            "/" + Config.mainCommandName + " recent " + (page.page() - 1))));
+                            view.command(Config.mainCommandName, page.page() - 1))));
         }
         if (page.page() > 1 && page.page() < page.pageCount()) {
             navigation = navigation.append(Component.text("  ", NamedTextColor.GRAY));
@@ -454,9 +464,9 @@ class ShopCommandExecutor implements CommandExecutor {
             navigation = navigation.append(LEGACY_SERIALIZER
                     .deserialize(messageRegistry.getMessage(Message.SHOP_LIST_NEXT))
                     .clickEvent(ClickEvent.runCommand(
-                            "/" + Config.mainCommandName + " recent " + (page.page() + 1))));
+                            view.command(Config.mainCommandName, page.page() + 1))));
         }
-        player.sendMessage(navigation);
+        viewer.sendMessage(navigation);
     }
 
     private void sendPluginInfo(CommandSender sender) {
@@ -512,6 +522,38 @@ class ShopCommandExecutor implements CommandExecutor {
             return true;
         }
 
+        if (args[1].equalsIgnoreCase("recent")) {
+            if (!HistoryView.privateAccess(sender, Permissions.ADMIN_RECENT)) {
+                sender.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_ADMIN));
+                return true;
+            }
+            if (args.length < 3 || args.length > 4) {
+                sender.sendMessage("/" + Config.mainCommandName + " admin recent <player|uuid> [page]");
+                return true;
+            }
+            var target = StaffLookup.resolve(plugin.getServer(), args[2]);
+            if (target.isEmpty()) {
+                sender.sendMessage(Component.text("No unique local player match. Use the exact server UUID.", NamedTextColor.YELLOW));
+                return true;
+            }
+            Integer page = parsePage(sender, args.length == 4 ? args[3] : null);
+            if (page != null) listRecentTransactions(sender, new HistoryView(target.get(), true), page);
+            return true;
+        }
+
+        if (args[1].equalsIgnoreCase("trade")) {
+            if (!HistoryView.privateAccess(sender, Permissions.ADMIN_TRADE)) {
+                sender.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_ADMIN));
+                return true;
+            }
+            if (args.length != 3 || StaffLookup.reference(args[2]).isEmpty()) {
+                sender.sendMessage("/" + Config.mainCommandName + " admin trade <full receipt UUID>");
+                return true;
+            }
+            inspectTrade(sender, UUID.fromString(args[2]));
+            return true;
+        }
+
         if (args[1].equalsIgnoreCase("list")) {
             if (!sender.hasPermission(Permissions.ADMIN_LIST)) {
                 sender.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_ADMIN_LIST));
@@ -556,30 +598,15 @@ class ShopCommandExecutor implements CommandExecutor {
                         Message.NO_PERMISSION_ADMIN_AUDIT));
                 return true;
             }
-            if (args.length > 4) {
-                sendAdminHelp(sender);
-                return true;
-            }
-
-            final AuditScope scope;
-            if (args.length == 2
-                    || args[2].equalsIgnoreCase("all")
-                    || args[2].equals("*")) {
-                scope = AuditScope.all();
-            } else {
-                final OfflinePlayer owner = findOfflinePlayer(args[2]);
-                if (owner == null) {
-                    sender.sendMessage(messageRegistry.getMessage(
-                            Message.SHOP_LIST_PLAYER_NOT_FOUND,
-                            new Replacement(Placeholder.PLAYER, args[2])));
-                    return true;
-                }
-                scope = AuditScope.player(owner);
-            }
-
-            final Integer page = parsePage(sender, args.length == 4 ? args[3] : null);
-            if (page != null) {
-                sendAdminAudit(sender, scope, page, args.length == 4);
+            try {
+                var query = ShopAuditFilter.parse(java.util.Arrays.asList(args).subList(2, args.length), input ->
+                        StaffLookup.resolve(plugin.getServer(), input).map(StaffLookup::id).orElse(null));
+                sendAdminAudit(sender, query.filter(), query.page(), query.explicitPage());
+            } catch (IllegalArgumentException invalid) {
+                sender.sendMessage(Component.text("Check filters and use a unique cached owner name or server UUID.",
+                        NamedTextColor.YELLOW));
+                sender.sendMessage("/" + Config.mainCommandName + " admin audit [player|all] [world:name] "
+                        + "[owner:uuid] [product:item] [state:blocked] [age:7d|newer-7d|unknown] [page]");
             }
             return true;
         }
@@ -617,8 +644,34 @@ class ShopCommandExecutor implements CommandExecutor {
         return true;
     }
 
+    private void inspectTrade(CommandSender sender, UUID reference) {
+        plugin.getShopDatabase().inspectTrade(reference, new Callback<>(plugin) {
+            @Override public void onResult(java.util.Optional<de.epiceric.shopchest.sql.TradeInspection> result) {
+                if (!HistoryView.privateAccess(sender, Permissions.ADMIN_TRADE)) return;
+                if (result.isEmpty()) {
+                    sender.sendMessage(Component.text("No receipt found for " + reference, NamedTextColor.YELLOW));
+                    return;
+                }
+                var receipt = result.get();
+                sender.sendMessage(Component.text("Private receipt " + receipt.id(), NamedTextColor.GOLD));
+                sender.sendMessage(Component.text("State: " + receipt.state() + " | stage: " + receipt.stage()));
+                sender.sendMessage(Component.text("Created: " + receipt.created() + " | updated: " + receipt.updated()));
+                sender.sendMessage(Component.text("Holds: " + receipt.holds().size(), NamedTextColor.YELLOW));
+                for (String hold : receipt.holds()) sender.sendMessage(Component.text("  " + hold, NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("Read-only receipt. Follow the recovery guide for unresolved trades.",
+                        NamedTextColor.GRAY));
+            }
+
+            @Override public void onError(Throwable error) {
+                if (HistoryView.privateAccess(sender, Permissions.ADMIN_TRADE))
+                    sender.sendMessage(Component.text("Receipt lookup failed. Check the server log.", NamedTextColor.RED));
+            }
+        });
+    }
+
     private boolean hasAdminCommandPermission(CommandSender sender) {
         return sender.hasPermission(Permissions.ADMIN_LIST)
+                || sender.hasPermission(Permissions.ADMIN_RECENT) || sender.hasPermission(Permissions.ADMIN_TRADE)
                 || sender.hasPermission(Permissions.ADMIN_AUDIT)
                 || sender.hasPermission(Permissions.ADMIN_DEBUG)
                 || sender.hasPermission(Permissions.ADMIN_STOREFRONT)
@@ -796,11 +849,16 @@ class ShopCommandExecutor implements CommandExecutor {
 
         sender.sendMessage(" ");
         sender.sendMessage(messageRegistry.getMessage(Message.ADMIN_HELP_HEADER));
+        if (sender.hasPermission(Permissions.ADMIN_RECENT)) sender.sendMessage("§6/" + Config.mainCommandName
+                + " admin recent <player|uuid> [page] §7- Private player history (shopchest.admin.recent)");
+        if (sender.hasPermission(Permissions.ADMIN_TRADE)) sender.sendMessage("§6/" + Config.mainCommandName
+                + " admin trade <reference> §7- Read-only receipt (shopchest.admin.trade)");
         if (sender.hasPermission(Permissions.ADMIN_LIST)) {
             sender.sendMessage(messageRegistry.getMessage(Message.ADMIN_HELP_LIST, command));
         }
         if (sender.hasPermission(Permissions.ADMIN_AUDIT)) {
             sender.sendMessage(messageRegistry.getMessage(Message.ADMIN_HELP_AUDIT, command));
+            sender.sendMessage("§7Filters: world:name owner:uuid product:stone state:blocked age:7d|newer-7d|unknown");
         }
         if (sender.hasPermission(Permissions.ADMIN_DEBUG)) {
             sender.sendMessage(messageRegistry.getMessage(Message.ADMIN_HELP_DEBUG, command));
@@ -825,7 +883,7 @@ class ShopCommandExecutor implements CommandExecutor {
 
     private void sendAdminAudit(
             CommandSender sender,
-            AuditScope scope,
+            ShopAuditFilter scope,
             int requestedPage,
             boolean reuseCompletedSnapshot
     ) {
@@ -861,10 +919,15 @@ class ShopCommandExecutor implements CommandExecutor {
                             try {
                                 shopAuditService.inspect(
                                         records,
-                                        scope.ownerUuid(),
+                                        scope,
                                         report -> {
                                             adminAuditInProgress = false;
                                             if (canReceiveAudit(sender)) {
+                                                if (adminAuditCache.size() >= 16) {
+                                                    var oldest = adminAuditCache.entrySet().stream()
+                                                            .min(Comparator.comparingLong(e -> e.getValue().completedAtNanos()));
+                                                    oldest.ifPresent(entry -> adminAuditCache.remove(entry.getKey()));
+                                                }
                                                 adminAuditCache.put(
                                                         cacheKey,
                                                         new AuditCacheEntry(
@@ -901,19 +964,24 @@ class ShopCommandExecutor implements CommandExecutor {
 
     private void displayAdminAudit(
             CommandSender sender,
-            AuditScope scope,
+            ShopAuditFilter scope,
             ShopAuditReport report,
             int requestedPage
     ) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
         final ShopAuditSummary summary = report.summary();
         final PageSlice<ShopAuditFinding> page = PageSlice.of(
-                report.reviewFindings(),
+                scope.reviewOnly() ? report.reviewFindings() : report.findings(),
                 requestedPage,
                 ADMIN_AUDIT_PAGE_SIZE);
 
         sender.sendMessage(" ");
-        sender.sendMessage(messageRegistry.getMessage(
+        if (!scope.reviewOnly()) {
+            sender.sendMessage(Component.text("Shop audit • " + page.page() + "/" + page.pageCount()
+                    + " • " + page.totalEntries() + " matches", NamedTextColor.GOLD));
+            sender.sendMessage(Component.text("Filters: " + scope.pageSelector(), NamedTextColor.GRAY));
+        } else {
+            sender.sendMessage(messageRegistry.getMessage(
                 Message.ADMIN_AUDIT_HEADER,
                 new Replacement(Placeholder.PAGE, page.page()),
                 new Replacement(Placeholder.PAGES, page.pageCount()),
@@ -924,7 +992,8 @@ class ShopCommandExecutor implements CommandExecutor {
                         Message.ADMIN_AUDIT_SCOPE_PLAYER,
                         new Replacement(
                                 Placeholder.PLAYER,
-                                sanitizeAuditValue(scope.displayName(), 36))));
+                                scope.ownerUuid().toString())));
+        }
         if (Config.removeShopOnError) {
             sender.sendMessage(messageRegistry.getMessage(
                     Message.ADMIN_AUDIT_REMOVE_ON_ERROR_WARNING));
@@ -968,7 +1037,9 @@ class ShopCommandExecutor implements CommandExecutor {
                     new Replacement(
                             Placeholder.SHOP_ID,
                             sanitizeAuditValue(record.rawId(), 24)),
-                    new Replacement(Placeholder.VALUE, auditReasonList(finding)),
+                    new Replacement(Placeholder.VALUE, auditReasonList(finding)
+                            + (scope.reviewOnly() ? "" : " • " + (finding.material() == null ? "unknown product" : finding.material())
+                            + " • age " + (finding.ageDays() == null ? "unknown" : finding.ageDays() + "d"))),
                     new Replacement(
                             Placeholder.PLAYER,
                             sanitizeAuditValue(record.vendor(), 36)),
@@ -1009,7 +1080,7 @@ class ShopCommandExecutor implements CommandExecutor {
             reasons.add(messageRegistry.getMessage(
                     Message.ADMIN_AUDIT_REASON_UNCHECKED));
         }
-        return String.join(", ", reasons);
+        return finding.healthy() ? "Ready" : String.join(", ", reasons);
     }
 
     private Message auditReasonMessage(ShopAuditIssue issue) {
@@ -1033,7 +1104,7 @@ class ShopCommandExecutor implements CommandExecutor {
 
     private void sendAdminAuditNavigation(
             CommandSender sender,
-            AuditScope scope,
+            ShopAuditFilter scope,
             PageSlice<?> page
     ) {
         if (page.pageCount() <= 1) {
@@ -1078,7 +1149,7 @@ class ShopCommandExecutor implements CommandExecutor {
         sender.sendMessage(navigation);
     }
 
-    private String adminAuditPageCommand(AuditScope scope, int page) {
+    private String adminAuditPageCommand(ShopAuditFilter scope, int page) {
         return "/" + Config.mainCommandName + " admin audit "
                 + scope.pageSelector() + " " + page;
     }
@@ -1135,6 +1206,7 @@ class ShopCommandExecutor implements CommandExecutor {
             DatabaseDiagnostics databaseDiagnostics,
             boolean databaseQueryFailed
     ) {
+        if (!sender.hasPermission(Permissions.ADMIN_DEBUG) || sender instanceof Player p && !p.isOnline()) return;
         final ShopChestSupportReport report = ShopChestSupportReport.create(
                 plugin, databaseDiagnostics, databaseQueryFailed);
         if (!(sender instanceof Player)) {
@@ -1170,6 +1242,8 @@ class ShopCommandExecutor implements CommandExecutor {
                 || line.startsWith("Dependencies:")
                 || line.startsWith("Economy:")
                 || line.startsWith("Active hooks:")
+                || line.startsWith("Public catalogue:")
+                || line.startsWith("Discovery scope:")
                 || line.startsWith("Database:")
                 || line.startsWith("Registered shops:")
                 || line.startsWith("Loaded shops:")
@@ -2523,32 +2597,13 @@ class ShopCommandExecutor implements CommandExecutor {
         
     }
 
-    private record AuditScope(
-            UUID ownerUuid,
-            String pageSelector,
-            String displayName
-    ) {
+    private record AuditCacheKey(String audience, ShopAuditFilter filter) {
 
-        private static AuditScope all() {
-            return new AuditScope(null, "all", "all registered shops");
-        }
-
-        private static AuditScope player(OfflinePlayer owner) {
-            final UUID ownerUuid = owner.getUniqueId();
-            final String displayName = owner.getName() == null
-                    ? ownerUuid.toString()
-                    : owner.getName();
-            return new AuditScope(ownerUuid, ownerUuid.toString(), displayName);
-        }
-    }
-
-    private record AuditCacheKey(String audience, UUID ownerUuid) {
-
-        private static AuditCacheKey of(CommandSender sender, AuditScope scope) {
+        private static AuditCacheKey of(CommandSender sender, ShopAuditFilter scope) {
             final String audience = sender instanceof Player player
                     ? "player:" + player.getUniqueId()
                     : sender.getClass().getName() + ":" + sender.getName();
-            return new AuditCacheKey(audience, scope.ownerUuid());
+            return new AuditCacheKey(audience, scope);
         }
     }
 

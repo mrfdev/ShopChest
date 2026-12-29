@@ -33,6 +33,17 @@ class ConfigEditTest {
         }
     }
 
+    @Test
+    void boundsOwnerStatisticsAndReminderSettings() {
+        assertEquals(30, set("owner-dashboard.statistics-days", "30").value());
+        assertEquals(LIVE, set("owner-dashboard.low-stock-reminders", "true").activation());
+        assertEquals(0, set("owner-dashboard.low-stock-bundles", "0").value());
+        assertEquals(1440, set("owner-dashboard.cooldown-minutes", "1440").value());
+        assertThrows(IllegalArgumentException.class, () -> set("owner-dashboard.cooldown-minutes", "0"));
+        assertThrows(IllegalArgumentException.class, () -> set("owner-dashboard.low-stock-bundles", "65"));
+        assertThrows(IllegalArgumentException.class, () -> set("owner-dashboard.statistics-days", "31"));
+    }
+
     private ConfigEdit set(String key, String input) {
         return ConfigEdit.prepare(active, "set", key, input);
     }

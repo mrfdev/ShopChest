@@ -10,6 +10,8 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.Optional;
+import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static de.epiceric.shopchest.trade.TradeSettlement.Status.*;
@@ -50,6 +52,26 @@ final class JdbcTradeJournal {
                     }
                 }
                 return count;
+            }
+        }
+    }
+
+    /** One statement gives a consistent status/holds view even as an in-flight trade is committed. */
+    Optional<TradeInspection> inspect(Connection db, UUID reference) throws SQLException {
+        String sql = "SELECT r.status,r.stage,r.created_ms,r.updated_ms,h.resource_key FROM " + receipts
+                + " r LEFT JOIN " + holds + " h ON h.receipt_id=r.id WHERE r.id=? ORDER BY h.resource_key";
+        try (var query = db.prepareStatement(sql)) {
+            query.setString(1, reference.toString());
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) return Optional.empty();
+                String state = rows.getString(1), stage = rows.getString(2);
+                Instant created = Instant.ofEpochMilli(rows.getLong(3)), updated = Instant.ofEpochMilli(rows.getLong(4));
+                var keys = new ArrayList<String>();
+                do {
+                    String key = rows.getString(5);
+                    if (key != null) keys.add(key);
+                } while (rows.next());
+                return Optional.of(new TradeInspection(reference, state, stage, created, updated, keys));
             }
         }
     }

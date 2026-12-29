@@ -21,30 +21,34 @@ public final class MarketplaceScopeResolver {
         if (location == null || location.getWorld() == null) {
             return false;
         }
-        final MarketplaceScopePolicy policy = Config.storefrontGlobalLocationScope
-                ? MarketplaceScopePolicy.global()
-                : marketplacePolicy();
-        if (policy.mode() == MarketplaceScopePolicy.Mode.GLOBAL) {
-            return true;
-        }
-        if (!plugin.hasWorldGuard()) {
-            return false;
-        }
+        return Config.storefrontGlobalLocationScope || isMarketplace(location);
+    }
+
+    private boolean configured() {
+        return Config.storefrontMarketplaceWorld != null && !Config.storefrontMarketplaceWorld.isBlank()
+                && Config.storefrontMarketplaceRegion != null && !Config.storefrontMarketplaceRegion.isBlank();
+    }
+
+    /** Suitable for a copied support report. Never print the configured world or region. */
+    public String diagnostics() {
+        String mode = Config.storefrontGlobalLocationScope ? "GLOBAL" : "MARKETPLACE";
+        String status = "Discovery scope: " + mode + " | ";
+        if (!configured()) return status + "WorldGuard marketplace settings incomplete";
+        if (!plugin.hasWorldGuard()) return status + "WorldGuard unavailable or disabled";
         try {
-            final Set<String> regions = WorldGuardWrapper.getInstance()
-                    .getRegions(location)
-                    .stream()
-                    .map(region -> region.getId())
-                    .collect(Collectors.toUnmodifiableSet());
-            return policy.includes(location.getWorld().getName(), regions);
-        } catch (RuntimeException exception) {
-            plugin.debug(exception);
-            return false;
+            var world = plugin.getServer().getWorld(Config.storefrontMarketplaceWorld.strip());
+            if (world == null) return status + "WorldGuard active, marketplace world unloaded or missing";
+            boolean found = WorldGuardWrapper.getInstance()
+                    .getRegion(world, Config.storefrontMarketplaceRegion.strip()).isPresent();
+            return status + (found ? "WorldGuard region available" : "WorldGuard region missing");
+        } catch (RuntimeException error) {
+            plugin.debug(error);
+            return status + "WorldGuard region check failed";
         }
     }
 
     public boolean isMarketplace(Location location) {
-        if (location == null || location.getWorld() == null || !plugin.hasWorldGuard()) {
+        if (location == null || location.getWorld() == null || !configured() || !plugin.hasWorldGuard()) {
             return false;
         }
         try {

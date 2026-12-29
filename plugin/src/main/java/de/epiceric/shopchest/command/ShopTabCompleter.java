@@ -78,11 +78,29 @@ class ShopTabCompleter implements TabCompleter {
             }
             List<String> playerNames = Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList());
 
+            if (args.length >= 3 && args[0].equalsIgnoreCase("admin") && args[1].equalsIgnoreCase("audit")) {
+                if (!sender.hasPermission(Permissions.ADMIN_AUDIT) || args.length > 9) return List.of();
+                var options = new ArrayList<>(List.of("world:", "owner:", "product:stone", "age:7d", "age:newer-7d",
+                        "age:unknown", "state:ready", "state:review", "state:attention", "state:unchecked",
+                        "state:unavailable", "state:stale", "state:blocked", "state:missing", "state:invalid"));
+                if (args.length == 3) {
+                    options.add("all");
+                    options.addAll(playerNames);
+                }
+                playerNames.forEach(name -> options.add("owner:" + name));
+                return filterCompletions(options, args[args.length - 1]);
+            }
+
             ArrayList<String> returnCompletions = new ArrayList<>();
 
             if (args.length == 2) {
+                if (args[0].equalsIgnoreCase("menu")) {
+                    return filterCompletions(List.of("dashboard", "attention"), args[1]);
+                }
                 if (args[0].equalsIgnoreCase("admin")) {
                     final List<String> adminCommands = new ArrayList<>();
+                    if (sender.hasPermission(Permissions.ADMIN_RECENT)) adminCommands.add("recent");
+                    if (sender.hasPermission(Permissions.ADMIN_TRADE)) adminCommands.add("trade");
                     if (sender.hasPermission(Permissions.ADMIN_LIST)) {
                         adminCommands.add("list");
                     }
@@ -146,16 +164,9 @@ class ShopTabCompleter implements TabCompleter {
                         && sender.hasPermission(Permissions.ADVERTISE)) {
                     return filterCompletions(List.of("on", "off"), args[2]);
                 } else if (args[0].equalsIgnoreCase("admin")
-                        && args[1].equalsIgnoreCase("list")
-                        && sender.hasPermission(Permissions.ADMIN_LIST)) {
+                        && (args[1].equalsIgnoreCase("list") && sender.hasPermission(Permissions.ADMIN_LIST)
+                        || args[1].equalsIgnoreCase("recent") && sender.hasPermission(Permissions.ADMIN_RECENT))) {
                     return filterCompletions(playerNames, args[2]);
-                } else if (args[0].equalsIgnoreCase("admin")
-                        && args[1].equalsIgnoreCase("audit")
-                        && sender.hasPermission(Permissions.ADMIN_AUDIT)) {
-                    final List<String> auditScopes = new ArrayList<>();
-                    auditScopes.add("all");
-                    auditScopes.addAll(playerNames);
-                    return filterCompletions(auditScopes, args[2]);
                 } else if (args[0].equalsIgnoreCase("admin")
                         && args[1].equalsIgnoreCase("advertise")
                         && sender.hasPermission(Permissions.ADMIN_ADVERTISE)) {
@@ -179,7 +190,7 @@ class ShopTabCompleter implements TabCompleter {
                             args[2]);
                 } else if (args[0].equalsIgnoreCase("profile")
                         && args[1].equalsIgnoreCase("featured")) {
-                    return filterCompletions(Arrays.asList("add", "remove", "clear"), args[2]);
+                    return filterCompletions(Arrays.asList("add", "remove", "primary", "clear"), args[2]);
                 } else if (args[0].equalsIgnoreCase("profile")
                         && args[1].equalsIgnoreCase("display")) {
                     return filterCompletions(

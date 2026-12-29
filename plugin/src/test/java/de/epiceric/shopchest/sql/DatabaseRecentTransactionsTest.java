@@ -60,6 +60,13 @@ class DatabaseRecentTransactionsTest {
             final RecentTransactionPage clampedLastPage = Database.queryRecentTransactions(
                     connection, "logs", PLAYER, 99, 2);
             assertEquals(2, clampedLastPage.page());
+            var onlyOwnersShop = Database.queryRecentTransactions(connection, "logs", PLAYER, 102, 2, 1);
+            assertEquals(1, onlyOwnersShop.totalEntries());
+            assertEquals(102, onlyOwnersShop.entries().getFirst().shopId());
+            assertEquals(0, Database.queryRecentTransactions(connection, "logs", PLAYER, 101, 1, 21).totalEntries(),
+                    "A customer does not own the other player's shop");
+            assertEquals(0, Database.queryRecentTransactions(connection, "logs", PLAYER, 103, 1, 21).totalEntries(),
+                    "Admin income is excluded from private owner history");
             assertEquals(java.util.List.of(1L),
                     clampedLastPage.entries().stream().map(RecentTransaction::id).toList());
         }

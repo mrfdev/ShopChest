@@ -77,7 +77,8 @@ public class SQLite extends Database {
             + "z INTEGER NOT NULL,"
             + "buyprice FLOAT NOT NULL,"
             + "sellprice FLOAT NOT NULL,"
-            + "shoptype TINYTEXT NOT NULL)";
+            + "shoptype TINYTEXT NOT NULL,"
+            + "created_ms BIGINT NULL)";
     }
 
     @Override

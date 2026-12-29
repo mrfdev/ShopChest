@@ -29,14 +29,14 @@ and [release roadmap](TODO.md#release-roadmap).
 | Required plugins | Vault and a Vault-compatible economy provider |
 | Optional price advisory | CMI |
 | Optional purchase protection | 1MB Library AutoSell; buyers must turn it off with `/autosell toggle` |
-| Plugin version | 1.16.0-SNAPSHOT |
+| Plugin version | 1.16.1-SNAPSHOT |
 | Release status | Pre-live beta snapshot |
 
 The maintained compile target follows the reviewed Library API. Verify the
 same artifact on Paper 26.4.1 BETA builds 90 and 91. Java 25 bytecode keeps
 the plugin compatible with the platform minimum.
 
-`1.16.0-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
+`1.16.1-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
 Automated tests and local Paper smoke tests do not replace the complete
 live-server beta checklist, approval, backup, and controlled rollout.
 
@@ -145,7 +145,7 @@ removes snapshot-heavy transfer checks; see the
 1. Paper 26.4.1 running on Oracle JDK 27.
 2. Vault.
 3. A Vault-compatible economy plugin registered before ShopChest enables.
-4. The shaded `1MB-ShopChest-v1.16.0-SNAPSHOT-<build>-j25-26.4.1.jar`.
+4. The shaded `1MB-ShopChest-v1.16.1-SNAPSHOT-<build>-j25-26.4.1.jar`.
 
 Vault alone does not provide an economy. ShopChest disables itself when Vault,
 an economy provider, or its configured database is unavailable.
@@ -261,6 +261,8 @@ requires a clean server restart.
 | Command | Description | Permission |
 | --- | --- | --- |
 | `/shops` | Opens your shop dashboard; console senders receive the command index. | None |
+| `/shops menu dashboard` | Shows shop health, restock needs, and summaries for today, 7 days and 30 days. | `shopchest.recent` for financial details |
+| `/shops menu attention` | Opens your shops needing attention, including low stock. | None |
 | `/shops menu` | Opens the shop in sight, or your dashboard when no shop is targeted. | Individual controls retain their existing permissions |
 | `/shops help` | Shows the player and permitted staff command index in chat. | None |
 | `/shops info` | Shows an introduction, creation steps, version, player-guide link, and a shortcut to shop health. | None |
@@ -291,6 +293,8 @@ requires a clean server restart.
 | --- | --- | --- |
 | `/shops create <amount> <buy-price> <sell-price> admin` | Creates an unlimited-stock admin shop. | `shopchest.create.admin` |
 | `/shops admin` | Shows the permitted administration commands. | Any `shopchest.admin.*` action permission |
+| `/shops admin recent <player\|uuid> [page]` | Opens private history for a player using a server UUID or an exact cached name. | `shopchest.admin.recent` |
+| `/shops admin trade <reference>` | Looks up a full receipt UUID and displays its state, stage, timestamps and active holds privately. | `shopchest.admin.trade` |
 | `/shops admin list <player> [page]` | Lists a player's shops. In-game rows can teleport authorized staff. | `shopchest.admin.list` |
 | `/shops admin audit [player\|all] [page]` | Runs a paginated dry-run maintenance audit over all shops or one player UUID or cached name. | `shopchest.admin.audit` |
 | `/shops admin storefront <player> <hide\|show\|suspend\|unsuspend\|clear>` | Moderates storefront text or public discovery independently from shop records. | `shopchest.admin.storefront` |
@@ -395,6 +399,8 @@ means granted to server operators by default.
 | `shopchest.search` | `true` | Finds scoped buy and sell offers by exact material, held item, category and filters. |
 | `shopchest.advertise` | `true` | Purchases a pass and previews, queues, checks, or cancels a storefront advertisement. |
 | `shopchest.admin` | `op` | Parent permission for ShopChest administration. |
+| `shopchest.admin.recent` | `op` | Reads another player's recorded transactions from their perspective. Includes private shop locations in hover details. |
+| `shopchest.admin.trade` | `op` | Reads receipt state, stage, timestamps and hold identifiers. Grants no recovery actions. |
 | `shopchest.admin.list` | `op` | Lists another player's shops and teleports to an authorized listed shop. |
 | `shopchest.admin.audit` | `op` | Runs a read-only maintenance audit without loading shop chunks. Output includes owner UUIDs, world names, and exact coordinates. |
 | `shopchest.admin.debug` | `op` | Uses `/shops debug` for support status and metadata catalogs. |
@@ -525,7 +531,7 @@ disposable server verification, and bytecode inspection.
 The build runs the test suite and writes the deployable shaded jar to:
 
 ```text
-plugin/build/libs/1MB-ShopChest-v1.16.0-SNAPSHOT-<build>-j25-26.4.1.jar
+plugin/build/libs/1MB-ShopChest-v1.16.1-SNAPSHOT-<build>-j25-26.4.1.jar
 ```
 
 `<build>` is the shared zero-padded release build from `gradle.properties`,

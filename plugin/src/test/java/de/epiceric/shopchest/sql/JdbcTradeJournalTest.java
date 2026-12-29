@@ -46,6 +46,31 @@ class JdbcTradeJournalTest {
         }
     }
 
+    @Test
+    void receiptLookupWorksOnQueryOnlyConnectionWithoutReleasingHoldsOrShowingPrivateItems() throws Exception {
+        try (var db = connect(); var stmt = db.createStatement()) {
+            assertTrue(journal.reserve(db, offer));
+            stmt.execute("PRAGMA query_only=ON");
+            assertTrue(journal.inspect(db, UUID.randomUUID()).isEmpty());
+            var inspection = journal.inspect(db, offer.id()).orElseThrow();
+            assertEquals("PENDING", inspection.state());
+            assertEquals("reserved", inspection.stage());
+            assertTrue(inspection.holds().contains("account:" + customer));
+            assertTrue(inspection.holds().contains("shop:9"));
+            assertEquals(3, inspection.holds().size());
+            assertFalse(inspection.toString().contains("item_bytes"));
+            assertEquals(inspection, journal.inspect(db, offer.id()).orElseThrow());
+            assertTrue(journal.isHeld(9));
+            stmt.execute("PRAGMA query_only=OFF");
+            journal.finish(db, offer, SUCCESS);
+            stmt.execute("PRAGMA query_only=ON");
+            var terminal = journal.inspect(db, offer.id()).orElseThrow();
+            assertEquals("FINALIZED", terminal.state());
+            assertTrue(terminal.holds().isEmpty());
+            assertFalse(terminal.updated().isBefore(inspection.created()));
+        }
+    }
+
     private TradeReceipt fee(Action action, int shopId) {
         return new TradeReceipt(UUID.randomUUID(), shopId, customer, ".bedrock", customer, ".bedrock",
                 false, "world", 1, 2, 3, action, 2, 5, "custom", "item_bytes", false);

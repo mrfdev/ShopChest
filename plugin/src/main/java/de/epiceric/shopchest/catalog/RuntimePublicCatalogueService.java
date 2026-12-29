@@ -1,6 +1,7 @@
 package de.epiceric.shopchest.catalog;
 
 import de.epiceric.shopchest.ShopChest;
+import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.ShopContainer;
 import de.epiceric.shopchest.sql.ShopAuditRecord;
@@ -173,6 +174,32 @@ public final class RuntimePublicCatalogueService {
         return ready;
     }
 
+    public List<String> diagnostics() {
+        long seconds = Math.max(0L, System.currentTimeMillis() - refreshedAt) / 1000;
+        String age = refreshedAt == 0 ? "never" : seconds + "s ago";
+        return List.of("Public catalogue: " + (ready ? "ready" : "warming up")
+                + " | " + entries.get().size() + " listings | last refresh " + age
+                + (isRefreshing() ? " | refreshing" : ""), scopeResolver.diagnostics());
+    }
+
+    /** Owner-only explanation after checking live scope, moderation and the current index. */
+    public String exclusionReason(Shop shop) {
+        if (shop.getShopType() != Shop.ShopType.NORMAL) return "Admin shops are private to discovery.";
+        if (!ready) return "The public catalogue is warming up.";
+        if (profile(shop.getVendor().getUniqueId()).map(StorefrontProfile::suspended).orElse(false))
+            return "Your storefront is suspended. Contact staff.";
+        if (!(shop.getBuyPrice() > 0) && !(shop.getSellPrice() > 0)) return "Both trade directions are disabled.";
+        if (shop.getLocation() == null || !shop.getLocation().isWorldLoaded()) return "The shop world is unavailable.";
+        if (!Config.storefrontGlobalLocationScope && !plugin.hasWorldGuard())
+            return "WorldGuard is unavailable. Contact staff.";
+        if (!scopeResolver.includes(shop.getLocation())) return "Outside the public marketplace or region unavailable.";
+        if (plugin.getShopDatabase().isShopHeld(shop.getID())) return "A trade needs staff review.";
+        var row = entriesById.get().get(shop.getID());
+        if (row == null || !matchesAuthoritativeEntry(shop, row) || !row.location().equals(shop.getLocation()))
+            return "Listing not indexed yet. Refresh after the next catalogue update.";
+        return null;
+    }
+
     public boolean isRefreshing() {
         return refreshing.get();
     }
@@ -242,7 +269,8 @@ public final class RuntimePublicCatalogueService {
 
     /** A cached id alone cannot authorize an old owner, product, price or private location. */
     public boolean isCurrentListing(RuntimeCatalogueEntry entry) {
-        if (!ready || !entry.equals(entriesById.get().get(entry.shopId()))
+        if (!ready || plugin.getShopDatabase().isShopHeld(entry.shopId())
+                || !entry.equals(entriesById.get().get(entry.shopId()))
                 || profile(entry.ownerId()).map(StorefrontProfile::suspended).orElse(false)) return false;
         Location location = entry.location();
         return location.isWorldLoaded() && scopeResolver.includes(location);

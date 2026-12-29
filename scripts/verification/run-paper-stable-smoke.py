@@ -202,7 +202,7 @@ def main():
     parser.add_argument('--protection-hooks', type=Path, metavar='PRIVATE_CACHE',
                         help='Check PlotSquared/BentoBox hooks enabled and disabled using a frozen local JAR cache')
     upgrades = parser.add_mutually_exclusive_group()
-    for build in (820, 828, 831):
+    for build in (820, 828, 831, 840):
         upgrades.add_argument(f'--upgrade-from-{build}', type=Path, metavar='PRIVATE_BUILD_DIRECTORY',
                               help=f'Seed with archived build {build}, upgrade, restart and restore the backup')
     parser.add_argument('--local-only', action='store_true',
@@ -265,8 +265,9 @@ def main():
                     require(match[1] not in dependencies, f'Duplicate {match[1]} JAR')
                     dependencies[match[1]] = source
         require(optional <= dependencies.keys(), 'Missing actual 1MB Core/AutoSell dependency JARs')
-    upgrade = args.upgrade_from_831 or args.upgrade_from_828 or args.upgrade_from_820
-    baseline = 831 if args.upgrade_from_831 else 828 if args.upgrade_from_828 else 820
+    baseline, upgrade = next(((number, getattr(args, f'upgrade_from_{number}'))
+                              for number in (840, 831, 828, 820) if getattr(args, f'upgrade_from_{number}')),
+                             (None, None))
     hooks = args.protection_hooks
     hook_libraries = {}
     if hooks:
@@ -290,8 +291,11 @@ def main():
         require(extras <= dependencies.keys() and hook_libraries, 'Missing protection test dependencies')
     if upgrade:
         require(not args.copper_lifecycle, 'Use separate fresh worlds for copper and upgrade cases')
-        if baseline in (828, 831):
-            if baseline == 831:
+        if baseline in (828, 831, 840):
+            if baseline == 840:
+                previous = upgrade / 'libs/1MB-ShopChest-v1.16.0-SNAPSHOT-840-j25-26.4.1.jar'
+                plugin_hash = '13e30c0e281f7fcd6219d2271fd74c96d1504baf641a030994e77851eee29e55'
+            elif baseline == 831:
                 previous = upgrade / 'libs/1MB-ShopChest-v1.15.6-SNAPSHOT-831-j25-26.4.1.jar'
                 plugin_hash = '74eed54ff91ef34609ff839e5f006942a7a982302fb0cf6af63f736b4ec1001a'
             else:
@@ -484,8 +488,13 @@ def main():
                     legacy_api = '26.4.build.50-alpha' if baseline == 820 else '26.4.1.build.91-beta'
                     expected_api = legacy_api if old else properties['shopchestPaperApiVersion']
                     for value in (f"build {expected_build} | target Java 25", expected_api, "Economy: CMIEconomy",
-                                  "initialized yes | connection valid | schema 2"):
+                                  f"initialized yes | connection valid | schema {2 if old else 3}"):
                         require(value in status, f'{label}: missing {value}')
+                    if not old:
+                        require('Public catalogue:' in status and 'last refresh' in status and 'Discovery scope:' in status,
+                                f'{label}: catalogue diagnostics missing')
+                        if label == 'hooks-off':
+                            require('WorldGuard unavailable or disabled' in status, 'Missing scope warning with hooks off')
                     command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
                     if upgrade:
                         if action == 'verify':
@@ -495,12 +504,19 @@ def main():
                         command(f'adfairnesssmoke {action}', 'AD_FAIRNESS_SMOKE_PASS')
                     audit = command('shops admin audit all', 'Dry run only:')
                     require('Ready: 2' in audit and 'Known issues: 0' in audit, f'{label}: audit failed')
+                    if upgrade and not old:
+                        unknown = command('shops admin audit age:unknown state:ready', 'Dry run only:')
+                        require('Ready: 2' in unknown and 'age unknown' in unknown, 'Legacy age must remain unknown')
+                        history = command('shops admin recent 00000000-0000-0000-0009-01faeaf01111', 'No recorded trades')
+                        require('logging is disabled' in history and 'Private history for' in history,
+                                'Missing disabled logging notice or staff target')
                     print(f'{label}: UUIDs, items, terms, profiles, displays and audit passed', flush=True)
                 elif healthy:
                     status = command('shops debug status', '=== End ShopChest support report ===')
                     for value in [f"build {properties['shopchestBuild']} | target Java 25 / Paper 26.4.1",
                                   properties['shopchestPaperApiVersion'], 'Economy: CMIEconomy',
-                                  'initialized yes | connection valid | schema 2',
+                                  'initialized yes | connection valid | schema 3',
+                                  'Public catalogue:', 'last refresh', 'Discovery scope: GLOBAL',
                                   'Active hooks: WorldGuard ']:
                         require(value in status, f'{label}: missing {value}; see {log}')
                     expected = {'LuckPerms': 'enabled',
@@ -524,6 +540,7 @@ def main():
                             'Missing stock access or interrupted selector checks')
                     require('discovery=directions,categories,permission,held,variants' in menu,
                             'Missing discover menu or real product variant checks')
+                    require('owner=dashboard,periods,history,permissions' in menu, 'Owner dashboard checks missing')
                     command(f'chatprivacysmoke {chat_mode}', 'CHAT_PRIVACY_SMOKE_PASS')
                     command(f'adfairnesssmoke {action}', 'AD_FAIRNESS_SMOKE_PASS')
                     if args.copper_lifecycle:
@@ -537,6 +554,11 @@ def main():
                     buyers = command('shops search sell category:all', 'Funds are checked when you trade.')
                     require('2 with room across 2 storefronts' in buyers or '3 with room across' in buyers,
                             'Expected both seeded shops to accept full bundles')
+                    if args.copper_lifecycle:
+                        owner_id = '00000000-0000-0000-0009-01faeaf02222'
+                        recent = command(f'shops admin recent {owner_id} 2', 'This page:')
+                        require(owner_id in recent and 'Private history for' in recent and 'Recent trades' in recent,
+                                'Missing customer or owner transaction activity')
                     if args.autosell_dependencies:
                         purchases = command('autosellpurchasesmoke', 'AUTOSELL_PURCHASE_SMOKE_PASS')
                         require('SHOP_FEES_PASS' in purchases and 'CONTAINER_SAFETY_PASS' in purchases,
@@ -558,9 +580,18 @@ def main():
                     command('stablesmoke verify', 'STABLE_SMOKE_PASS')
                     audit = command('shops admin audit all', 'Dry run only:')
                     require(f'Ready: {shop_count}' in audit and 'Known issues: 0' in audit, f'{label}: audit failed')
+                    selected = command('shops admin audit owner:00000000-0000-0000-0009-01faeaf01111 '
+                                       'world:stable-fixture product:shulker_box state:ready age:newer-7d', 'Dry run only:')
+                    require('Ready: 1' in selected and 'age 0d' in selected, f'{label}: five-filter audit failed')
                     command('shops admin advertise currency status', 'No AFK Shrine Token')
                     if label == 'first-start':
                         command('stablesmoke hold', 'TRADE_HOLD_PASS')
+                    inspection = command('shops admin trade 00000000-0000-0061-0000-000000000001', 'Read-only receipt.')
+                    expected_state = 'PENDING' if label == 'first-start' else 'FAILED'
+                    expected_holds = 3 if label == 'first-start' else 0
+                    require(f'State: {expected_state}' in inspection and f'Holds: {expected_holds}' in inspection
+                            and 'stage:' in inspection and 'Created:' in inspection and 'updated:' in inspection,
+                            'Read-only receipt is missing state, holds or timestamps')
                     print(f'{label}: metadata, persistence, displays, transfers and audit passed', flush=True)
             finally:
                 if process.poll() is None:
@@ -591,7 +622,20 @@ def main():
                     seed_featured(fixture)
             with closing(sqlite3.connect(dbpath.as_uri() + '?mode=ro', uri=True)) as db:
                 require(db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok', 'SQLite integrity failed')
+                columns = [row[1] for row in db.execute('PRAGMA table_info(shopchest_shops)')]
                 rows = db.execute('SELECT * FROM shopchest_shops ORDER BY id').fetchall()
+                old_schema = upgrade and label in (f'baseline-{baseline}', f'rollback-{baseline}')
+                require(('created_ms' in columns) != bool(old_schema), f'{label}: unexpected shop schema')
+                if not old_schema:
+                    require(columns[-1] == 'created_ms', 'Unexpected creation column order')
+                    require(all(row[-1] is None if upgrade else isinstance(row[-1], int) and row[-1] > 0
+                                for row in rows), 'Invalid shop creation timestamp')
+                    if upgrade:
+                        # Compare every original field after separately asserting the new column remains null.
+                        rows = [row[:-1] for row in rows]
+                    indexes = {r[1] for r in db.execute('PRAGMA index_list(shopchest_economy_logs)')}
+                    require(all(f'shopchest_economy_logs_{name}_idx' in indexes
+                                for name in ('vendor_uuid', 'player_uuid', 'shop_id')), 'History indexes missing')
                 require(len(rows) == (3 if args.copper_lifecycle else 2),
                         'Unexpected persisted shop count')
                 if 'shops' in receipt:

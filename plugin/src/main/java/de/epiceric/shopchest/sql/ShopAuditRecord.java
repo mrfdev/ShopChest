@@ -18,8 +18,27 @@ public record ShopAuditRecord(
         String rawZ,
         String rawBuyPrice,
         String rawSellPrice,
-        String shopType
+        String shopType,
+        Long createdMillis
 ) {
+    public ShopAuditRecord(long rowNumber, String rawId, String vendor, String product, String rawAmount,
+                           String world, String rawX, String rawY, String rawZ, String rawBuyPrice,
+                           String rawSellPrice, String shopType) {
+        this(rowNumber, rawId, vendor, product, rawAmount, world, rawX, rawY, rawZ,
+                rawBuyPrice, rawSellPrice, shopType, null);
+    }
+
+    /** Findings retain the public material name instead of copying encoded inventories into the page cache. */
+    public ShopAuditRecord withoutProduct() {
+        return new ShopAuditRecord(rowNumber, rawId, vendor, null, rawAmount, world, rawX, rawY, rawZ,
+                rawBuyPrice, rawSellPrice, shopType, createdMillis);
+    }
+
+    public Long ageDays(long asOfMillis) {
+        if (createdMillis == null || createdMillis <= 0 || createdMillis > asOfMillis) return null;
+        return (asOfMillis - createdMillis) / 86_400_000L;
+    }
+
 
     private static final int MAX_NUMERIC_TEXT_LENGTH = 64;
 

@@ -232,6 +232,10 @@ public class Config {
      * Whether buys and sells should be logged in the database
      **/
     public static boolean enableEconomyLog;
+    public static int ownerStatisticsDays = 7;
+    public static boolean lowStockReminders;
+    public static int lowStockBundles = 2;
+    public static int lowStockCooldownMinutes = 60;
 
     /**
      * Whether WorldGuard integration should be enabled
@@ -666,6 +670,10 @@ public class Config {
                 "failure", FAILURE_SOUND, 0.35, 0.7, FAILURE_PARTICLE, 3);
         refundShopCreation = plugin.getConfig().getBoolean("refund-shop-creation");
         enableEconomyLog = plugin.getConfig().getBoolean("enable-economy-log");
+        ownerStatisticsDays = clamp(plugin.getConfig().getInt("owner-dashboard.statistics-days", 7), 1, 30);
+        lowStockReminders = plugin.getConfig().getBoolean("owner-dashboard.low-stock-reminders", true);
+        lowStockBundles = clamp(plugin.getConfig().getInt("owner-dashboard.low-stock-bundles", 2), 0, 64);
+        lowStockCooldownMinutes = clamp(plugin.getConfig().getInt("owner-dashboard.cooldown-minutes", 60), 1, 1440);
         enableVendorMessages = plugin.getConfig().getBoolean("enable-vendor-messages");
         enableVendorBungeeMessages = plugin.getConfig().getBoolean("enable-vendor-bungee-messages");
         onlyShowShopsInSight = plugin.getConfig().getBoolean("only-show-shops-in-sight");

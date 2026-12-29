@@ -67,6 +67,7 @@ public final class ShopMenuSmoke extends JavaPlugin {
     private boolean running;
     private GameMode mode = GameMode.SURVIVAL;
     private boolean canSearch = true;
+    private boolean canReadHistory = true;
     private boolean canCreate;
     private double initialFee;
     private boolean testingDraft;
@@ -271,6 +272,16 @@ public final class ShopMenuSmoke extends JavaPlugin {
         admin = true;
         menus.openHome(player);
         material(40, Material.COMMAND_BLOCK, "Admin entry visible with staff permission");
+        dispatch(left(40));
+        later(() -> {
+            material(20, Material.CLOCK, "Staff player history is available");
+            material(24, Material.WRITABLE_BOOK, "Staff receipt tool is available");
+            menus.openHome(player);
+            revokedAdmin();
+        });
+    }
+
+    private void revokedAdmin() {
         admin = false;
         int beforeRevocationClick = opens;
         dispatch(left(40));
@@ -306,7 +317,35 @@ public final class ShopMenuSmoke extends JavaPlugin {
         int after = opens;
         later(() -> {
             require(opens == after, "Retired session cannot reopen");
-            persistedPages();
+            ownerDashboard();
+        });
+    }
+
+    private void ownerDashboard() {
+        menus.openHome(player);
+        material(20, Material.WRITABLE_BOOK, "Dashboard shortcut");
+        dispatch(left(20));
+        awaitItem(38, Material.WRITABLE_BOOK, 200, () -> {
+            material(19, Material.PAPER, "Today summary");
+            material(21, Material.LIME_DYE, "Seven days selected by default");
+            material(23, Material.PAPER, "Thirty days offered");
+            dispatch(left(23));
+            later(() -> {
+                material(23, Material.LIME_DYE, "Thirty-day period selected");
+                material(29, Material.EMERALD, "Sales summary");
+                material(31, Material.GOLD_INGOT, "Purchases summary");
+                material(33, Material.NAME_TAG, "Top item summary");
+                dispatch(left(19));
+                canReadHistory = false;
+                later(() -> {
+                    material(20, Material.WRITABLE_BOOK, "Revoked history permission returns home");
+                    menus.openDashboard(player);
+                    material(31, Material.GRAY_DYE, "Financial activity stays private");
+                    canReadHistory = true;
+                    menus.openAttention(player);
+                    awaitItem(19, Material.SHULKER_BOX, 200, this::persistedPages);
+                });
+            });
         });
     }
 
@@ -321,8 +360,17 @@ public final class ShopMenuSmoke extends JavaPlugin {
                 dispatch(left(10));
                 later(() -> {
                     material(32, Material.ARMOR_STAND, "Refresh stays on details");
-                    dispatch(left(46));
-                    awaitItem(19, Material.SHULKER_BOX, 200, this::settingsAndHistory);
+                    material(40, Material.CLOCK, "Shop history shortcut");
+                    dispatch(left(40));
+                    awaitItem(13, Material.CLOCK, 200, () -> {
+                        material(31, Material.PAPER, "No unrelated transactions in per-shop history");
+                        dispatch(left(46));
+                        later(() -> {
+                            material(32, Material.ARMOR_STAND, "History returns to the same shop");
+                            dispatch(left(46));
+                            awaitItem(19, Material.SHULKER_BOX, 200, this::settingsAndHistory);
+                        });
+                    });
                 });
             });
         });
@@ -531,6 +579,7 @@ public final class ShopMenuSmoke extends JavaPlugin {
                 running = false;
                 getLogger().info("SHOP_MENU_SMOKE_PASS assertions=" + assertions
                         + " discovery=directions,categories,permission,held,variants"
+                        + " owner=dashboard,periods,history,permissions"
                         + " guided=private,fees,permissions,variant,repeat,back stockAccess=open,revocation,clicks,drag creativeSelection=permission,swap,stale,close,reset-veto,rejoin"
                         + " real=Paper-inventories-events-and-repositories synthetic=Player-and-InventoryView");
             });
@@ -600,7 +649,8 @@ public final class ShopMenuSmoke extends JavaPlugin {
                     case "getEffectivePermissions" -> Set.of();
                     case "hasPermission" -> {
                         String permission = args[0] instanceof Permission p ? p.getName() : (String) args[0];
-                        yield Set.of("shopchest.profile", "shopchest.recent", "shopchest.advertise").contains(permission)
+                        yield Set.of("shopchest.profile", "shopchest.advertise").contains(permission)
+                                || canReadHistory && permission.equals(Permissions.RECENT)
                                 || canSearch && permission.equals(Permissions.SEARCH)
                                 || admin && permission.startsWith("shopchest.admin")
                                 || canOpenOther && permission.equals(Permissions.OPEN_OTHER)
