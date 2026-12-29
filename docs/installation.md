@@ -7,9 +7,9 @@
 - Vault
 - A Vault-compatible economy provider registered before ShopChest enables
 - CMI is optional; when present, it enables the configurable worth-price advisory
-- WorldGuard is required for the default marketplace-only Storefront Profile,
-  search, advertising, and export scope; `GLOBAL` discovery is available as an
-  intentional alternative
+- WorldGuard is required for the marketplace export and the default
+  `MARKETPLACE` discovery mode. `GLOBAL` broadens only in-game discovery.
+  From build 857, the WorldGuard protection hook can stay off for either mode.
 - A genuine AFK Shrine Token obtained through `/afkshrine` is needed once for
   administrator currency capture before players can purchase Advertising Passes
 

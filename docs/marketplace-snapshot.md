@@ -30,6 +30,12 @@ only buy items from customers, suspended storefronts, malformed records, and
 locations outside `/warp shops` are excluded. `GLOBAL` discovery mode does not
 broaden the public website export.
 
+From ShopChest build 857, staff can leave `enable-worldguard-integration: false`.
+WorldGuard itself must be running. The command reads the configured region
+(default `shops` in world `general`) at capture time without enabling shop
+protection. If it cannot verify that boundary, it stops and keeps both
+previous files. Check the capture timestamp before reviewing a pair.
+
 The export records whether each listing was `IN_STOCK`, `OUT_OF_STOCK`, or
 `UNCHECKED` at capture time. An unloaded chunk is `UNCHECKED`; the export does
 not load it just to obtain a more favorable answer.
@@ -65,7 +71,8 @@ its capture details and zero-listing outcome are still reviewable.
    owner names, directions, prices, and availability labels are suitable for
    public release.
 3. Investigate unexpected omissions before replacing the previous pair.
-   An empty file can mean that the marketplace region could not be resolved.
+   A verified region may have no eligible offers. Check the candidate and
+   exclusion counts before publishing an empty result.
    Do not change an `UNCHECKED` row to `IN_STOCK` by hand.
 4. Replace `docs/catalogue/marketplace-snapshot.json` and
    `docs/catalogue/marketplace-snapshot.csv` with the reviewed pair.
@@ -78,10 +85,11 @@ side of the pair or combine files captured at different times.
 
 ## Read-only capture on 29 December 2026
 
-The standard command found no candidates because WorldGuard integration
-was disabled. The reviewed capture used the configured marketplace world
-and cuboid region to select persisted customer-buy offers in one read-only
-transaction. It excluded admin shops, suspended owners and hidden text.
+On the installed 1.15.4 build, the standard command found no candidates
+because WorldGuard integration was disabled. The reviewed capture used the
+configured marketplace world and cuboid region to select persisted customer-buy
+offers in one read-only transaction. It excluded admin shops, suspended
+owners and hidden text.
 All 30 public owner names matched the server's saved player records and
 CMI. Only public names, visible storefront information, base item labels,
 quantities and prices went to the offline writer. The installed ShopChest

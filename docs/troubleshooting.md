@@ -274,6 +274,13 @@ Players should use `/shops search` for a fresher in-game check.
 
 Staff can generate a new review pair with
 `/shops admin export marketplace`. The command does not publish anything.
+If you see `Cannot verify /warp shops`, check that WorldGuard is running,
+`storefront-discovery.marketplace-world` is loaded and
+`storefront-discovery.marketplace-region` names a region in that world.
+From build 857, you can leave `enable-worldguard-integration: false`.
+The previous files stay in place after a failed lookup. Confirm that the
+capture time changed after retrying.
+
 Review both files in `plugins/ShopChest/exports/marketplace/`, then replace the JSON and CSV
 sources together and run the docs validation/build. See
 [Marketplace Snapshot Export](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/marketplace-snapshot/) for the full public-data

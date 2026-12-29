@@ -2,6 +2,14 @@
 
 ## 1.15.5-SNAPSHOT · Paper 26.4.1 · local candidate
 
+### Marketplace export
+
+- Build 857 checks the configured `/warp shops` world and region even when
+  `enable-worldguard-integration` is off. WorldGuard must still be running.
+- The export checks membership again at capture time, including in `GLOBAL`
+  discovery mode. If the region is unavailable, the command keeps both
+  previous files and tells staff what to check.
+
 ### Compatibility
 
 - Target the reviewed 1MB-Library baseline, Paper 26.4.1 build 91 BETA.

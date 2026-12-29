@@ -6,8 +6,10 @@ import de.epiceric.shopchest.catalog.RuntimeCatalogueEntry;
 import de.epiceric.shopchest.catalog.RuntimeCatalogueListing;
 import de.epiceric.shopchest.catalog.RuntimePublicCatalogueService;
 import de.epiceric.shopchest.config.Config;
+import de.epiceric.shopchest.storefront.MarketplaceScopeResolver;
 import de.epiceric.shopchest.storefront.StorefrontProfile;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -27,6 +29,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Builds a reviewable website snapshot from the same marketplace projection
@@ -35,7 +38,7 @@ import java.util.function.Consumer;
  */
 public final class MarketplaceSnapshotExportService {
 
-    private static final int ROWS_PER_TICK = 50;
+    private static final int ROWS_PER_TICK = 25;
     private static final long MAX_NANOS_PER_TICK = 4_000_000L;
     private static final ZoneId DISPLAY_ZONE = ZoneId.of("Europe/Amsterdam");
     private static final DateTimeFormatter CAPTURE_FORMAT = DateTimeFormatter
@@ -68,16 +71,12 @@ public final class MarketplaceSnapshotExportService {
         }
 
         try {
-            final List<RuntimeCatalogueEntry> candidates = catalogue.entries().stream()
-                    .filter(RuntimeCatalogueEntry::marketplaceLocation)
-                    .filter(entry -> PublicCatalogueEligibility.isEligible(entry.candidate()))
-                    .toList();
-            catalogue.inspectAll(candidates, inspected -> assemble(
-                    catalogue,
-                    candidates.size(),
-                    inspected,
-                    completion,
-                    failure));
+            final var boundary = new MarketplaceScopeResolver(plugin).marketplaceBoundary();
+            if (boundary.isEmpty()) {
+                exporting.set(false);
+                return StartResult.MARKETPLACE_UNAVAILABLE;
+            }
+            assemble(catalogue, catalogue.entries(), boundary.get(), completion, failure);
             return StartResult.STARTED;
         } catch (RuntimeException exception) {
             exporting.set(false);
@@ -91,15 +90,16 @@ public final class MarketplaceSnapshotExportService {
 
     private void assemble(
             RuntimePublicCatalogueService catalogue,
-            int candidateCount,
-            List<RuntimeCatalogueListing> inspected,
+            List<RuntimeCatalogueEntry> entries,
+            Predicate<Location> boundary,
             Consumer<ExportResult> completion,
             Consumer<Throwable> failure
     ) {
-        final List<MarketplaceListing> publicListings = new ArrayList<>(inspected.size());
+        final List<MarketplaceListing> publicListings = new ArrayList<>();
         final Map<UUID, String> ownerNames = new HashMap<>();
         new BukkitRunnable() {
             private int index;
+            private int candidateCount;
             private int unavailable;
             private int rejected;
 
@@ -108,11 +108,18 @@ public final class MarketplaceSnapshotExportService {
                 try {
                     int processed = 0;
                     final long deadline = System.nanoTime() + MAX_NANOS_PER_TICK;
-                    while (index < inspected.size()
+                    while (index < entries.size()
                             && processed < ROWS_PER_TICK
                             && (processed == 0 || System.nanoTime() < deadline)) {
-                        final RuntimeCatalogueListing listing = inspected.get(index++);
+                        final RuntimeCatalogueEntry entry = entries.get(index++);
                         processed++;
+                        // A region may have changed since the catalogue was built.
+                        if (!boundary.test(entry.location())
+                                || !PublicCatalogueEligibility.isEligible(entry.candidate())) {
+                            continue;
+                        }
+                        candidateCount++;
+                        final RuntimeCatalogueListing listing = catalogue.inspect(entry);
                         if (listing.stock().availability()
                                 == de.epiceric.shopchest.catalog.ListingAvailability.UNAVAILABLE) {
                             unavailable++;
@@ -124,7 +131,7 @@ public final class MarketplaceSnapshotExportService {
                         rejected++;
                     }
 
-                    if (index >= inspected.size()) {
+                    if (index >= entries.size()) {
                         cancel();
                         writeSnapshot(
                                 candidateCount,
@@ -248,6 +255,7 @@ public final class MarketplaceSnapshotExportService {
     public enum StartResult {
         STARTED,
         CATALOGUE_NOT_READY,
+        MARKETPLACE_UNAVAILABLE,
         ALREADY_RUNNING
     }
 

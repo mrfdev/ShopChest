@@ -79,6 +79,7 @@ enable-debug-log: false
 
 # Set whether various protection plugins should be hooked into (if installed)
 # in order to allow or deny shop creation in certain locations.
+# This switch does not disable read-only marketplace region checks.
 enable-worldguard-integration: true
 enable-towny-integration: true
 enable-authme-integration: true
@@ -285,6 +286,7 @@ cmi-worth-price-warning:
 # discloses coordinates only for shops inside the named WorldGuard region in
 # the named world. Set location-scope to GLOBAL to include eligible shops in
 # every world; ordinary player results still never provide teleport actions.
+# Exports always require the named WorldGuard region, even in GLOBAL mode.
 storefront-discovery:
   location-scope: MARKETPLACE
   marketplace-world: general

@@ -213,8 +213,11 @@ Repeat both commands in separate new fixtures with the following options as need
   `--protection-hooks "$PRIVATE_HOOKS"`. The private cache contains `90/` and
   `91/` with matching PlotSquared, Multiverse-Core and BentoBox plugins, a
   `libraries/` tree of BentoBox dependencies, and a `sha256.json` object mapping
-  relative input paths to SHA-256 values. The test only changes hook settings in
-  a fresh fixture, then rechecks the saved shops and profiles after restart.
+  relative input paths to SHA-256 values. In a fresh fixture, the suite checks
+  both protection settings, both discovery modes, and the saved shops and
+  profiles after restart. A WorldGuard region includes just one of the two
+  shops. The suite compares the JSON and CSV and verifies that a missing
+  region leaves the last successful pair unchanged.
 
 The runner accepts only the two approved digests and compares the boot log's
 server and API versions with the digest. Each healthy phase checks SQLite

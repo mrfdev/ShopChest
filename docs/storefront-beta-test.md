@@ -440,6 +440,13 @@ availability counts, banner, and listing data. Check that
 only marketplace-region normal customer-buy shops are present, including their
 captured in-stock/out-of-stock/unchecked state.
 
+On a disposable server, put one eligible shop on the region edge and one
+just outside it. Run the command with `GLOBAL` discovery and the WorldGuard
+protection hook on, then off after a restart. Repeat with `MARKETPLACE` and
+the hook off. Only the first shop should appear in both files each time.
+Configure a missing region and verify the command reports the problem
+without changing either file.
+
 Search the files for UUIDs, exact coordinates, shop IDs, database row numbers,
 inventory contents, balances, token data, and private moderation data. None
 should be present. Open the CSV with a formula-prefixed public fixture and

@@ -2,6 +2,8 @@
 """Run only newly created, loopback-only Paper fixtures. Never deploy to a source server."""
 import argparse
 from contextlib import closing
+import csv
+import gzip
 import hashlib
 import json
 import os
@@ -332,7 +334,22 @@ def main():
                      'islandworld', 'griefprevention', 'areashop'):
             shop_config += f'enable-{hook}-integration: false\n'
     if hooks:
+        shop_config += '  marketplace-world: stable-fixture\n  marketplace-region: shops\n'
         shop_config += ''.join(f'enable-{hook}-integration: true\n' for hook in ('worldguard', 'plotsquared', 'bentobox'))
+        # One shop on an inclusive edge and a second eligible shop outside it.
+        regions = plugins / 'WorldGuard/worlds/stable-fixture/regions.yml'
+        regions.parent.mkdir(parents=True)
+        regions.write_text('regions:\n  shops:\n    type: cuboid\n    priority: 0\n'
+                           '    min: {x: 2, y: 99, z: 2}\n    max: {x: 4, y: 100, z: 4}\n'
+                           '    members: {}\n    owners: {}\n    flags: {}\n')
+        # Bukkit's offline UUID lookup reads bukkit.lastKnownName from saved player data.
+        player_data = server / 'stable-fixture/players/data'
+        player_data.mkdir(parents=True)
+        for uid, name in [('98e15927-4dd2-4b2b-91b8-928f402d9871', b'InsideFixture'),
+                          ('00000000-0000-0000-0009-01faeaf01111', b'.OutsideFixture')]:
+            nbt = (b'\x0a\x00\x00\x0a\x00\x06bukkit\x08\x00\x0dlastKnownName'
+                   + len(name).to_bytes(2, 'big') + name + b'\x00\x00')
+            (player_data / f'{uid}.dat').write_bytes(gzip.compress(nbt))
     for folder, config in {
         'CMI': 'LanguageDownload: false\nEconomy:\n  Enabled: true\n',
         'CMILib': 'LanguageDownload: false\nAutoUpdate: false\n',
@@ -455,6 +472,29 @@ def main():
                                   "initialized yes | connection valid | schema 2"):
                         require(value in status, f'{label}: missing {value}')
                     command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
+                    if hooks:
+                        exports = plugins / 'ShopChest/exports/marketplace'
+                        pair = [exports / f'marketplace-snapshot.{ext}' for ext in ('json', 'csv')]
+                        if label == 'missing-region':
+                            before = [sha256(path) for path in pair]
+                            command('shops admin export marketplace', 'Existing exports were kept.', timeout=15)
+                            require(before == [sha256(path) for path in pair], 'Failed capture replaced prior files')
+                        else:
+                            expected = 1 if label == 'marketplace-only' else 2
+                            marker = f'with {expected} eligible scoped listings'
+                            if marker not in log.read_text():
+                                wait(marker, timeout=20)
+                            result = command('shops admin export marketplace', 'private review artifacts', timeout=20)
+                            require('Reviewed 1 eligible /warp shops rows' in result, 'Wrong export candidates')
+                            snapshot = json.loads(pair[0].read_text())
+                            with pair[1].open(newline='') as source:
+                                rows = list(csv.DictReader(source))
+                            require(snapshot['counts']['published'] == 1
+                                    and [row['ownerName'] for row in snapshot['listings']] == ['InsideFixture']
+                                    and [row['owner_name'] for row in rows] == ['InsideFixture']
+                                    and rows[0]['captured_at'] == snapshot['metadata']['capturedAt'],
+                                    f'{label}: incorrect marketplace export')
+                        print(f'{label}: marketplace JSON and CSV passed', flush=True)
                     if upgrade:
                         if action == 'verify':
                             require('[ShopChest] Loaded 1 Storefront Display' in log.read_text(),
@@ -638,6 +678,13 @@ def main():
             config = config.replace(key + 'true', key + 'false')
         config_path.write_text(config)
         run('hooks-off', 'verify', chat_mode='modern')
+        for label, old, new in [('marketplace-only', 'location-scope: GLOBAL', 'location-scope: MARKETPLACE'),
+                                ('missing-region', 'marketplace-region: shops', 'marketplace-region: missing')]:
+            config = config_path.read_text()
+            require(config.count(old) == 1, f'Missing fixture setting {old}')
+            config_path.write_text(config.replace(old, new))
+            shop_config = shop_config.replace(old, new)
+            run(label, 'verify', chat_mode='modern')
         print(f'PASS: {server / "verification.json"}', flush=True)
         return
     if upgrade:

@@ -80,9 +80,14 @@ Each hook has an `enable-*-integration` setting. Most are also listed as soft de
 
 The default `storefront-discovery.location-scope: MARKETPLACE` includes a shop
 only when WorldGuard confirms that it is in world `general` and region `shops`,
-or the configured replacements. If WorldGuard is absent, disabled, or cannot
-answer the region lookup, discovery fails closed. This affects public profiles,
-item search, Featured Listing eligibility, and advertising.
+or the configured replacements. From build 857, this read-only lookup also
+works with `enable-worldguard-integration: false`. Shop creation and trading
+continue to respect the configured protection settings.
+
+If WorldGuard itself is absent, disabled, or cannot answer the region lookup,
+marketplace discovery fails closed. This affects public profiles, item search,
+Featured Listing eligibility, and advertising. The export also stops and
+preserves the previous pair.
 
 `GLOBAL` is available for servers that intentionally want broader in-game
 discovery. Ordinary coordinates remain non-clickable, and the reviewed website

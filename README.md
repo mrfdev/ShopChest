@@ -112,8 +112,8 @@ tests, test-server startup, and focused shop testing pass.
   a default 16-player audience with at least half non-AFK, saved owner consent
   for offline ads, FIFO queueing, and unused weekly broadcasts returned as
   credits for a fresh pass window
-- Review-only JSON/CSV marketplace snapshot export for the dated, searchable
-  player website; exports never publish themselves
+- Review-only JSON/CSV snapshot of eligible shops at `/warp shops`. From build
+  857, the export reads the WorldGuard region even with the protection hook off.
 - Read-only shop-health summaries for ready, out-of-stock, full, blocked,
   unavailable, and unloaded shops
 - Recent purchase and sale history with earned, spent, and net totals when
