@@ -73,13 +73,25 @@ public record OwnerStatistics(Map<Integer, Period> periods, boolean partial) {
                         incomplete = true;
                         break;
                     }
-                    long time = rows.getLong(1);
                     String type = rows.getString(2);
                     String product = rows.getString(3);
-                    int items = rows.getInt(4);
-                    BigDecimal price = rows.getBigDecimal(5);
-                    if (items <= 0 || price == null || price.signum() <= 0 || product == null || product.isBlank()
-                            || !("BUY".equals(type) || "SELL".equals(type))) {
+                    // SQLite's numeric affinity can keep text or silently truncate an invalid quantity.
+                    // Parse legacy values explicitly so one damaged receipt cannot corrupt the totals.
+                    long time;
+                    int items;
+                    BigDecimal price;
+                    try {
+                        time = Long.parseLong(rows.getString(1));
+                        items = Integer.parseInt(rows.getString(4));
+                        String raw = rows.getString(5);
+                        if (raw == null || raw.length() > 64) throw new NumberFormatException();
+                        price = new BigDecimal(raw);
+                    } catch (NumberFormatException malformed) {
+                        incomplete = true;
+                        continue;
+                    }
+                    if (items <= 0 || !Double.isFinite(price.doubleValue()) || price.doubleValue() <= 0
+                            || product == null || product.isBlank() || !("BUY".equals(type) || "SELL".equals(type))) {
                         incomplete = true;
                         continue;
                     }

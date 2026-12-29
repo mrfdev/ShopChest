@@ -7,8 +7,7 @@ import de.epiceric.shopchest.catalog.RuntimeCatalogueListing;
 import de.epiceric.shopchest.catalog.RuntimePublicCatalogueService;
 import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.storefront.StorefrontProfile;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
+import de.epiceric.shopchest.utils.LocalOwnerNames;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 
@@ -68,12 +67,14 @@ public final class MarketplaceSnapshotExportService {
         }
 
         try {
+            final long revision = catalogue.profileRevision();
             final List<RuntimeCatalogueEntry> candidates = catalogue.entries().stream()
                     .filter(RuntimeCatalogueEntry::marketplaceLocation)
                     .filter(entry -> PublicCatalogueEligibility.isEligible(entry.candidate()))
                     .toList();
             catalogue.inspectAll(candidates, inspected -> assemble(
                     catalogue,
+                    revision,
                     candidates.size(),
                     inspected,
                     completion,
@@ -91,13 +92,16 @@ public final class MarketplaceSnapshotExportService {
 
     private void assemble(
             RuntimePublicCatalogueService catalogue,
+            long revision,
             int candidateCount,
             List<RuntimeCatalogueListing> inspected,
             Consumer<ExportResult> completion,
             Consumer<Throwable> failure
     ) {
+        if (!stillCurrent(catalogue, revision, failure)) return;
         final List<MarketplaceListing> publicListings = new ArrayList<>(inspected.size());
         final Map<UUID, String> ownerNames = new HashMap<>();
+        final LocalOwnerNames lookup = new LocalOwnerNames(plugin);
         new BukkitRunnable() {
             private int index;
             private int unavailable;
@@ -106,6 +110,10 @@ public final class MarketplaceSnapshotExportService {
             @Override
             public void run() {
                 try {
+                    if (!stillCurrent(catalogue, revision, failure)) {
+                        cancel();
+                        return;
+                    }
                     int processed = 0;
                     final long deadline = System.nanoTime() + MAX_NANOS_PER_TICK;
                     while (index < inspected.size()
@@ -118,7 +126,7 @@ public final class MarketplaceSnapshotExportService {
                             unavailable++;
                             continue;
                         }
-                        if (appendPublicListing(catalogue, listing, ownerNames, publicListings)) {
+                        if (appendPublicListing(catalogue, listing, ownerNames, lookup, publicListings)) {
                             continue;
                         }
                         rejected++;
@@ -126,6 +134,7 @@ public final class MarketplaceSnapshotExportService {
 
                     if (index >= inspected.size()) {
                         cancel();
+                        if (!stillCurrent(catalogue, revision, failure)) return;
                         writeSnapshot(
                                 candidateCount,
                                 unavailable,
@@ -142,10 +151,19 @@ public final class MarketplaceSnapshotExportService {
         }.runTaskTimer(plugin, 0L, 1L);
     }
 
+    private boolean stillCurrent(RuntimePublicCatalogueService catalogue, long revision, Consumer<Throwable> failure) {
+        if (catalogue == plugin.getPublicCatalogue() && catalogue.isReady()
+                && catalogue.profileRevision() == revision) return true;
+        failOnPrimaryThread(failure, new IllegalStateException(
+                "Storefront visibility changed during capture. Please run the export again."));
+        return false;
+    }
+
     private boolean appendPublicListing(
             RuntimePublicCatalogueService catalogue,
             RuntimeCatalogueListing listing,
             Map<UUID, String> ownerNames,
+            LocalOwnerNames lookup,
             List<MarketplaceListing> destination
     ) {
         try {
@@ -155,10 +173,8 @@ public final class MarketplaceSnapshotExportService {
                 return false;
             }
 
-            final String ownerName = ownerNames.computeIfAbsent(entry.ownerId(), ownerId -> {
-                final OfflinePlayer owner = Bukkit.getOfflinePlayer(ownerId);
-                return owner.getName() == null ? "" : owner.getName();
-            });
+            final String ownerName = ownerNames.computeIfAbsent(entry.ownerId(),
+                    owner -> Objects.requireNonNullElse(lookup.apply(owner), ""));
             final ItemStack product = entry.productTemplate();
             final String itemName = plugin.getLanguageManager()
                     .getItemNameManager()

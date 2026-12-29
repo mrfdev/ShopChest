@@ -42,17 +42,18 @@ final class LowStockReminders {
     }
 
     private void scan() {
-        var owners = queue.drain();
+        var owners = new HashSet<>(queue.drain());
         if (!enabled()) { task = null; return; }
         var shops = plugin.getShopUtils().getShops().iterator();
         var seen = new HashSet<Integer>();
-        var counts = new HashMap<UUID, Integer>();
         int threshold = Config.lowStockBundles;
         task = new BukkitRunnable() {
             @Override public void run() {
                 long start = System.nanoTime();
                 int checked = 0;
-                while (shops.hasNext() && checked < 100 && (checked == 0 || System.nanoTime() - start < 2_000_000L)) {
+                if (!enabled() || threshold != Config.lowStockBundles) owners.clear();
+                while (!owners.isEmpty() && shops.hasNext() && checked < 100
+                        && (checked == 0 || System.nanoTime() - start < 2_000_000L)) {
                     checked++;
                     Shop shop = shops.next();
                     UUID owner = shop.getVendor().getUniqueId();
@@ -61,28 +62,29 @@ final class LowStockReminders {
                     try {
                         if (plugin.getShopUtils().getShop(shop.getLocation()) == shop
                                 && ShopMenuStock.inspect(plugin, shop).lowStock(shop.getProduct().getAmount(), threshold)) {
-                            counts.merge(owner, 1, Integer::sum);
+                            // Deliver once on the same tick as the verified observation. A final tally
+                            // across ticks could include removed shops or stock already replenished.
+                            owners.remove(owner);
+                            notifyOwner(owner);
                         }
                     } catch (RuntimeException unavailable) {
                         plugin.debug(unavailable);
                     }
                 }
-                if (!shops.hasNext()) {
+                if (owners.isEmpty() || !shops.hasNext()) {
                     cancel();
                     task = null;
-                    if (enabled() && threshold == Config.lowStockBundles) counts.forEach(LowStockReminders.this::notifyOwner);
                     schedule();
                 }
             }
         }.runTaskTimer(plugin, 1L, 1L);
     }
 
-    private void notifyOwner(UUID owner, int count) {
+    private void notifyOwner(UUID owner) {
         var player = plugin.getServer().getPlayer(owner);
         long now = System.currentTimeMillis();
         if (player == null || !player.isOnline() || !queue.due(owner, now)) return;
-        player.sendMessage(Component.text(count + (count == 1 ? " shop needs" : " shops need")
-                + " restocking. ", NamedTextColor.YELLOW)
+        player.sendMessage(Component.text("One or more shops need restocking. ", NamedTextColor.YELLOW)
                 .append(Component.text("[View needs attention]", NamedTextColor.AQUA)
                         .clickEvent(ClickEvent.runCommand("/" + Config.mainCommandName + " menu attention"))));
         queue.sent(owner, now, Config.lowStockCooldownMinutes);

@@ -30,6 +30,9 @@ record StaffLookup(UUID id, String label) {
         if (server.getPluginManager().isPluginEnabled("CMI")) {
             try {
                 ids.addAll(CmiCachedOwnerNames.matching(input));
+                if (ids.size() != 1) return Optional.empty();
+                String currentName = CmiCachedOwnerNames.find(ids.iterator().next());
+                if (currentName != null && !input.equalsIgnoreCase(currentName)) return Optional.empty();
             } catch (RuntimeException | LinkageError unavailable) {
                 return Optional.empty();
             }

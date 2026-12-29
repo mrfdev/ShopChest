@@ -117,10 +117,14 @@ public final class StorefrontProfileCommandHandler {
                     var catalogue = plugin.getPublicCatalogue();
                     var entry = catalogue.ownerEntries(player.getUniqueId()).stream()
                             .filter(row -> row.shopId() == shopId).findFirst().orElse(null);
-                    boolean eligible = entry != null && FeaturedListingChoices.isEligible(
-                            player.getUniqueId(), entry.candidate()) && catalogue.isCurrentListing(entry)
-                            && catalogue.inspect(entry).stock().availability()
-                                    != de.epiceric.shopchest.catalog.ListingAvailability.UNAVAILABLE;
+                    boolean eligible;
+                    try {
+                        eligible = entry != null && FeaturedListingChoices.isEligible(player.getUniqueId(), entry.candidate())
+                                && catalogue.inspect(entry).stock().availability() != ListingAvailability.UNAVAILABLE;
+                    } catch (RuntimeException unavailable) {
+                        plugin.debug(unavailable);
+                        eligible = false;
+                    }
                     if (!eligible || !primary && !current.contains(shopId) && current.size() >= 3) {
                         player.sendMessage(Component.text(!eligible
                                 ? "That shop is no longer eligible to feature."
@@ -212,9 +216,20 @@ public final class StorefrontProfileCommandHandler {
             return true;
         }
         final String action = arguments[3].toLowerCase(Locale.ROOT);
-        repository().findProfile(owner.getUniqueId(), new Callback<Optional<StorefrontProfile>>(plugin) {
+        UUID ownerId = owner.getUniqueId();
+        if (!pendingProfileUpdates.add(ownerId)) {
+            sender.sendMessage(Component.text(
+                    "A storefront change is still being saved. Try again shortly.", NamedTextColor.YELLOW));
+            return true;
+        }
+        repository().findProfile(ownerId, new Callback<Optional<StorefrontProfile>>(plugin) {
             @Override
             public void onResult(Optional<StorefrontProfile> result) {
+                if (!sender.hasPermission(Permissions.ADMIN_STOREFRONT)
+                        || sender instanceof Player player && !player.isOnline()) {
+                    pendingProfileUpdates.remove(ownerId);
+                    return;
+                }
                 final StorefrontProfile current = result.orElseGet(() ->
                         StorefrontProfile.empty(owner.getUniqueId(), System.currentTimeMillis()));
                 final StorefrontProfile updated = switch (action) {
@@ -227,12 +242,14 @@ public final class StorefrontProfileCommandHandler {
                     default -> null;
                 };
                 if (updated == null) {
+                    pendingProfileUpdates.remove(ownerId);
                     sender.sendMessage(Component.text("Unknown storefront moderation action.", NamedTextColor.RED));
                     return;
                 }
                 repository().saveProfile(updated, new Callback<Void>(plugin) {
                     @Override
                     public void onResult(Void ignored) {
+                        pendingProfileUpdates.remove(ownerId);
                         plugin.getPublicCatalogue().applyProfileUpdate(updated);
                         plugin.getPublicCatalogue().requestRefresh();
                         sender.sendMessage(Component.text(
@@ -242,6 +259,7 @@ public final class StorefrontProfileCommandHandler {
 
                     @Override
                     public void onError(Throwable throwable) {
+                        pendingProfileUpdates.remove(ownerId);
                         persistenceError(sender, throwable);
                     }
                 });
@@ -249,6 +267,7 @@ public final class StorefrontProfileCommandHandler {
 
             @Override
             public void onError(Throwable throwable) {
+                pendingProfileUpdates.remove(ownerId);
                 persistenceError(sender, throwable);
             }
         });
@@ -399,20 +418,7 @@ public final class StorefrontProfileCommandHandler {
                                         new Callback<List<Integer>>(plugin) {
                                             @Override
                                             public void onResult(List<Integer> featured) {
-                                                if (!sender.hasPermission(Permissions.PROFILE)
-                                                        || sender instanceof Player p && !p.isOnline()) return;
-                                                var catalogue = plugin.getPublicCatalogue();
-                                                var current = catalogue.profile(target.owner().getUniqueId()).orElse(profile);
-                                                if (current.suspended() || !catalogue.isReady()) {
-                                                    sender.sendMessage(Component.text(
-                                                            "This storefront is not currently public.", NamedTextColor.YELLOW));
-                                                    return;
-                                                }
-                                                if (target.listings()) {
-                                                    renderListings(sender, target, current, inspected, featured);
-                                                } else {
-                                                    renderOverview(sender, target.owner(), current, inspected);
-                                                }
+                                                presentProfile(sender, target, profile, inspected, featured);
                                             }
 
                                             @Override
@@ -428,6 +434,24 @@ public final class StorefrontProfileCommandHandler {
                     }
                 });
         return true;
+    }
+
+    private void presentProfile(CommandSender sender, Target target, StorefrontProfile loaded,
+                                List<RuntimeCatalogueListing> inspected, List<Integer> featured) {
+        if (!sender.hasPermission(Permissions.PROFILE) || sender instanceof Player player && !player.isOnline()) return;
+        var catalogue = plugin.getPublicCatalogue();
+        var current = catalogue.profile(target.owner().getUniqueId()).orElse(loaded);
+        // Inspection and the featured read span ticks. Recheck before emitting even the title or metrics.
+        var visible = inspected.stream()
+                .filter(row -> row.stock().availability() != ListingAvailability.UNAVAILABLE)
+                .filter(row -> catalogue.isCurrentListing(row.entry()))
+                .toList();
+        if (current.suspended() || !catalogue.isReady() || visible.isEmpty()) {
+            sender.sendMessage(Component.text("This storefront is not currently public.", NamedTextColor.YELLOW));
+            return;
+        }
+        if (target.listings()) renderListings(sender, target, current, visible, featured);
+        else renderOverview(sender, target.owner(), current, visible);
     }
 
     private void renderOverview(
@@ -542,7 +566,6 @@ public final class StorefrontProfileCommandHandler {
         final boolean managingOwnListings = sender instanceof Player player
                 && player.getUniqueId().equals(target.owner().getUniqueId());
         for (RuntimeCatalogueListing listing : page.entries()) {
-            if (!plugin.getPublicCatalogue().isCurrentListing(listing.entry())) continue;
             renderProfileListing(
                     sender,
                     listing,
@@ -760,9 +783,9 @@ public final class StorefrontProfileCommandHandler {
                             return;
                         }
                         final boolean catalogueReady = plugin.getPublicCatalogue().isReady();
-                        final boolean hasEligibleListing = catalogueReady
-                                && !plugin.getPublicCatalogue()
-                                .ownerEntries(player.getUniqueId()).isEmpty();
+                        final boolean hasEligibleListing = result.isEmpty() && catalogueReady
+                                && plugin.getPublicCatalogue().ownerEntries(player.getUniqueId()).stream()
+                                .anyMatch(plugin.getPublicCatalogue()::isCurrentListing);
                         if (!StorefrontProfileEligibility.canEdit(
                                 result.isPresent(), catalogueReady, hasEligibleListing)) {
                             pendingProfileUpdates.remove(player.getUniqueId());

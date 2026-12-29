@@ -26,6 +26,8 @@ public final class CmiCachedOwnerNames {
 
     public static String find(UUID ownerId) {
         CMIUser user = CMI.getInstance().getPlayerManager().getAllUsers().get(ownerId);
-        return user != null && ownerId.equals(user.getUniqueId()) ? user.getName(false) : null;
+        if (user == null) return null;
+        if (!ownerId.equals(user.getUniqueId())) throw new IllegalStateException("Conflicting CMI owner");
+        return user.getName(false);
     }
 }

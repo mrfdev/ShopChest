@@ -552,7 +552,8 @@ def main():
                     command('cmicompat smoke', 'CMI_COMPAT_SMOKE_PASS')
                     command('transfersmoke', 'TRANSFER_SMOKE_PASS')
                     buyers = command('shops search sell category:all', 'Funds are checked when you trade.')
-                    require('2 with room across 2 storefronts' in buyers or '3 with room across' in buyers,
+                    require('At search time' in buyers and
+                            ('2 with room across 2 storefronts' in buyers or '3 with room across' in buyers),
                             'Expected both seeded shops to accept full bundles')
                     if args.copper_lifecycle:
                         owner_id = '00000000-0000-0000-0009-01faeaf02222'
@@ -585,7 +586,14 @@ def main():
                     require('Ready: 1' in selected and 'age 0d' in selected, f'{label}: five-filter audit failed')
                     command('shops admin advertise currency status', 'No AFK Shrine Token')
                     if label == 'first-start':
+                        profile = 'shops profile shopowner 98e15927-4dd2-4b2b-91b8-928f402d9871'
+                        command(profile, 'Stable compatibility')
+                        command(profile + ' shops', 'Java Fixture')
                         command('stablesmoke hold', 'TRADE_HOLD_PASS')
+                        for suffix in ('', ' shops'):
+                            dormant = command(profile + suffix, 'This storefront is not currently public.')
+                            require('Java Fixture' not in dormant and 'Stable compatibility' not in dormant,
+                                    'A review hold exposed the dormant storefront')
                     inspection = command('shops admin trade 00000000-0000-0061-0000-000000000001', 'Read-only receipt.')
                     expected_state = 'PENDING' if label == 'first-start' else 'FAILED'
                     expected_holds = 3 if label == 'first-start' else 0

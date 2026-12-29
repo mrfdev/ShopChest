@@ -21,14 +21,18 @@ public final class ShopSearchPageReconciler {
 
     public static ReconciledSearchPage reconcileOffers(ShopSearchPage captured, Map<Integer, PublicShopListing> current) {
         var retained = new ArrayList<PublicShopListing>();
+        int transitions = 0;
+        var direction = captured.request().direction();
         for (var previous : captured.listings()) {
             var now = current.get(previous.candidate().shopId());
             if (now == null || !previous.candidate().equals(now.candidate())
                     || !previous.productTemplate().isSimilar(now.productTemplate())) continue;
-            var status = now.status(captured.request().direction());
-            if (status == PublicShopListing.Status.READY || status == PublicShopListing.Status.UNCHECKED)
+            var status = now.status(direction);
+            if (status == PublicShopListing.Status.READY || status == PublicShopListing.Status.UNCHECKED) {
+                if (previous.status(direction) != status) transitions++;
                 retained.add(now);
+            }
         }
-        return new ReconciledSearchPage(retained, captured.listings().size() - retained.size());
+        return new ReconciledSearchPage(retained, captured.listings().size() - retained.size() + transitions);
     }
 }

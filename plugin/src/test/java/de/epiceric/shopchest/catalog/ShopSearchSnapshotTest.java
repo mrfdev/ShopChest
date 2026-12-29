@@ -105,6 +105,21 @@ class ShopSearchSnapshotTest {
         assertEquals(1, changed.listings().getFirst().candidate().shopId());
     }
 
+    @Test
+    void changingChunkVisibilityFlagsBothCapacityTransitionsWithoutReordering() {
+        var request = new ShopSearchRequestParser(new MaterialKeyResolver(k -> Material.STONE_BRICKS, m -> true))
+                .parse(List.of("sell", "stone_bricks")).orElseThrow();
+        var room = new ListingCapacity(ListingCapacityState.CAN_ACCEPT, 32, 2);
+        var page = ShopSearchSnapshot.capture(request, CAPTURED_AT, List.of(
+                buyer(1, 1, 16, 20, room), buyer(2, 2, 16, 21, ListingCapacity.unchecked()))).page(1);
+        var changed = ShopSearchPageReconciler.reconcileOffers(page, Map.of(
+                1, buyer(1, 1, 16, 20, ListingCapacity.unchecked()), 2, buyer(2, 2, 16, 21, room)));
+        assertEquals(2, changed.changedRows());
+        assertEquals(List.of(1, 2), changed.listings().stream().map(row -> row.candidate().shopId()).toList());
+        assertEquals(room, changed.listings().getLast().capacity());
+        assertEquals(ListingCapacity.unchecked(), changed.listings().getFirst().capacity());
+    }
+
     private static PublicShopListing buyer(int id, int vendor, int amount, double payout, ListingCapacity capacity) {
         return new PublicShopListing(new PublicShopCandidate(id, owner(vendor), Material.STONE_BRICKS,
                 amount, 0, payout, PublicShopKind.NORMAL, false),

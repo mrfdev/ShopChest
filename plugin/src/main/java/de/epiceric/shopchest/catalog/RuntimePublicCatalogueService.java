@@ -21,7 +21,6 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -65,6 +64,7 @@ public final class RuntimePublicCatalogueService {
     private volatile boolean started;
     private volatile boolean ready;
     private volatile long refreshedAt;
+    private volatile CatalogueCoverage coverage = CatalogueCoverage.COMPLETE;
     private volatile Integer announcedEligibleListings;
     private BukkitTask periodicTask;
     private BukkitTask requestedTask;
@@ -97,6 +97,8 @@ public final class RuntimePublicCatalogueService {
         materialSuggestions.set(MaterialSuggestionIndex.empty());
         sellSuggestions.set(MaterialSuggestionIndex.empty());
         refreshedAt = 0;
+        coverage = CatalogueCoverage.COMPLETE;
+        profileRevision++;
         profiles.set(Map.of());
         if (periodicTask != null) {
             periodicTask.cancel();
@@ -179,12 +181,14 @@ public final class RuntimePublicCatalogueService {
         String age = refreshedAt == 0 ? "never" : seconds + "s ago";
         return List.of("Public catalogue: " + (ready ? "ready" : "warming up")
                 + " | " + entries.get().size() + " listings | last refresh " + age
-                + (isRefreshing() ? " | refreshing" : ""), scopeResolver.diagnostics());
+                + (isRefreshing() ? " | refreshing" : "")
+                + (coverage.omitted() == 0 ? "" : " | truncated at " + MAX_RECORDS
+                        + " records, " + coverage.omitted() + " omitted"), scopeResolver.diagnostics());
     }
 
     /** Owner-only explanation after checking live scope, moderation and the current index. */
     public String exclusionReason(Shop shop) {
-        if (shop.getShopType() != Shop.ShopType.NORMAL) return "Admin shops are private to discovery.";
+        if (shop.getShopType() != Shop.ShopType.NORMAL) return "Only normal shops appear in public discovery.";
         if (!ready) return "The public catalogue is warming up.";
         if (profile(shop.getVendor().getUniqueId()).map(StorefrontProfile::suspended).orElse(false))
             return "Your storefront is suspended. Contact staff.";
@@ -194,6 +198,7 @@ public final class RuntimePublicCatalogueService {
             return "WorldGuard is unavailable. Contact staff.";
         if (!scopeResolver.includes(shop.getLocation())) return "Outside the public marketplace or region unavailable.";
         if (plugin.getShopDatabase().isShopHeld(shop.getID())) return "A trade needs staff review.";
+        if (coverage.excluded(shop.getID())) return "Beyond the 20,000-shop catalogue limit. Contact staff.";
         var row = entriesById.get().get(shop.getID());
         if (row == null || !matchesAuthoritativeEntry(shop, row) || !row.location().equals(shop.getLocation()))
             return "Listing not indexed yet. Refresh after the next catalogue update.";
@@ -214,6 +219,11 @@ public final class RuntimePublicCatalogueService {
 
     public java.util.Optional<StorefrontProfile> profile(UUID ownerId) {
         return java.util.Optional.ofNullable(profiles.get().get(ownerId));
+    }
+
+    /** Server-thread revision for rejecting exports spanning different moderation decisions. */
+    public long profileRevision() {
+        return profileRevision;
     }
 
     public void applyProfileUpdate(StorefrontProfile profile) {
@@ -394,10 +404,9 @@ public final class RuntimePublicCatalogueService {
                 .filter(StorefrontProfile::suspended)
                 .map(StorefrontProfile::ownerId)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
-        final List<ShopAuditRecord> bounded = records.stream()
-                .sorted(Comparator.comparingLong(ShopAuditRecord::rowNumber))
-                .limit(MAX_RECORDS)
-                .toList();
+        // Database.queryShopAuditRecords returns immutable rows in ascending id order.
+        final CatalogueCoverage nextCoverage = CatalogueCoverage.from(records, MAX_RECORDS);
+        final List<ShopAuditRecord> bounded = List.copyOf(records.subList(0, Math.min(MAX_RECORDS, records.size())));
         final List<RuntimeCatalogueEntry> built = new ArrayList<>(bounded.size());
         new BukkitRunnable() {
             private int index;
@@ -427,7 +436,9 @@ public final class RuntimePublicCatalogueService {
                             return;
                         }
                         publishEntries(built);
+                        if (!profiles.get().equals(resultProfiles)) profileRevision++;
                         profiles.set(Map.copyOf(resultProfiles));
+                        coverage = nextCoverage;
                         refreshedAt = System.currentTimeMillis();
                         ready = true;
                         refreshing.set(false);

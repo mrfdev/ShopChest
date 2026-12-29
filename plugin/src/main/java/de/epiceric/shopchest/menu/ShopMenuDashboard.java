@@ -66,7 +66,6 @@ final class ShopMenuDashboard {
         int days = Config.ownerStatisticsDays;
         plugin.getShopDatabase().getOwnerStatistics(player.getUniqueId(), days, new Callback<>(plugin) {
             @Override public void onResult(OwnerStatistics report) {
-                if (!menus.isCurrent(player, page) || !player.hasPermission(Permissions.RECENT)) return;
                 render(player, page, report, days);
             }
 
@@ -107,8 +106,10 @@ final class ShopMenuDashboard {
         if (report.partial()) coverage.add("Partial report. Some records were omitted.");
         if (Config.cleanupEconomyLogDays > 0 && Config.cleanupEconomyLogDays < selected)
             coverage.add("Log retention is shorter than this period.");
+        String warning = !Config.enableEconomyLog ? "Logging off • " : !coverage.isEmpty() ? "Partial • " : "";
         coverage.add("Today is still in progress (server time).");
         coverage.add("Missing or deleted logs leave gaps.");
-        page.item(38, Material.WRITABLE_BOOK, selected == 1 ? "Today so far" : selected + " days including today", coverage);
+        page.item(38, Material.WRITABLE_BOOK,
+                warning + (selected == 1 ? "Today so far" : selected + " days including today"), coverage);
     }
 }

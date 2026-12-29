@@ -593,6 +593,12 @@ public final class StorefrontDisplayManager implements Listener {
             return;
         }
 
+        var catalogue = plugin.getPublicCatalogue();
+        var visible = catalogue.ownerEntries(display.ownerId()).stream().filter(catalogue::isCurrentListing).toList();
+        if (visible.isEmpty()) {
+            removeView(display.ownerId());
+            return;
+        }
         final OfflinePlayer owner = Bukkit.getOfflinePlayer(display.ownerId());
         final String ownerName = owner.getName() == null
                 ? display.ownerId().toString().substring(0, 8)
@@ -600,8 +606,7 @@ public final class StorefrontDisplayManager implements Listener {
         final StorefrontProfile profile = plugin.getPublicCatalogue()
                 .profile(display.ownerId())
                 .orElseGet(() -> StorefrontProfile.empty(display.ownerId(), 0L));
-        final StorefrontDisplayStats stats = StorefrontDisplayStats.from(
-                plugin.getPublicCatalogue().ownerEntries(display.ownerId()));
+        final StorefrontDisplayStats stats = StorefrontDisplayStats.from(visible);
         final StorefrontDisplayRenderer.RenderedPanel renderedPanel =
                 StorefrontDisplayRenderer.renderPanel(
                         profile,

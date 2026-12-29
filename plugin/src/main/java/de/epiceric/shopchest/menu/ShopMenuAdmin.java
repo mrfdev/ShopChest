@@ -25,7 +25,7 @@ public final class ShopMenuAdmin {
     }
 
     public void open(Player player) {
-        if (!allowed(player)) return;
+        if (!ShopMenuController.isAdministrator(player)) return;
         final MenuSession page = menus.page(player, "ShopChest administration");
         command(page, player, 10, Material.SPYGLASS, "Audit all shops", Permissions.ADMIN_AUDIT,
                 List.of("Read-only persisted shop audit.", "Results open in chat."), "admin", "audit", "all");
@@ -173,14 +173,6 @@ public final class ShopMenuAdmin {
     private String ownerName(UUID owner) {
         final String name = plugin.getServer().getOfflinePlayer(owner).getName();
         return name == null ? owner.toString().substring(0, 8) : name;
-    }
-
-    private boolean allowed(Player player) {
-        return player.hasPermission(Permissions.ADMIN_LIST) || player.hasPermission(Permissions.ADMIN_AUDIT)
-                || player.hasPermission(Permissions.ADMIN_RECENT) || player.hasPermission(Permissions.ADMIN_TRADE)
-                || player.hasPermission(Permissions.ADMIN_DEBUG) || player.hasPermission(Permissions.ADMIN_STOREFRONT)
-                || player.hasPermission(Permissions.ADMIN_ADVERTISE) || player.hasPermission(Permissions.ADMIN_EXPORT)
-                || player.hasPermission(Permissions.CONFIG);
     }
 
     private void failed(Player player, MenuSession page, Throwable throwable) {

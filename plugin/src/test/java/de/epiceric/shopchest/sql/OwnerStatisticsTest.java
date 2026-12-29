@@ -67,6 +67,22 @@ class OwnerStatisticsTest {
         }
     }
 
+    @Test
+    void aDamagedHistoricalValueCannotHideValidTradesOrInflateEarnings() throws Exception {
+        try (var db = database(); var sql = db.createStatement()) {
+            insert(db, NOW.toString(), "BUY", "Bread", 12, 4.25);
+            for (String invalid : new String[]{"price='NaN'", "price=1e500", "amount=4294967297", "amount=2.5"}) {
+                insert(db, NOW.toString(), "BUY", "Damaged", 1, 900);
+                sql.executeUpdate("UPDATE logs SET " + invalid + " WHERE id=last_insert_rowid()");
+            }
+            var report = OwnerStatistics.query(db, "logs", OWNER, NOW, ZONE, 7);
+            assertTrue(report.partial());
+            assertEquals(1, report.period(7).sales());
+            assertEquals(12, report.period(7).unitsSold());
+            assertEquals(0, new BigDecimal("4.25").compareTo(report.period(7).earned()));
+        }
+    }
+
     private static Connection database() throws SQLException {
         var db = DriverManager.getConnection("jdbc:sqlite::memory:");
         db.createStatement().executeUpdate("CREATE TABLE logs (id INTEGER PRIMARY KEY,shop_id INTEGER,"

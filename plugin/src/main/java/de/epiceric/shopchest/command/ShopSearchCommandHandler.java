@@ -16,6 +16,7 @@ import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.display.HologramTextFormatter;
 import de.epiceric.shopchest.display.TextComponentHelper;
 import de.epiceric.shopchest.storefront.StorefrontProfile;
+import de.epiceric.shopchest.utils.LocalOwnerNames;
 import de.epiceric.shopchest.utils.Permissions;
 import de.epiceric.shopchest.utils.Utils;
 import net.kyori.adventure.text.Component;
@@ -23,9 +24,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -47,6 +46,7 @@ final class ShopSearchCommandHandler {
     private static final int MAX_ITEM_NAME_LENGTH = 48;
 
     private final ShopChest plugin;
+    private final LocalOwnerNames ownerNames;
     private final ShopSearchRequestParser parser =
             new ShopSearchRequestParser(new MaterialKeyResolver());
     private final Map<SearchKey, CachedSearch> cache = new ConcurrentHashMap<>();
@@ -55,6 +55,7 @@ final class ShopSearchCommandHandler {
 
     ShopSearchCommandHandler(ShopChest plugin) {
         this.plugin = plugin;
+        this.ownerNames = new LocalOwnerNames(plugin);
     }
 
     boolean handle(CommandSender sender, String[] arguments) {
@@ -218,14 +219,10 @@ final class ShopSearchCommandHandler {
                         TextDecoration.BOLD)));
 
         boolean selling = page.request().selling();
-        if (summary.readyShops() == 0) {
-            sender.sendMessage(Component.text(selling ? "No buyer has verified room for a full bundle."
-                    : "No shop has verified stock for a full bundle.", NamedTextColor.YELLOW));
-        } else {
-            sender.sendMessage(Component.text(summary.readyShops()
-                    + (selling ? " with room" : " in stock") + " across " + summary.readyStorefronts()
-                    + " " + plural(summary.readyStorefronts(), "storefront", "storefronts") + ".", NamedTextColor.GREEN));
-        }
+        sender.sendMessage(Component.text("At search time • " + summary.readyShops()
+                + (selling ? " with room" : " in stock") + " across " + summary.readyStorefronts()
+                + " " + plural(summary.readyStorefronts(), "storefront", "storefronts") + ".",
+                summary.readyShops() == 0 ? NamedTextColor.YELLOW : NamedTextColor.GREEN));
         if (summary.insufficientShops() + summary.uncheckedShops() > 0) {
             sender.sendMessage(Component.text(summary.insufficientShops() + (selling ? " full" : " out of stock")
                     + " • " + summary.uncheckedShops() + (selling ? " with unchecked capacity" : " with unchecked stock")
@@ -237,10 +234,7 @@ final class ShopSearchCommandHandler {
             sender.sendMessage(Component.text(
                     reconciled.changedRows() + " "
                             + plural(reconciled.changedRows(), "result", "results")
-                            + " changed"
-                            + " since this search and "
-                            + plural(reconciled.changedRows(), "was", "were")
-                            + " omitted. Start a new search to refresh totals.",
+                            + " changed. This page was rechecked. Search again to refresh totals.",
                     NamedTextColor.YELLOW));
         }
 
@@ -388,8 +382,8 @@ final class ShopSearchCommandHandler {
     }
 
     private String ownerName(UUID ownerId) {
-        final OfflinePlayer owner = Bukkit.getOfflinePlayer(ownerId);
-        return owner.getName() == null ? ownerId.toString().substring(0, 8) : owner.getName();
+        String name = ownerNames.apply(ownerId);
+        return name == null ? ownerId.toString().substring(0, 8) : name;
     }
 
     private static String describe(ShopSearchRequest request) {

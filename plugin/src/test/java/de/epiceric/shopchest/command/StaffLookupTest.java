@@ -1,5 +1,6 @@
 package de.epiceric.shopchest.command;
 
+import de.epiceric.shopchest.external.cmi.CmiCachedOwnerNames;
 import de.epiceric.shopchest.utils.Permissions;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
@@ -13,6 +14,26 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class StaffLookupTest {
+    @Test
+    void refusesAnOfflinePaperNameThatConflictsWithTheCurrentCmiRecord() {
+        var server = mock(Server.class);
+        when(server.getPluginManager()).thenReturn(mock(PluginManager.class));
+        when(server.getPluginManager().isPluginEnabled("CMI")).thenReturn(true);
+        var target = mock(OfflinePlayer.class);
+        UUID id = UUID.randomUUID();
+        when(server.getOfflinePlayerIfCached(".Old")).thenReturn(target);
+        when(target.getName()).thenReturn(".Old");
+        when(target.getUniqueId()).thenReturn(id);
+        try (var cmi = mockStatic(CmiCachedOwnerNames.class, withSettings().mockMaker(org.mockito.MockMakers.INLINE))) {
+            cmi.when(() -> CmiCachedOwnerNames.find(id)).thenReturn(".New");
+            assertTrue(StaffLookup.resolve(server, ".Old").isEmpty());
+            cmi.when(() -> CmiCachedOwnerNames.matching(".new")).thenReturn(java.util.Set.of(id));
+            assertEquals(id, StaffLookup.resolve(server, ".new").orElseThrow().id());
+            assertEquals(id, StaffLookup.resolve(server, id.toString()).orElseThrow().id());
+        }
+        verify(server, never()).getOfflinePlayer(anyString());
+    }
+
     @Test
     void cachedBedrockIdentityStaysOnEveryPageAndCannotUsePersonalPermission() {
         var server = mock(Server.class);
