@@ -15,12 +15,10 @@ website.
 
 ## What the Snapshot Means
 
-The website is a dated directory, not a live stock promise. Its banner and
-capture timestamp must remain visible. A useful banner is:
-
-```text
-In August 2026, this is what we found to be sold at /warp shops. Prices and stock may have changed.
-```
+The website shows the offers found at capture time. Keep the date, time
+zone and stock warning visible. A read-only capture shows `UNCHECKED`
+for every listing because it does not inspect shop inventories. That label
+says nothing about whether the item has sold out.
 
 Players should use `/shops search <item>` in game for a fresher stock check.
 The website search may match an owner name, storefront name, canonical material,
@@ -66,8 +64,9 @@ its capture details and zero-listing outcome are still reviewable.
 2. Open both generated files and confirm the banner, timestamp, listing count,
    owner names, directions, prices, and availability labels are suitable for
    public release.
-3. Investigate unexpected omissions in game. Do not change an `UNCHECKED` row
-   to `IN_STOCK` by hand.
+3. Investigate unexpected omissions before replacing the previous pair.
+   An empty file can mean that the marketplace region could not be resolved.
+   Do not change an `UNCHECKED` row to `IN_STOCK` by hand.
 4. Replace `docs/catalogue/marketplace-snapshot.json` and
    `docs/catalogue/marketplace-snapshot.csv` with the reviewed pair.
 5. Run the documentation repository's validation and build tasks.
@@ -76,3 +75,16 @@ its capture details and zero-listing outcome are still reviewable.
 
 The two files should always come from the same export. Do not publish only one
 side of the pair or combine files captured at different times.
+
+## Read-only capture on 29 December 2026
+
+The standard command found no candidates because WorldGuard integration
+was disabled. The reviewed capture used the configured marketplace world
+and cuboid region to select persisted customer-buy offers in one read-only
+transaction. It excluded admin shops, suspended owners and hidden text.
+All 30 public owner names matched the server's saved player records and
+CMI. Only public names, visible storefront information, base item labels,
+quantities and prices went to the offline writer. The installed ShopChest
+build produced both files with its usual listing checks and decimal unit
+prices. It recorded 417 offers for 273 materials without accessing live stock
+or changing discovery settings.
