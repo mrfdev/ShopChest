@@ -1,5 +1,17 @@
 # ShopChest changelog
 
+## 1.16.0-SNAPSHOT · Find products and buyers · local candidate
+
+- Choose **I want to buy** or **I want to sell** in Discover shops. Browse
+  categories, type an item privately or use the item in your hand as a sample.
+- Compare prices or payouts per item and bundle. Unloaded shops clearly mark
+  unchecked stock or capacity. The trade itself checks funds.
+- Read enchantment levels and potion effects directly in results and Featured
+  Listing choices. Filter by enchantment, effect level or minimum duration.
+- Keep exact material searches, owner interleaving and four-row pages. Recheck
+  the offer and its public scope before displaying a cached location.
+- Add safe variant summaries to both reviewed marketplace export formats.
+
 ## 1.15.6-SNAPSHOT · Guided shop creation · local candidate
 
 - Hold a sample and choose **Create a shop** or use `/shops create`. Set the

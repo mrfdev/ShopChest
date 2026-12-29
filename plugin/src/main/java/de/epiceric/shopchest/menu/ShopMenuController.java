@@ -2,6 +2,8 @@ package de.epiceric.shopchest.menu;
 
 import de.epiceric.shopchest.ShopChest;
 import de.epiceric.shopchest.config.Config;
+import de.epiceric.shopchest.catalog.ShopSearchRequest.Category;
+import de.epiceric.shopchest.catalog.ShopSearchRequest.Direction;
 import de.epiceric.shopchest.display.HologramTextFormatter;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.ShopDisplayOrientation;
@@ -123,7 +125,7 @@ public final class ShopMenuController implements Listener {
         } else {
             page.item(31, Material.SUNFLOWER, "Advertisements", List.of("Advertising is not available to your account"));
         }
-        page.button(33, Material.COMPASS, "Discover shops", List.of("Find products offered by players", "Click for search and shopping help"), this::openDiscovery);
+        page.button(33, Material.COMPASS, "Discover shops", List.of("Buy from or sell to player shops.", "Search a product or browse by category."), this::openDiscovery);
         if (isAdministrator(player)) {
             page.button(40, Material.COMMAND_BLOCK, "Administration", List.of("Staff tools and shop management"), admin::open);
         }
@@ -340,15 +342,68 @@ public final class ShopMenuController implements Listener {
     }
 
     private void openDiscovery(Player player) {
+        openDiscovery(player, Direction.BUY);
+    }
+
+    void openDiscovery(Player player, Direction direction) {
         MenuSession page = page(player, "Find player shops");
-        page.item(22, Material.COMPASS, "Search by product", List.of("Find an item such as diamond or oak log.",
-                "Results include eligible public player shops.", "Results open in chat with clickable listings."));
-        if (player.hasPermission(Permissions.SEARCH)) {
-            page.button(31, Material.SPYGLASS, "Search products", List.of("Enter the product name privately in chat"), settings::promptSearch);
-        } else {
-            page.item(31, Material.GRAY_DYE, "Search unavailable", List.of("You do not have permission to search shops."));
+        if (!player.hasPermission(Permissions.SEARCH)) {
+            page.item(22, Material.GRAY_DYE, "Search unavailable", List.of("You do not have permission to search shops."));
+            show(player, page);
+            return;
         }
+        boolean sell = direction == Direction.SELL;
+        page.button(11, sell ? Material.CHEST : Material.LIME_DYE, "I want to buy",
+                List.of(sell ? "Select to compare prices." : "Selected. Lowest unit prices first.",
+                        "You pay the shop and receive items."), viewer -> openDiscovery(viewer, Direction.BUY));
+        page.button(15, sell ? Material.LIME_DYE : Material.EMERALD, "I want to sell",
+                List.of(sell ? "Selected. Highest payouts first." : "Select to compare payouts.",
+                        "You supply the items. Funds are checked at trade time."), viewer -> openDiscovery(viewer, Direction.SELL));
+        page.button(20, Material.SPYGLASS, "Search by name", List.of("Type the product privately in chat.",
+                "Examples below show optional filters."), viewer -> settings.promptSearch(viewer, direction));
+        page.button(22, Material.ITEM_FRAME, "Search held item", List.of("Match the exact item in your main hand,",
+                "or off hand if your main hand is empty.", "Your sample stays with you."),
+                viewer -> search(viewer, direction, "held"));
+        page.button(24, Material.COMPASS, "Browse marketplace", List.of("See all categories or choose one.",
+                "Only eligible public offers are listed."), viewer -> openCategories(viewer, direction));
+        page.item(31, Material.BOOK, "Search examples", List.of("oak log", "enchanted_book enchant:mending",
+                "potion effect:speed:2 duration:60", "Duration is the minimum in seconds.", "Results open privately in chat."));
         show(player, page);
+    }
+
+    private void openCategories(Player player, Direction direction) {
+        if (!player.hasPermission(Permissions.SEARCH)) {
+            openDiscovery(player, direction);
+            return;
+        }
+        MenuSession page = page(player, direction == Direction.BUY ? "Browse to buy" : "Browse to sell");
+        int slot = 19;
+        for (Category category : Category.values()) {
+            Material icon = switch (category) {
+                case ALL -> Material.COMPASS;
+                case BLOCKS -> Material.BRICKS;
+                case GEAR -> Material.DIAMOND_PICKAXE;
+                case FOOD -> Material.APPLE;
+                case BOOKS -> Material.BOOK;
+                case POTIONS -> Material.POTION;
+                case OTHER -> Material.BUNDLE;
+            };
+            String label = category.name().charAt(0) + category.name().substring(1).toLowerCase(java.util.Locale.ROOT);
+            page.button(slot++, icon, label, List.of(direction == Direction.BUY
+                    ? "Compare the prices you pay." : "Compare the payouts you receive."),
+                    viewer -> search(viewer, direction, category.key()));
+        }
+        page.button(46, Material.ARROW, "Back to Discover shops", List.of(), viewer -> openDiscovery(viewer, direction));
+        show(player, page);
+    }
+
+    private void search(Player player, Direction direction, String product) {
+        if (!player.hasPermission(Permissions.SEARCH)) {
+            openDiscovery(player, direction);
+            return;
+        }
+        player.closeInventory();
+        plugin.getShopCommand().executeMenuAction(player, "search", direction.name(), product);
     }
 
     private List<String> shopLore(Shop shop, ShopMenuStock stock, boolean owner) {

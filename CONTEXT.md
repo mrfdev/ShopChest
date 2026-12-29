@@ -86,6 +86,11 @@ The configured boundary within which ordinary players may see exact shop
 locations; it can be limited to the public marketplace or made global.
 _Avoid_: Storefront visibility
 
+**Discovery direction**:
+Buy and sell refer to the visiting customer. A buyer needs verified stock
+and a seller needs verified room for the exact bundle. Both checks can be
+unknown for unloaded containers. Trading checks funds separately.
+
 **Marketplace Snapshot**:
 A dated, sanitized public catalogue of the Storefronts and Shop Listings found
 in the public marketplace when it was captured, rather than a live directory.

@@ -373,10 +373,19 @@ public final class StorefrontProfileCommandHandler {
                                         new Callback<List<Integer>>(plugin) {
                                             @Override
                                             public void onResult(List<Integer> featured) {
+                                                if (!sender.hasPermission(Permissions.PROFILE)
+                                                        || sender instanceof Player p && !p.isOnline()) return;
+                                                var catalogue = plugin.getPublicCatalogue();
+                                                var current = catalogue.profile(target.owner().getUniqueId()).orElse(profile);
+                                                if (current.suspended() || !catalogue.isReady()) {
+                                                    sender.sendMessage(Component.text(
+                                                            "This storefront is not currently public.", NamedTextColor.YELLOW));
+                                                    return;
+                                                }
                                                 if (target.listings()) {
-                                                    renderListings(sender, target, profile, inspected, featured);
+                                                    renderListings(sender, target, current, inspected, featured);
                                                 } else {
-                                                    renderOverview(sender, target.owner(), profile, inspected);
+                                                    renderOverview(sender, target.owner(), current, inspected);
                                                 }
                                             }
 
@@ -461,7 +470,7 @@ public final class StorefrontProfileCommandHandler {
                 uncheckedCapacity,
                 unavailableCapacity);
         final boolean marketplaceLocation = listings.stream()
-                .anyMatch(listing -> listing.entry().marketplaceLocation());
+                .anyMatch(listing -> plugin.getPublicCatalogue().isPublicMarketplaceListing(listing.entry()));
 
         sender.sendMessage(Component.empty());
         StorefrontProfileCard.render(
@@ -507,6 +516,7 @@ public final class StorefrontProfileCommandHandler {
         final boolean managingOwnListings = sender instanceof Player player
                 && player.getUniqueId().equals(target.owner().getUniqueId());
         for (RuntimeCatalogueListing listing : page.entries()) {
+            if (!plugin.getPublicCatalogue().isCurrentListing(listing.entry())) continue;
             renderProfileListing(
                     sender,
                     listing,
@@ -548,6 +558,8 @@ public final class StorefrontProfileCommandHandler {
                         entry.shopId())
                 .append(Component.text(entry.bundleAmount() + "x ", NamedTextColor.WHITE))
                 .append(itemNameComponent));
+        String details = entry.variant().summary();
+        if (!details.isEmpty()) sender.sendMessage(Component.text("  " + details, NamedTextColor.GRAY));
         if (entry.customerBuyPrice() > 0.0D) {
             sender.sendMessage(StorefrontCommandComponents.withShopIdHover(
                     Component.text(

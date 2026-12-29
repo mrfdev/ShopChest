@@ -121,7 +121,7 @@ public final class HologramItemDetails {
         return result;
     }
 
-    static String formatDuration(int durationTicks) {
+    public static String formatDuration(int durationTicks) {
         final int totalSeconds = Math.max(0, durationTicks / 20);
         final int hours = totalSeconds / 3600;
         final int minutes = (totalSeconds % 3600) / 60;
@@ -131,7 +131,7 @@ public final class HologramItemDetails {
                 : "%d:%02d".formatted(minutes, seconds);
     }
 
-    static String toRomanNumeral(int value) {
+    public static String toRomanNumeral(int value) {
         if (value <= 0 || value > 3999) {
             return Integer.toString(value);
         }

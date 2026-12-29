@@ -1,6 +1,7 @@
 package de.epiceric.shopchest.menu;
 
 import de.epiceric.shopchest.ShopChest;
+import de.epiceric.shopchest.catalog.ShopSearchRequest.Direction;
 import de.epiceric.shopchest.catalog.RuntimeCatalogueEntry;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.storefront.FeaturedListingChoices;
@@ -172,11 +173,19 @@ public final class ShopMenuSettings {
                     final RuntimeCatalogueEntry entry = entries.stream().filter(item -> item.shopId() == id).findFirst().orElse(null);
                     final int position = selected.indexOf(id);
                     final String state = position >= 0 ? "Selected " + (position + 1) + (position == 0 ? " (primary)" : "") : "Not featured";
-                    page.button(CONTENT[offset], entry == null ? Material.BARRIER : entry.productTemplate().getType(),
-                            "Shop #" + id + " • " + state, List.of(
-                                    entry == null ? "This saved listing is no longer eligible." : "Bundle: " + entry.bundleAmount() + " items",
-                                    position >= 0 ? "Click to remove from Featured Listings." : "Click to feature this shop.",
-                                    "Selected: " + selected.size() + "/3"), viewer -> {
+                    List<String> lore = new ArrayList<>();
+                    if (entry == null) {
+                        lore.add("This saved listing is no longer eligible.");
+                    } else {
+                        lore.add("Bundle: " + entry.bundleAmount() + " x " + entry.material().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '));
+                        String details = entry.variant().summary();
+                        if (!details.isEmpty()) lore.addAll(ShopMenuText.wrap(details));
+                        lore.add("Customers pay " + menus.money(entry.customerBuyPrice()));
+                    }
+                    lore.add(position >= 0 ? "Click to remove from Featured Listings." : "Click to feature this shop.");
+                    lore.add("Selected: " + selected.size() + "/3");
+                    page.button(CONTENT[offset], entry == null ? Material.BARRIER : entry.material(),
+                            "Shop #" + id + " • " + state, lore, viewer -> {
                         page.lock();
                         plugin.getShopCommand().profileMenuActions().toggleMenuFeatured(viewer, id, () -> {
                             if (menus.isCurrent(viewer, page)) openFeatured(viewer, number);
@@ -227,13 +236,15 @@ public final class ShopMenuSettings {
                 }, returnToShop);
     }
 
-    public void promptSearch(Player player) {
+    void promptSearch(Player player, Direction direction) {
         if (!player.hasPermission(Permissions.SEARCH)) return;
-        input.begin(player, "an item name to search", 80, text -> {
+        input.begin(player, "an item name and optional filters", 128, text -> {
             if (player.hasPermission(Permissions.SEARCH)) {
-                plugin.getShopCommand().executeMenuAction(player, "search", text);
+                var arguments = new java.util.ArrayList<>(List.of("search", direction.name()));
+                arguments.addAll(List.of(text.strip().split("\\s+")));
+                plugin.getShopCommand().executeMenuAction(player, arguments.toArray(String[]::new));
             }
-        }, () -> menus.openHome(player));
+        }, () -> menus.openDiscovery(player, direction));
     }
 
     private boolean allowed(Player player) {

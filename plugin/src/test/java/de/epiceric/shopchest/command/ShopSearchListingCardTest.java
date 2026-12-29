@@ -2,6 +2,8 @@ package de.epiceric.shopchest.command;
 
 import de.epiceric.shopchest.catalog.ListingAvailability;
 import de.epiceric.shopchest.catalog.ListingStock;
+import de.epiceric.shopchest.catalog.ListingCapacity;
+import de.epiceric.shopchest.catalog.ListingCapacityState;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -55,6 +57,18 @@ class ShopSearchListingCardTest {
         assertEquals(ShopSearchListingCard.WARNING, lines.get(0).color());
         assertNotNull(lines.get(1).children().get(2).hoverEvent());
         assertTrue(hasClickCommand(lines.get(1), "/shops profile shopowner seller"));
+    }
+
+    @Test
+    void sellerSeesThePayoutAndVerifiedOrUncheckedRoomWithoutAnyClaimAboutFunds() {
+        var lines = ShopSearchListingCard.renderSale(8, Component.text("Stone"), "$24", "$3", Component.text("Mason"),
+                new ListingCapacity(ListingCapacityState.CAN_ACCEPT, 23, 2));
+        assertEquals("◆ Sell 8x Stone for $24 ($3 each)", PLAIN.serialize(lines.getFirst()));
+        assertTrue(PLAIN.serialize(lines.get(1)).contains("Room for 2 full bundles"));
+        var unchecked = ShopSearchListingCard.renderSale(8, Component.text("Stone"), "$24", "$3",
+                Component.text("Mason"), ListingCapacity.unchecked());
+        assertTrue(PLAIN.serialize(unchecked.get(1)).contains("CAPACITY UNCHECKED"));
+        assertTrue(PLAIN.serialize(unchecked.get(2)).contains("room"));
     }
 
     private static boolean hasClickCommand(Component component, String command) {

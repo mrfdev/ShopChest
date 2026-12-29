@@ -124,7 +124,7 @@ permissions:
     description: Allows creating and viewing public profiles and one persistent Storefront Display.
     default: true
   shopchest.search:
-    description: Allows searching public customer-buy shop listings.
+    description: Allows searching public offers to buy or sell by material, held item and category.
     default: true
   shopchest.advertise:
     description: Allows buying an advertising pass and queuing a storefront advertisement.

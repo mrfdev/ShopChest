@@ -127,7 +127,7 @@ public class ShopCommand {
             public String getHelpMessage(CommandSender sender) {
                 return sender.hasPermission(Permissions.SEARCH)
                         ? "§6/" + name
-                                + " search <item> [page] §7- Find registered player shop offers"
+                                + " search [buy|sell] <item|held|category:all> [filters] [page] §7- Find shops"
                         : "";
             }
         });

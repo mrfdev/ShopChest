@@ -151,7 +151,7 @@ public final class MarketplaceSnapshotExportService {
         try {
             final RuntimeCatalogueEntry entry = listing.entry();
             final StorefrontProfile profile = catalogue.profile(entry.ownerId()).orElse(null);
-            if (profile != null && profile.suspended()) {
+            if (!catalogue.isPublicMarketplaceListing(entry) || profile != null && profile.suspended()) {
                 return false;
             }
 
@@ -174,7 +174,7 @@ public final class MarketplaceSnapshotExportService {
                             entry.bundleAmount(),
                             entry.customerBuyPrice(),
                             listing.stock().availability(),
-                            null)
+                            null, entry.variant())
                     .map(publicListing -> {
                         destination.add(publicListing);
                         return true;

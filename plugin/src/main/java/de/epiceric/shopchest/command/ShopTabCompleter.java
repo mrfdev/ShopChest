@@ -15,6 +15,7 @@ import org.bukkit.entity.Player;
 
 import de.epiceric.shopchest.ShopChest;
 import de.epiceric.shopchest.catalog.PublicShopCandidate;
+import de.epiceric.shopchest.catalog.ShopSearchRequest;
 import de.epiceric.shopchest.catalog.RuntimeCatalogueEntry;
 import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.config.ConfigEdit;
@@ -43,6 +44,18 @@ class ShopTabCompleter implements TabCompleter {
                     Arrays.asList("status", "commands", "permissions", "placeholders");
             List<String> configSubCommands = Arrays.asList("add", "remove", "set");
             List<String> infoSubCommands = Arrays.asList("shop");
+            if (args.length >= 2 && args[0].equalsIgnoreCase("search")) {
+                if (!sender.hasPermission(Permissions.SEARCH)) return List.of();
+                var options = new ArrayList<>(searchOptions(args));
+                String input = args[args.length - 1];
+                boolean selling = args[1].equalsIgnoreCase("sell");
+                if (!input.isBlank() && !input.contains(":") && plugin.getPublicCatalogue().isReady()
+                        && (args.length == 2 || args.length == 3 && (selling || args[1].equalsIgnoreCase("buy")))) {
+                    plugin.getPublicCatalogue().suggestMaterials(input, 6, selling)
+                            .forEach(material -> options.add(material.canonicalKey()));
+                }
+                return options;
+            }
             if (args.length >= 2 && args[0].equalsIgnoreCase("config")) {
                 if (!sender.hasPermission(Permissions.CONFIG)) return List.of();
                 if (args.length == 2) return filterCompletions(configSubCommands, args[1]);
@@ -251,6 +264,23 @@ class ShopTabCompleter implements TabCompleter {
             String input
     ) {
         return filterCompletions(playerNames, input);
+    }
+
+    static List<String> searchOptions(String[] args) {
+        int start = args[1].equalsIgnoreCase("sell") || args[1].equalsIgnoreCase("buy") ? 2 : 1;
+        var options = new ArrayList<String>();
+        if (args.length <= start + 1) {
+            if (args.length == 2) options.addAll(List.of("buy", "sell"));
+            options.add("held");
+            for (var category : ShopSearchRequest.Category.values()) options.add(category.key());
+        } else if (!args[start].equalsIgnoreCase("held")) {
+            var filters = Arrays.stream(args, start + 1, args.length - 1)
+                    .map(s -> s.toLowerCase(Locale.ROOT)).toList();
+            if (filters.stream().noneMatch(s -> s.startsWith("enchant:"))) options.add("enchant:mending");
+            if (filters.stream().noneMatch(s -> s.startsWith("effect:"))) options.add("effect:speed");
+            else if (filters.stream().noneMatch(s -> s.startsWith("duration:"))) options.add("duration:60");
+        }
+        return filterCompletions(options, args[args.length - 1]);
     }
 
     private static List<String> filterCompletions(List<String> candidates, String input) {

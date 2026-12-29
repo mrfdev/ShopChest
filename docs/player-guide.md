@@ -170,6 +170,21 @@ contact staff. Once AutoSell is off, do not toggle it again just to retry buying
 
 ## Find Shops and Browse Storefronts
 
+Open **Discover shops** from `/shops`. Pick **I want to buy** or **I want
+to sell**, then choose **Search by name**, **Search held item** or **Browse
+marketplace**. Select a category or **All**. The back arrow remembers which
+way you want to trade. Results appear privately in chat.
+
+- `/shops search sell diamond` compares buyer payouts per bundle and per item.
+  Check how many full bundles fit. `CAPACITY UNCHECKED` means the container
+  is unloaded. The shop owner's funds are checked at trade time.
+- `/shops search held` matches your exact sample, including its components.
+  Keep it in hand while paging. Your off hand works if your main hand is empty.
+- `/shops search category:books enchant:mending` finds Mending books.
+- `/shops search potion effect:speed:2 duration:60` finds Speed II potions
+  lasting at least a minute. Short details are visible without hovering.
+  Hover the item for its full Minecraft tooltip.
+
 Use an exact base item name to find eligible normal player shops selling that
 material. Results include shops with verified stock and unloaded shops whose
 stock has not yet been checked:
@@ -194,7 +209,7 @@ load the chunk and verify current stock. The listing and price are known, but
 ShopChest does not pretend the unseen chest inventory is current and never
 force-loads it for search. Confirmed out-of-stock shops are summarized but not
 listed. Admin shops, suspended storefronts, and shops that only buy items from
-customers are not search results.
+customers are excluded from this default buying view.
 
 By default, public discovery includes only shops inside the server's
 `/warp shops` marketplace region. Shops elsewhere can still trade, but do not
@@ -399,7 +414,7 @@ follow the status message before attempting another purchase.
 - `/shops limits` - Show used and available normal-shop slots.
 - `/shops list [page]` - List every shop you created and summarize how many are ready, need attention, are out of stock, full, blocked, unavailable, or unchecked. Hover a compact row for its prices, stock, type, world, and coordinates. Known problem shops are marked `[Out of stock]`, `[Full]`, `[Blocked]`, or `[Unavailable]`; distant unloaded shops remain unchecked rather than being treated as broken. The locations are informational and do not teleport you.
 - `/shops recent [page]` - Review recent purchases and sales, including trades at your normal shops and the money you earned or spent. Hover a compact trade row for its date, per-item price, and shop location. History is available only for trades recorded by the server.
-- `/shops search <item> [page]` - Find normal player offers for an exact base material, four per page; unloaded shop stock is clearly marked unchecked.
+- `/shops search [buy|sell] <item|held|category:all> [filters] [page]` - Compare public offers, four per page.
 - `/shops profile [shops [page]]` - View your Storefront Profile and scoped public shops.
 - `/shops profile shopowner <player|uuid> [shops [page]]` - View another seller's Storefront Profile and scoped public shops; player names are suggested after `shopowner`.
 - `/shops profile set <name|advertisement|description|location> <text>` - Set one public profile field.

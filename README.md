@@ -29,14 +29,14 @@ and [release roadmap](TODO.md#release-roadmap).
 | Required plugins | Vault and a Vault-compatible economy provider |
 | Optional price advisory | CMI |
 | Optional purchase protection | 1MB Library AutoSell; buyers must turn it off with `/autosell toggle` |
-| Plugin version | 1.15.6-SNAPSHOT |
+| Plugin version | 1.16.0-SNAPSHOT |
 | Release status | Pre-live beta snapshot |
 
 The maintained compile target follows the reviewed Library API. Verify the
 same artifact on Paper 26.4.1 BETA builds 90 and 91. Java 25 bytecode keeps
 the plugin compatible with the platform minimum.
 
-`1.15.6-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
+`1.16.0-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
 Automated tests and local Paper smoke tests do not replace the complete
 live-server beta checklist, approval, backup, and controlled rollout.
 
@@ -104,9 +104,9 @@ tests, test-server startup, and focused shop testing pass.
   across two lines, a right-click target that opens the owner's profile with an
   enforced per-player cooldown, a rotating End Crystal item, and a proximity-only
   orbit of configurable aqua dust particles
-- Exact base-material `/shops search` with verified in-stock results followed by
-  visibly distinct database-known offers from unloaded chunks, four-row
-  pagination, out-of-stock totals, owner interleaving, and no forced chunk loads
+- Discover shops by material, held item or category. Compare what you pay
+  or receive, filter enchantments and potion effects, and see verified stock
+  or room before unchecked offers. Pages interleave owners without loading chunks.
 - Durable AFK Shrine Token Advertising Passes with exact captured-ItemStack
   currency matching, one-use purchase confirmation, owner/global cooldowns,
   a default 16-player audience with at least half non-AFK, saved owner consent
@@ -145,7 +145,7 @@ removes snapshot-heavy transfer checks; see the
 1. Paper 26.4.1 running on Oracle JDK 27.
 2. Vault.
 3. A Vault-compatible economy plugin registered before ShopChest enables.
-4. The shaded `1MB-ShopChest-v1.15.6-SNAPSHOT-<build>-j25-26.4.1.jar`.
+4. The shaded `1MB-ShopChest-v1.16.0-SNAPSHOT-<build>-j25-26.4.1.jar`.
 
 Vault alone does not provide an economy. ShopChest disables itself when Vault,
 an economy provider, or its configured database is unavailable.
@@ -271,7 +271,7 @@ requires a clean server restart.
 | `/shops limits` | Shows used slots and the effective normal-shop limit. | None |
 | `/shops list [page]` | Lists owned shops with whole-list health counts. Hover rows for prices, stock, type, world, and coordinates. | None |
 | `/shops recent [page]` | Shows recorded purchases, sales, shop income, spending, and net change. | `shopchest.recent` |
-| `/shops search <item> [page]` | Lists four normal player offers for the exact base material per page; unloaded shops remain visible with stock explicitly marked unchecked. | `shopchest.search` |
+| `/shops search [buy\|sell] <item\|held\|category:all> [filters] [page]` | Find public offers in either direction. A plain material search defaults to buying. | `shopchest.search` |
 | `/shops profile [shops [page]]` | Shows your own public Storefront Profile or paginated listings. | `shopchest.profile` |
 | `/shops profile shopowner <player\|uuid> [shops [page]]` | Shows another shop owner's public Storefront Profile or paginated listings. Player names are suggested only after `shopowner`. | `shopchest.profile` |
 | `/shops profile set <name\|advertisement\|description\|location> <text>` | Sets one safe plain-text storefront field. | `shopchest.profile` |
@@ -392,7 +392,7 @@ means granted to server operators by default.
 | `shopchest.external.bypass` | `op` | Bypasses an integrated claim, region, plot, or island denial. |
 | `shopchest.recent` | `true` | Views the player's recorded transaction history. |
 | `shopchest.profile` | `true` | Creates, edits, and views public storefront profiles, Featured Listings, and the player's one Storefront Display. |
-| `shopchest.search` | `true` | Searches scoped player shop offers by exact base material, including clearly marked unloaded shops with unchecked stock. |
+| `shopchest.search` | `true` | Finds scoped buy and sell offers by exact material, held item, category and filters. |
 | `shopchest.advertise` | `true` | Purchases a pass and previews, queues, checks, or cancels a storefront advertisement. |
 | `shopchest.admin` | `op` | Parent permission for ShopChest administration. |
 | `shopchest.admin.list` | `op` | Lists another player's shops and teleports to an authorized listed shop. |
@@ -525,7 +525,7 @@ disposable server verification, and bytecode inspection.
 The build runs the test suite and writes the deployable shaded jar to:
 
 ```text
-plugin/build/libs/1MB-ShopChest-v1.15.6-SNAPSHOT-<build>-j25-26.4.1.jar
+plugin/build/libs/1MB-ShopChest-v1.16.0-SNAPSHOT-<build>-j25-26.4.1.jar
 ```
 
 `<build>` is the shared zero-padded release build from `gradle.properties`,

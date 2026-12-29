@@ -6,7 +6,6 @@ import de.epiceric.shopchest.catalog.PublicShopListing;
 import de.epiceric.shopchest.catalog.ReconciledSearchPage;
 import de.epiceric.shopchest.catalog.ResolvedMaterial;
 import de.epiceric.shopchest.catalog.RuntimeCatalogueEntry;
-import de.epiceric.shopchest.catalog.RuntimeCatalogueListing;
 import de.epiceric.shopchest.catalog.ShopSearchPage;
 import de.epiceric.shopchest.catalog.ShopSearchPageReconciler;
 import de.epiceric.shopchest.catalog.ShopSearchRequest;
@@ -18,6 +17,7 @@ import de.epiceric.shopchest.display.HologramTextFormatter;
 import de.epiceric.shopchest.display.TextComponentHelper;
 import de.epiceric.shopchest.storefront.StorefrontProfile;
 import de.epiceric.shopchest.utils.Permissions;
+import de.epiceric.shopchest.utils.Utils;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -33,11 +33,10 @@ import org.bukkit.inventory.ItemStack;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -68,10 +67,10 @@ final class ShopSearchCommandHandler {
         final var parsed = parser.parse(Arrays.asList(arguments).subList(1, arguments.length));
         if (parsed.isEmpty()) {
             sender.sendMessage(Component.text(
-                    "Usage: /" + Config.mainCommandName + " search <item> [page]",
+                    "/" + Config.mainCommandName + " search [buy|sell] <item|held|category:all> [filters] [page]",
                     NamedTextColor.YELLOW));
             sender.sendMessage(Component.text(
-                    "Use a base item name such as stone_bricks or minecraft:stone_bricks.",
+                    "Try stone bricks, enchanted_book enchant:mending or potion effect:speed:2 duration:60.",
                     NamedTextColor.GRAY));
             renderMaterialSuggestions(sender, arguments);
             return true;
@@ -85,13 +84,18 @@ final class ShopSearchCommandHandler {
 
         final ShopSearchRequest request = parsed.orElseThrow();
         final String viewerKey = viewerKey(sender);
-        final SearchKey cacheKey = new SearchKey(viewerKey, request.material().canonicalKey());
+        ItemStack sample = request.held() && sender instanceof Player player
+                ? Utils.getPreferredItemInHand(player) : null;
+        if (request.held() && sample == null) {
+            sender.sendMessage(Component.text("Hold the exact product first. The sample stays in your hand.", NamedTextColor.YELLOW));
+            return true;
+        }
+        final ItemStack held = sample == null ? null : sample.asQuantity(1);
+        final SearchKey cacheKey = new SearchKey(viewerKey, request.canonicalQuery());
         final CachedSearch cached = cache.get(cacheKey);
         final long now = System.nanoTime();
-        if (request.requestedPage() > 1
-                && cached != null
-                && requestGuard.isCurrent(cached.ticket())
-                && cached.expiresAtNanos() > now) {
+        if (request.paginating() && cached != null && requestGuard.isCurrent(cached.ticket())
+                && cached.expiresAtNanos() > now && (!request.held() || Utils.isItemSimilar(held, cached.held()))) {
             render(sender, cached, request.requestedPage());
             return true;
         }
@@ -115,43 +119,49 @@ final class ShopSearchCommandHandler {
         final SearchRequestGuard.Ticket requestTicket = ticket.orElseThrow();
         lastSearchAt.put(viewerKey, now);
         sender.sendMessage(Component.text(
-                "Searching registered shops for " + friendlyMaterial(request.material()) + "...",
+                "Searching registered shops for " + describe(request) + "...",
                 NamedTextColor.GRAY));
 
-        final List<RuntimeCatalogueEntry> candidates = plugin.getPublicCatalogue()
-                .customerBuyEntries(request.material().material());
-        plugin.getPublicCatalogue().inspectAll(candidates, inspected -> {
-            try {
-                if (!requestGuard.isCurrent(requestTicket)
-                        || sender instanceof Player player && !player.isOnline()) {
-                    return;
-                }
-                final List<PublicShopListing> listings = inspected.stream()
-                        .map(listing -> new PublicShopListing(
-                                listing.entry().candidate(),
-                                listing.entry().productTemplate(),
-                                listing.stock()))
-                        .toList();
-                final ShopSearchSnapshot snapshot = ShopSearchSnapshot.capture(
-                        request.material(), Instant.now(), listings);
-                final Map<Integer, RuntimeCatalogueEntry> byId = new HashMap<>();
-                candidates.forEach(entry -> byId.put(entry.shopId(), entry));
-                final CachedSearch completed = new CachedSearch(
-                        snapshot,
-                        Map.copyOf(byId),
-                        System.nanoTime() + TimeUnit.SECONDS.toNanos(
-                                Config.storefrontSnapshotSeconds),
-                        requestTicket);
-                cache.put(cacheKey, completed);
-                if (!requestGuard.isCurrent(requestTicket)) {
-                    cache.remove(cacheKey, completed);
-                    return;
-                }
-                trimCache();
-                render(sender, completed, request.requestedPage());
-            } finally {
+        plugin.getPublicCatalogue().search(request, held, inspected -> {
+            if (!canRender(sender, requestTicket, held)) {
                 requestGuard.finish(requestTicket);
+                return;
             }
+            // No ItemStack, Location, player or inventory methods on this worker.
+            var scheduler = plugin.getServer().getScheduler();
+            Instant capturedAt = Instant.now();
+            scheduler.runTaskAsynchronously(plugin, () -> {
+                try {
+                    var listings = inspected.stream().map(PublicShopListing::new).toList();
+                    var snapshot = ShopSearchSnapshot.capture(request, capturedAt, listings);
+                    Map<Integer, RuntimeCatalogueEntry> byId = new HashMap<>();
+                    inspected.forEach(row -> byId.put(row.entry().shopId(), row.entry()));
+                    var retained = Map.copyOf(byId);
+                    if (!requestGuard.isCurrent(requestTicket)) return;
+                    scheduler.runTask(plugin, () -> {
+                        try {
+                            if (!canRender(sender, requestTicket, held)) return;
+                            CachedSearch completed = new CachedSearch(snapshot, retained,
+                                    System.nanoTime() + TimeUnit.SECONDS.toNanos(Config.storefrontSnapshotSeconds),
+                                    requestTicket, held);
+                            cache.put(cacheKey, completed);
+                            trimCache();
+                            render(sender, completed, request.requestedPage());
+                        } finally {
+                            requestGuard.finish(requestTicket);
+                        }
+                    });
+                } catch (RuntimeException error) {
+                    requestGuard.finish(requestTicket);
+                    if (requestGuard.isCurrent(requestTicket)) {
+                        scheduler.runTask(plugin, () -> {
+                            plugin.debug(error);
+                            if (canRender(sender, requestTicket, held))
+                                sender.sendMessage(Component.text("Search could not finish. Please try again.", NamedTextColor.RED));
+                        });
+                    }
+                }
+            });
         });
         return true;
     }
@@ -162,30 +172,34 @@ final class ShopSearchCommandHandler {
         lastSearchAt.clear();
     }
 
-    private void render(CommandSender sender, CachedSearch cached, int requestedPage) {
-        if (!requestGuard.isCurrent(cached.ticket())) {
-            return;
+    private boolean canRender(CommandSender sender, SearchRequestGuard.Ticket ticket, ItemStack held) {
+        if (!requestGuard.isCurrent(ticket) || !plugin.isEnabled() || !plugin.getPublicCatalogue().isReady()
+                || sender instanceof Player player && !player.isOnline() || !sender.hasPermission(Permissions.SEARCH))
+            return false;
+        if (held != null && (!(sender instanceof Player p)
+                || !Utils.isItemSimilar(held, Utils.getPreferredItemInHand(p)))) {
+            sender.sendMessage(Component.text("Your held item changed. Start a new search.", NamedTextColor.YELLOW));
+            return false;
         }
+        return true;
+    }
+
+    private void render(CommandSender sender, CachedSearch cached, int requestedPage) {
+        if (!canRender(sender, cached.ticket(), cached.held())) return;
         final ShopSearchPage page = cached.snapshot().page(requestedPage);
-        final List<RuntimeCatalogueEntry> currentEntries = page.listings().stream()
-                .map(listing -> cached.entriesById().get(listing.candidate().shopId()))
-                .filter(java.util.Objects::nonNull)
-                .toList();
-        plugin.getPublicCatalogue().inspectAll(currentEntries, inspected -> {
-            if (!requestGuard.isCurrent(cached.ticket())
-                    || sender instanceof Player player && !player.isOnline()) {
-                return;
+        var current = new HashMap<Integer, PublicShopListing>();
+        // At most four, checked together on the same tick as publication.
+        for (var listing : page.listings()) {
+            int id = listing.candidate().shopId();
+            var entry = cached.entriesById().get(id);
+            if (entry == null) continue;
+            try {
+                current.put(id, new PublicShopListing(plugin.getPublicCatalogue().inspect(entry)));
+            } catch (RuntimeException badRow) {
+                plugin.debug(badRow);
             }
-            final Map<Integer, de.epiceric.shopchest.catalog.ListingStock> currentStock =
-                    new HashMap<>();
-            inspected.forEach(listing -> currentStock.put(
-                    listing.entry().shopId(), listing.stock()));
-            renderValidated(
-                    sender,
-                    cached,
-                    page,
-                    ShopSearchPageReconciler.reconcile(page, currentStock));
-        });
+        }
+        renderValidated(sender, cached, page, ShopSearchPageReconciler.reconcileOffers(page, current));
     }
 
     private void renderValidated(
@@ -196,59 +210,29 @@ final class ShopSearchCommandHandler {
     ) {
         final ShopSearchSummary summary = page.summary();
         sender.sendMessage(Component.empty());
-        sender.sendMessage(Component.text("Shop search: ", NamedTextColor.GOLD)
+        sender.sendMessage(Component.text(page.request().selling() ? "Sell • " : "Buy • ", NamedTextColor.GOLD)
                 .decorate(TextDecoration.BOLD)
                 .append(Component.text(
-                        friendlyMaterial(page.material()) + "  " + page.page() + "/" + page.pageCount(),
+                        describe(page.request()) + "  " + page.page() + "/" + page.pageCount(),
                         NamedTextColor.WHITE,
                         TextDecoration.BOLD)));
 
-        if (summary.inStockShops() == 0) {
-            if (summary.uncheckedShops() > 0) {
-                sender.sendMessage(Component.text(
-                        "No shop has verified stock right now. Registered offers with "
-                                + "unchecked stock are shown below.",
-                        NamedTextColor.YELLOW));
-            } else {
-                sender.sendMessage(Component.text(
-                        "No in-stock player shop currently sells this item.",
-                        NamedTextColor.YELLOW));
-            }
+        boolean selling = page.request().selling();
+        if (summary.readyShops() == 0) {
+            sender.sendMessage(Component.text(selling ? "No buyer has verified room for a full bundle."
+                    : "No shop has verified stock for a full bundle.", NamedTextColor.YELLOW));
         } else {
-            sender.sendMessage(Component.text(
-                    "Found " + summary.inStockShops() + " in-stock "
-                            + plural(summary.inStockShops(), "shop", "shops")
-                            + " across " + summary.inStockStorefronts() + " "
-                            + plural(summary.inStockStorefronts(), "storefront", "storefronts") + ".",
-                    NamedTextColor.GREEN));
+            sender.sendMessage(Component.text(summary.readyShops()
+                    + (selling ? " with room" : " in stock") + " across " + summary.readyStorefronts()
+                    + " " + plural(summary.readyStorefronts(), "storefront", "storefronts") + ".", NamedTextColor.GREEN));
         }
-        if (summary.outOfStockShops() > 0 || summary.uncheckedShops() > 0) {
-            final StringBuilder note = new StringBuilder();
-            if (summary.outOfStockShops() > 0) {
-                note.append(summary.outOfStockShops())
-                        .append(" more ")
-                        .append(plural(summary.outOfStockShops(), "shop is", "shops are"))
-                        .append(" out of stock");
-            }
-            if (summary.uncheckedShops() > 0) {
-                if (!note.isEmpty()) {
-                    note.append("; ");
-                }
-                note.append(summary.uncheckedShops())
-                        .append(" database-listed ")
-                        .append(plural(
-                                summary.uncheckedShops(),
-                                "offer has",
-                                "offers have"))
-                        .append(" unchecked stock because ")
-                        .append(plural(
-                                summary.uncheckedShops(),
-                                "its chunk is",
-                                "their chunks are"))
-                        .append(" unloaded");
-            }
-            sender.sendMessage(Component.text(note + ".", NamedTextColor.GRAY));
+        if (summary.insufficientShops() + summary.uncheckedShops() > 0) {
+            sender.sendMessage(Component.text(summary.insufficientShops() + (selling ? " full" : " out of stock")
+                    + " • " + summary.uncheckedShops() + (selling ? " with unchecked capacity" : " with unchecked stock")
+                    + " in unloaded chunks.", NamedTextColor.GRAY));
         }
+        if (selling) sender.sendMessage(Component.text(
+                "Payouts are per bundle. Funds are checked when you trade.", NamedTextColor.GRAY));
         if (reconciled.changedRows() > 0) {
             sender.sendMessage(Component.text(
                     reconciled.changedRows() + " "
@@ -267,14 +251,15 @@ final class ShopSearchCommandHandler {
             if (entry == null) {
                 continue;
             }
-            renderListing(sender, entry, listing, staffTargets);
+            renderListing(sender, entry, listing, staffTargets, selling);
         }
         if (sender instanceof Player player && !staffTargets.isEmpty()) {
             plugin.getShopCommand().cacheAdminTeleportTargets(player, staffTargets);
         }
 
-        final boolean hasMarketplaceListing = cached.entriesById().values().stream()
-                .anyMatch(RuntimeCatalogueEntry::marketplaceLocation);
+        final boolean hasMarketplaceListing = reconciled.listings().stream()
+                .map(row -> cached.entriesById().get(row.candidate().shopId()))
+                .anyMatch(plugin.getPublicCatalogue()::isPublicMarketplaceListing);
         if (hasMarketplaceListing) {
             sender.sendMessage(Component.text("Visit ", NamedTextColor.GRAY)
                     .append(Component.text("/warp shops", NamedTextColor.AQUA)
@@ -292,7 +277,7 @@ final class ShopSearchCommandHandler {
             CommandSender sender,
             RuntimeCatalogueEntry entry,
             PublicShopListing listing,
-            Map<Integer, Location> staffTargets
+            Map<Integer, Location> staffTargets, boolean selling
     ) {
         final ItemStack productTemplate = entry.productTemplate();
         final String itemName = HologramTextFormatter.sanitizeItemName(
@@ -308,7 +293,9 @@ final class ShopSearchCommandHandler {
                 .map(StorefrontProfile::name)
                 .filter(value -> value != null && !value.isBlank())
                 .orElse("Shops by " + ownerName);
-        final double unitPrice = entry.customerBuyPrice() / entry.bundleAmount();
+        final double price = selling ? entry.customerSellPrice() : entry.customerBuyPrice();
+        String total = plugin.getEconomy().format(price);
+        String each = plugin.getEconomy().format(price / entry.bundleAmount());
 
         final Component storefront = Component.text(storefrontName, NamedTextColor.AQUA)
                 .hoverEvent(HoverEvent.showText(Component.text(
@@ -316,15 +303,13 @@ final class ShopSearchCommandHandler {
                 .clickEvent(ClickEvent.runCommand(
                         "/" + Config.mainCommandName
                                 + " profile shopowner " + entry.ownerId()));
-        for (Component line : ShopSearchListingCard.render(
-                entry.bundleAmount(),
-                itemNameComponent,
-                plugin.getEconomy().format(entry.customerBuyPrice()),
-                plugin.getEconomy().format(unitPrice),
-                storefront,
-                listing.stock())) {
-            sender.sendMessage(line);
-        }
+        String variant = entry.variant().summary();
+        Component product = variant.isEmpty() ? itemNameComponent
+                : itemNameComponent.append(Component.text(" • " + variant, NamedTextColor.LIGHT_PURPLE));
+        var lines = selling
+                ? ShopSearchListingCard.renderSale(entry.bundleAmount(), product, total, each, storefront, listing.capacity())
+                : ShopSearchListingCard.render(entry.bundleAmount(), product, total, each, storefront, listing.stock());
+        lines.forEach(sender::sendMessage);
 
         final Location location = entry.location();
         Component locationLine = Component.text(
@@ -350,7 +335,7 @@ final class ShopSearchCommandHandler {
         }
         Component navigation = Component.empty();
         final String base = "/" + Config.mainCommandName + " search "
-                + page.material().canonicalKey() + " ";
+                + page.request().canonicalQuery() + " ";
         if (page.page() > 1) {
             navigation = navigation.append(Component.text("[Previous]", NamedTextColor.AQUA)
                     .clickEvent(ClickEvent.runCommand(base + (page.page() - 1))));
@@ -371,12 +356,16 @@ final class ShopSearchCommandHandler {
         }
         final List<String> queryArguments = new java.util.ArrayList<>(
                 Arrays.asList(arguments).subList(1, arguments.length));
+        boolean selling = queryArguments.getFirst().equalsIgnoreCase("sell");
+        if (selling || queryArguments.getFirst().equalsIgnoreCase("buy")) queryArguments.removeFirst();
+        if (queryArguments.isEmpty() || queryArguments.stream().anyMatch(arg -> arg.contains(":")
+                && !arg.startsWith("minecraft:"))) return;
         if (queryArguments.size() > 1
                 && queryArguments.getLast().matches("[1-9][0-9]*")) {
             queryArguments.removeLast();
         }
         final List<ResolvedMaterial> suggestions = plugin.getPublicCatalogue()
-                .suggestMaterials(String.join(" ", queryArguments), 3);
+                .suggestMaterials(String.join(" ", queryArguments), 3, selling);
         if (suggestions.isEmpty()) {
             return;
         }
@@ -393,7 +382,7 @@ final class ShopSearchCommandHandler {
                             "Search for " + suggestion.canonicalKey())))
                     .clickEvent(ClickEvent.runCommand(
                             "/" + Config.mainCommandName + " search "
-                                    + suggestion.canonicalKey())));
+                                    + (selling ? "sell " : "") + suggestion.canonicalKey())));
         }
         sender.sendMessage(line);
     }
@@ -401,6 +390,12 @@ final class ShopSearchCommandHandler {
     private String ownerName(UUID ownerId) {
         final OfflinePlayer owner = Bukkit.getOfflinePlayer(ownerId);
         return owner.getName() == null ? ownerId.toString().substring(0, 8) : owner.getName();
+    }
+
+    private static String describe(ShopSearchRequest request) {
+        String title = request.held() ? "Exact held item" : request.category() != null
+                ? request.category().name().toLowerCase(Locale.ROOT) : friendlyMaterial(request.material());
+        return title + request.filterArguments();
     }
 
     private static String friendlyMaterial(ResolvedMaterial material) {
@@ -429,21 +424,26 @@ final class ShopSearchCommandHandler {
     private void trimCache() {
         final long now = System.nanoTime();
         cache.entrySet().removeIf(entry -> entry.getValue().expiresAtNanos() <= now);
-        if (cache.size() <= 256) {
-            return;
+        long cooldown = TimeUnit.MILLISECONDS.toNanos(Config.storefrontSearchCooldownMillis);
+        lastSearchAt.values().removeIf(start -> now - start >= cooldown);
+        // Keep at most two catalogue-sized result sets, or 256 smaller queries.
+        int rows = cache.values().stream().mapToInt(search -> search.entriesById().size()).sum();
+        if (cache.size() <= 256 && rows <= 40_000) return;
+        for (var entry : cache.entrySet().stream().sorted(Comparator.comparingLong(
+                item -> item.getValue().expiresAtNanos())).toList()) {
+            if (cache.size() <= 256 && rows <= 40_000) break;
+            if (cache.remove(entry.getKey(), entry.getValue())) rows -= entry.getValue().entriesById().size();
         }
-        final Set<SearchKey> excess = new HashSet<>(cache.keySet());
-        excess.stream().limit(cache.size() - 256L).forEach(cache::remove);
     }
 
-    private record SearchKey(String viewer, String material) {
+    private record SearchKey(String viewer, String query) {
     }
 
     private record CachedSearch(
             ShopSearchSnapshot snapshot,
             Map<Integer, RuntimeCatalogueEntry> entriesById,
             long expiresAtNanos,
-            SearchRequestGuard.Ticket ticket
+            SearchRequestGuard.Ticket ticket, ItemStack held
     ) {
     }
 }

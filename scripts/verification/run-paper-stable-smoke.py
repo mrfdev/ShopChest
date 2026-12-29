@@ -202,7 +202,7 @@ def main():
     parser.add_argument('--protection-hooks', type=Path, metavar='PRIVATE_CACHE',
                         help='Check PlotSquared/BentoBox hooks enabled and disabled using a frozen local JAR cache')
     upgrades = parser.add_mutually_exclusive_group()
-    for build in (820, 828):
+    for build in (820, 828, 831):
         upgrades.add_argument(f'--upgrade-from-{build}', type=Path, metavar='PRIVATE_BUILD_DIRECTORY',
                               help=f'Seed with archived build {build}, upgrade, restart and restore the backup')
     parser.add_argument('--local-only', action='store_true',
@@ -265,8 +265,8 @@ def main():
                     require(match[1] not in dependencies, f'Duplicate {match[1]} JAR')
                     dependencies[match[1]] = source
         require(optional <= dependencies.keys(), 'Missing actual 1MB Core/AutoSell dependency JARs')
-    upgrade = args.upgrade_from_828 or args.upgrade_from_820
-    baseline = 828 if args.upgrade_from_828 else 820
+    upgrade = args.upgrade_from_831 or args.upgrade_from_828 or args.upgrade_from_820
+    baseline = 831 if args.upgrade_from_831 else 828 if args.upgrade_from_828 else 820
     hooks = args.protection_hooks
     hook_libraries = {}
     if hooks:
@@ -290,9 +290,14 @@ def main():
         require(extras <= dependencies.keys() and hook_libraries, 'Missing protection test dependencies')
     if upgrade:
         require(not args.copper_lifecycle, 'Use separate fresh worlds for copper and upgrade cases')
-        if baseline == 828:
-            previous = upgrade / 'libs/1MB-ShopChest-v1.15.5-SNAPSHOT-828-j25-26.4.1.jar'
-            digests = ('e7a0348f2ade1b2e666f6d3e8817d6a3d57d981b62c52c34cb2f87c62e75b607',
+        if baseline in (828, 831):
+            if baseline == 831:
+                previous = upgrade / 'libs/1MB-ShopChest-v1.15.6-SNAPSHOT-831-j25-26.4.1.jar'
+                plugin_hash = '74eed54ff91ef34609ff839e5f006942a7a982302fb0cf6af63f736b4ec1001a'
+            else:
+                previous = upgrade / 'libs/1MB-ShopChest-v1.15.5-SNAPSHOT-828-j25-26.4.1.jar'
+                plugin_hash = 'e7a0348f2ade1b2e666f6d3e8817d6a3d57d981b62c52c34cb2f87c62e75b607'
+            digests = (plugin_hash,
                        '04801f986cccf4f9548f16e23f11b901f5b759d8fa17fa8e39356a77d0e064f4',
                        '096f76629cb209371ee6dc70c06503584c6b9a55e6bccbd8d4a327f9029608b9')
         else:
@@ -517,6 +522,8 @@ def main():
                     require('guided=private,fees,permissions,variant,repeat,back' in menu, 'Missing guided creation checks')
                     require('stockAccess=open,revocation,clicks,drag' in menu and 'reset-veto,rejoin' in menu,
                             'Missing stock access or interrupted selector checks')
+                    require('discovery=directions,categories,permission,held,variants' in menu,
+                            'Missing discover menu or real product variant checks')
                     command(f'chatprivacysmoke {chat_mode}', 'CHAT_PRIVACY_SMOKE_PASS')
                     command(f'adfairnesssmoke {action}', 'AD_FAIRNESS_SMOKE_PASS')
                     if args.copper_lifecycle:
@@ -527,6 +534,9 @@ def main():
                                 f'{label}: world unload/reload verification did not complete')
                     command('cmicompat smoke', 'CMI_COMPAT_SMOKE_PASS')
                     command('transfersmoke', 'TRANSFER_SMOKE_PASS')
+                    buyers = command('shops search sell category:all', 'Funds are checked when you trade.')
+                    require('2 with room across 2 storefronts' in buyers or '3 with room across' in buyers,
+                            'Expected both seeded shops to accept full bundles')
                     if args.autosell_dependencies:
                         purchases = command('autosellpurchasesmoke', 'AUTOSELL_PURCHASE_SMOKE_PASS')
                         require('SHOP_FEES_PASS' in purchases and 'CONTAINER_SAFETY_PASS' in purchases,

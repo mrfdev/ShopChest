@@ -1,39 +1,34 @@
 package de.epiceric.shopchest.catalog;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 
-/** Revalidates one captured page without changing its ordering or pagination. */
+/** Revalidate only this page, preserving captured order and never replacing one product with another. */
 public final class ShopSearchPageReconciler {
+    private ShopSearchPageReconciler() {}
 
-    private ShopSearchPageReconciler() {
+    public static ReconciledSearchPage reconcile(ShopSearchPage captured, Map<Integer, ListingStock> currentStock) {
+        Map<Integer, PublicShopListing> updated = new HashMap<>();
+        for (PublicShopListing listing : captured.listings()) {
+            int id = listing.candidate().shopId();
+            if (currentStock.get(id) != null) {
+                updated.put(id, new PublicShopListing(listing.candidate(), listing.productTemplate(), currentStock.get(id)));
+            }
+        }
+        return reconcileOffers(captured, updated);
     }
 
-    public static ReconciledSearchPage reconcile(
-            ShopSearchPage captured,
-            Map<Integer, ListingStock> currentStockByShopId
-    ) {
-        Objects.requireNonNull(captured, "captured");
-        Objects.requireNonNull(currentStockByShopId, "currentStockByShopId");
-
-        final var currentListings = new ArrayList<PublicShopListing>(
-                captured.listings().size());
-        int changed = 0;
-        for (PublicShopListing listing : captured.listings()) {
-            final ListingStock current = currentStockByShopId.get(
-                    listing.candidate().shopId());
-            if (current == null
-                    || (current.availability() != ListingAvailability.IN_STOCK
-                    && current.availability() != ListingAvailability.UNCHECKED)) {
-                changed++;
-                continue;
-            }
-            currentListings.add(new PublicShopListing(
-                    listing.candidate(),
-                    listing.productTemplate(),
-                    current));
+    public static ReconciledSearchPage reconcileOffers(ShopSearchPage captured, Map<Integer, PublicShopListing> current) {
+        var retained = new ArrayList<PublicShopListing>();
+        for (var previous : captured.listings()) {
+            var now = current.get(previous.candidate().shopId());
+            if (now == null || !previous.candidate().equals(now.candidate())
+                    || !previous.productTemplate().isSimilar(now.productTemplate())) continue;
+            var status = now.status(captured.request().direction());
+            if (status == PublicShopListing.Status.READY || status == PublicShopListing.Status.UNCHECKED)
+                retained.add(now);
         }
-        return new ReconciledSearchPage(currentListings, changed);
+        return new ReconciledSearchPage(retained, captured.listings().size() - retained.size());
     }
 }

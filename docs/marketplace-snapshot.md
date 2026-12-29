@@ -38,6 +38,11 @@ not load it just to obtain a more favorable answer.
 
 ## Public Data Boundary
 
+The optional `variantSummary` uses up to three vanilla enchantment or effect
+labels with numeric levels and potion durations, plus an overflow count.
+It never reads lore, PDC, nested items or a custom potion name. Validate both
+files together with the site importer before reviewing a replacement.
+
 The JSON and CSV contain only the website allowlist:
 
 - captured time, display timezone, ShopChest source version, banner, and

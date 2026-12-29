@@ -312,6 +312,17 @@ state unchanged.
 
 ## 4. Exact Item Search
 
+Use Java keyboard and mouse, Bedrock touch and a controller on the test server.
+Open Discover shops, switch to selling, browse a category, go back, then
+search a held item with custom components. Check that the selected direction
+survives Back and that the sample stays in hand. Compare two potions with
+different durations and two books with different enchantments. Verify
+readable summary lines without hover and native tooltips where supported.
+Try `/shops search sell category:potions effect:speed:2 duration:60`.
+Fill the target shop, unload it and revoke access between pages. Verify room,
+full and unchecked states, no balance disclosure and no stale location after
+suspension. Check both JSON and CSV for identical, sanitized summaries.
+
 Run these equivalent searches:
 
 ```text

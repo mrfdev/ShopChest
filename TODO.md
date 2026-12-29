@@ -45,22 +45,25 @@ or intentionally shelved.
 
 ### 1.16.0 · Find products and buyers
 
-- [ ] Offer **I want to buy** and **I want to sell** in Discover shops.
+- [x] Offer **I want to buy** and **I want to sell** in Discover shops.
   Preserve today's exact-material search default. For customer sales, show
   payout per bundle and per item, verified room for matching bundles and a
   separate unchecked-capacity label. Recheck funds only when trading.
-- [ ] Add **Search held item** for the exact variant, including components,
+- [x] Add **Search held item** for the exact variant, including components,
   and a separate **Browse marketplace** option with item categories.
-- [ ] Show short enchantment names and levels and potion effects and durations
+- [x] Show short enchantment names and levels and potion effects and durations
   directly in listings and Featured Listing choices. Add explicit structured
   filters, leaving ordinary material searches unchanged. Keep native hover
-  details and test touch, controller and keyboard navigation.
-- [ ] Populate the reviewed website export's optional `variantSummary` from
+  details. See the connected-client checks below.
+- [x] Populate the reviewed website export's optional `variantSummary` from
   safe item details. Keep raw lore, PDC and private inventory data out of
   exports. Test the JSON and CSV together with the site importer.
-- [ ] Preserve marketplace boundaries, suspension, owner interleaving and
+- [x] Preserve marketplace boundaries, suspension, owner interleaving and
   stable pagination. Include direction and filters in the cache key and
   never load chunks or expose private locations during discovery.
+- [ ] Verify keyboard, controller and touch navigation with connected Java and
+  Floodgate players before promotion. The Paper fixtures cover inventory
+  actions and real item components with a synthetic client.
 
 ### 1.16.1 · Owner dashboard and staff support
 

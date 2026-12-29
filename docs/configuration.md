@@ -98,7 +98,7 @@ never changes a shop and never force-loads a chunk.
 | `storefront-discovery.location-scope` | `MARKETPLACE` | `MARKETPLACE` includes only the named world and WorldGuard region. `GLOBAL` includes eligible normal shops in every loaded world. Any other value is treated conservatively as marketplace-only. |
 | `storefront-discovery.marketplace-world` | `general` | Exact world name for `/warp shops` marketplace discovery. |
 | `storefront-discovery.marketplace-region` | `shops` | Exact WorldGuard region ID for the marketplace. |
-| `storefront-discovery.search-cooldown-milliseconds` | `1500` | Minimum interval before one sender starts a new material search. Clamped from `0` through `10000`. Paging through a still-valid result does not rebuild it. |
+| `storefront-discovery.search-cooldown-milliseconds` | `1500` | Minimum interval before one sender starts a new search. Clamped from `0` through `10000`. Paging through a still-valid result does not rebuild it. |
 | `storefront-discovery.snapshot-seconds` | `30` | Time one viewer's immutable search result remains available for stable pagination. Clamped from `5` through `300`. |
 
 `MARKETPLACE` is the recommended public default. It fails closed if WorldGuard
@@ -108,14 +108,14 @@ not clickable for ordinary players. A trusted player with
 `shopchest.admin.list` receives a separate, revalidated teleport action.
 
 `GLOBAL` intentionally discloses eligible shop coordinates from every included
-world. It still excludes admin shops, suspended storefronts, and customer-sell-only
-shops from item search. The manually reviewed website export remains limited to
+world. It excludes admin shops and suspended storefronts. Each search only
+includes offers in the chosen direction. The manually reviewed website export remains limited to
 the configured marketplace even when in-game discovery is global.
 
 The catalogue refreshes in bounded batches at startup, every 15 minutes as a
 safety sweep, and after shop create/remove or profile moderation changes.
 Unchanged refreshes stay silent in the console; startup and eligible-listing
-count changes are announced. Search performs a bounded live stock inspection
+count changes are announced. Search performs a bounded live stock and capacity inspection
 of already-loaded containers. A result can therefore be `UNCHECKED` when its
 chunk or the other half of a double chest is unloaded.
 

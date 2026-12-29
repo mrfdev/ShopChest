@@ -1,4 +1,8 @@
 import de.epiceric.shopchest.ShopChest;
+import de.epiceric.shopchest.catalog.MaterialKeyResolver;
+import de.epiceric.shopchest.catalog.ProductVariant;
+import de.epiceric.shopchest.catalog.RuntimeCatalogueEntry;
+import de.epiceric.shopchest.catalog.ShopSearchRequestParser;
 import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.utils.ClickType.CreateClickType;
 import org.bukkit.inventory.PlayerInventory;
@@ -62,6 +66,7 @@ public final class ShopMenuSmoke extends JavaPlugin {
     private int assertions;
     private boolean running;
     private GameMode mode = GameMode.SURVIVAL;
+    private boolean canSearch = true;
     private boolean canCreate;
     private double initialFee;
     private boolean testingDraft;
@@ -189,7 +194,56 @@ public final class ShopMenuSmoke extends JavaPlugin {
         dispatch(cancelled);
         later(() -> {
             require(opens == opened, "Cancelled, filled-cursor and foreign-viewer clicks do not act");
-            deferredClose();
+            discovery();
+        });
+    }
+
+    private void discovery() {
+        ItemStack book = ItemStack.of(Material.ENCHANTED_BOOK);
+        book.editMeta(org.bukkit.inventory.meta.EnchantmentStorageMeta.class,
+                meta -> meta.addStoredEnchant(org.bukkit.enchantments.Enchantment.MENDING, 1, true));
+        require(ProductVariant.from(book).summary().equals("Mending I"), "Stored enchantment projection");
+        ItemStack potion = ItemStack.of(Material.POTION);
+        potion.editMeta(org.bukkit.inventory.meta.PotionMeta.class,
+                meta -> meta.setBasePotionType(org.bukkit.potion.PotionType.STRONG_SWIFTNESS));
+        ItemStack privatePotion = potion.clone();
+        privatePotion.editPersistentDataContainer(data -> data.set(new org.bukkit.NamespacedKey(this, "private"),
+                org.bukkit.persistence.PersistentDataType.STRING, "private-synthetic-token"));
+        var entry = new RuntimeCatalogueEntry(1, VIEWER, privatePotion, 1, 5, 2, player.getLocation(), true);
+        require(entry.variant().summary().equals("Speed II (1:30)"), "Potion summary excludes private data");
+        var parser = new ShopSearchRequestParser(new MaterialKeyResolver());
+        var held = parser.parse(java.util.List.of("sell", "held")).orElseThrow();
+        require(entry.matches(held, privatePotion.clone()) && !entry.matches(held, potion),
+                "Exact held item respects third-party metadata");
+        require(entry.matches(parser.parse(java.util.List.of("category:potions", "effect:speed:2", "duration:90"))
+                .orElseThrow(), null), "Potion filters match the actual effect");
+        var before = snapshot(bottom);
+        dispatch(left(33));
+        later(() -> {
+            material(11, Material.LIME_DYE, "Discover defaults to buy");
+            material(22, Material.ITEM_FRAME, "Held search available");
+            dispatch(left(15));
+            later(() -> {
+                material(15, Material.LIME_DYE, "Switch to customer sale");
+                dispatch(left(24));
+                later(() -> {
+                    material(19, Material.COMPASS, "All categories");
+                    material(24, Material.POTION, "Potions");
+                    dispatch(left(46));
+                    later(() -> {
+                        material(15, Material.LIME_DYE, "Back preserves direction");
+                        dispatch(left(22));
+                        canSearch = false;
+                        later(() -> {
+                            material(22, Material.GRAY_DYE, "Held search rechecks access");
+                            canSearch = true;
+                            require(Arrays.equals(before, snapshot(bottom)), "Discover preserves items");
+                            menus.openHome(player);
+                            deferredClose();
+                        });
+                    });
+                });
+            });
         });
     }
 
@@ -476,6 +530,7 @@ public final class ShopMenuSmoke extends JavaPlugin {
                 canCreate = false;
                 running = false;
                 getLogger().info("SHOP_MENU_SMOKE_PASS assertions=" + assertions
+                        + " discovery=directions,categories,permission,held,variants"
                         + " guided=private,fees,permissions,variant,repeat,back stockAccess=open,revocation,clicks,drag creativeSelection=permission,swap,stale,close,reset-veto,rejoin"
                         + " real=Paper-inventories-events-and-repositories synthetic=Player-and-InventoryView");
             });
@@ -545,7 +600,8 @@ public final class ShopMenuSmoke extends JavaPlugin {
                     case "getEffectivePermissions" -> Set.of();
                     case "hasPermission" -> {
                         String permission = args[0] instanceof Permission p ? p.getName() : (String) args[0];
-                        yield Set.of("shopchest.profile", "shopchest.recent", "shopchest.search", "shopchest.advertise").contains(permission)
+                        yield Set.of("shopchest.profile", "shopchest.recent", "shopchest.advertise").contains(permission)
+                                || canSearch && permission.equals(Permissions.SEARCH)
                                 || admin && permission.startsWith("shopchest.admin")
                                 || canOpenOther && permission.equals(Permissions.OPEN_OTHER)
                                 || canCreate && (permission.equals("shopchest.create.buy")

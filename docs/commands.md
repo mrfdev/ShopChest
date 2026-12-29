@@ -17,7 +17,7 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 | `/shops limits` | Shows used slots and the effective normal-shop limit. | None |
 | `/shops list [page]` | Lists every shop owned by the player using compact rows and a whole-list health summary. Hover a row for prices, stock, type, world, and coordinates. Shop rows do not teleport the player. | None |
 | `/shops recent [page]` | Shows recent purchases and sales made by the player, plus trades completed at the player's normal shops. Each page includes money earned, spent, and net change. | `shopchest.recent` (granted by default) |
-| `/shops search <item> [page]` | Searches an exact base material and lists four normal Customer-Buy Offers per page. Verified stock appears first; unloaded shops remain visible as unchecked. | `shopchest.search` (granted by default) |
+| `/shops search [buy\|sell] <item\|held\|category:all> [filters] [page]` | Compare public offers to buy or sell. Four shops per page, verified offers first. | `shopchest.search` (granted by default) |
 | `/shops profile [shops [page]]` | Shows the player's own public Storefront Profile, or browses its scoped shops four per page. | `shopchest.profile` (granted by default) |
 | `/shops profile shopowner <player\|uuid> [shops [page]]` | Shows another shop owner's public Storefront Profile, or browses that storefront's scoped shops. Player names are suggested only after `shopowner`. | `shopchest.profile` (granted by default) |
 | `/shops profile set <name\|advertisement\|description\|location> <text>` | Sets one plain-text field on the player's own profile. The internal aliases `tagline` and `directions` are also accepted. | `shopchest.profile` (granted by default) |
@@ -69,20 +69,32 @@ or an optional `minecraft:` prefix. For example, `stone bricks`,
 parser tries the complete item name before treating a final positive number as
 a page, so numbered material names remain usable.
 
-An unresolved item stays unresolved. ShopChest may offer up to three clickable
-exact material suggestions, drawn only from Customer-Buy Offers in the current
-public catalogue; selecting one starts a new exact search.
+The default is `buy`. Use `sell` to find a shop that pays the customer.
+Material suggestions come from the selected direction and require explicit
+selection. `held` compares the main-hand sample (or off hand when empty)
+including its components. Keep the sample while turning pages. Categories are
+`category:all`, `category:blocks`, `category:gear`, `category:food`,
+`category:books`, `category:potions` and `category:other`.
 
-Search does not perform fuzzy matching. Its candidates are scoped, normal
-shops with a positive customer-buy price. Admin shops and shops that only buy
-items from customers are excluded. Stock uses the complete configured bundle
-and exact configured ItemStack variant. Verified in-stock rows appear first.
-Database-known offers in unloaded chunks remain on result pages with a yellow
-`STOCK UNCHECKED` label and an explanation that visiting will load the chunk and
-allow current stock to be verified. Confirmed out-of-stock shops are counted but
-not listed, and unavailable records are omitted. Results are owner-interleaved
-within each availability group so one large storefront does not fill every
-consecutive position.
+Append `enchant:<key>[:level]` or `effect:<key>[:level]` to a material or
+category. Use vanilla keys such as `sharpness` or `fire_resistance`. Omit
+the level for any level. `duration:<seconds>` requires a matching effect
+lasting at least that long. The optional page number goes last.
+
+```text
+/shops search sell diamond
+/shops search buy held
+/shops search category:books enchant:mending
+/shops search sell potion effect:speed:2 duration:60
+```
+
+Only scoped normal offers in the requested direction qualify. Verified
+complete bundles or room appear first. Unloaded shops show `STOCK UNCHECKED`
+or `CAPACITY UNCHECKED`. Full and out-of-stock offers are counted separately.
+A sale quote does not reserve funds. Each group gives each owner one row before
+repeating owners, ordered by lowest unit price or highest unit payout.
+Changing direction, filters or held variant starts a separate search. Paging
+rechecks the selected rows and omits changed offers without shifting pages.
 
 Locations are informational for ordinary players. Marketplace results include
 a clickable `/warp shops` call to action. Only a player with

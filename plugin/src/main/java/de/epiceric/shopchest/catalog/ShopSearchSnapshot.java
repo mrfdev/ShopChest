@@ -14,17 +14,17 @@ public final class ShopSearchSnapshot {
 
     public static final int PAGE_SIZE = 4;
 
-    private final ResolvedMaterial material;
+    private final ShopSearchRequest request;
     private final Instant capturedAt;
     private final List<PublicShopListing> orderedListings;
     private final ShopSearchSummary summary;
 
     private ShopSearchSnapshot(
-            ResolvedMaterial material,
+            ShopSearchRequest request,
             Instant capturedAt,
             List<PublicShopListing> orderedListings,
             ShopSearchSummary summary) {
-        this.material = material;
+        this.request = request;
         this.capturedAt = capturedAt;
         this.orderedListings = List.copyOf(orderedListings);
         this.summary = summary;
@@ -34,30 +34,36 @@ public final class ShopSearchSnapshot {
             ResolvedMaterial material,
             Instant capturedAt,
             Collection<PublicShopListing> candidateListings) {
-        Objects.requireNonNull(material, "material");
+        return capture(new ShopSearchRequest(material, 1), capturedAt, candidateListings);
+    }
+
+    /** Product filters run against the scoped catalogue before any inventory inspection. */
+    public static ShopSearchSnapshot capture(
+            ShopSearchRequest request, Instant capturedAt, Collection<PublicShopListing> candidateListings) {
+        Objects.requireNonNull(request, "request");
         Objects.requireNonNull(capturedAt, "capturedAt");
         Objects.requireNonNull(candidateListings, "candidateListings");
 
-        final List<PublicShopListing> inStock = new ArrayList<>();
+        final List<PublicShopListing> ready = new ArrayList<>();
         final List<PublicShopListing> uncheckedListings = new ArrayList<>();
-        final Set<UUID> inStockOwners = new HashSet<>();
-        int outOfStock = 0;
+        final Set<UUID> readyOwners = new HashSet<>();
+        int insufficient = 0;
         int unchecked = 0;
 
         for (PublicShopListing listing : candidateListings) {
             Objects.requireNonNull(listing, "candidateListings cannot contain null");
             final PublicShopCandidate candidate = listing.candidate();
-            if (!PublicCatalogueEligibility.isEligible(candidate)
-                    || candidate.baseMaterial() != material.material()) {
+            if (!PublicCatalogueEligibility.isEligible(candidate, request.direction())
+                    || request.material() != null && candidate.baseMaterial() != request.material().material()) {
                 continue;
             }
 
-            switch (listing.stock().availability()) {
-                case IN_STOCK -> {
-                    inStock.add(listing);
-                    inStockOwners.add(candidate.ownerId());
+            switch (listing.status(request.direction())) {
+                case READY -> {
+                    ready.add(listing);
+                    readyOwners.add(candidate.ownerId());
                 }
-                case OUT_OF_STOCK -> outOfStock++;
+                case INSUFFICIENT -> insufficient++;
                 case UNCHECKED -> {
                     uncheckedListings.add(listing);
                     unchecked++;
@@ -69,22 +75,22 @@ public final class ShopSearchSnapshot {
         }
 
         final List<PublicShopListing> ordered = new ArrayList<>(
-                inStock.size() + uncheckedListings.size());
-        ordered.addAll(OwnerListingInterleaver.interleave(inStock));
-        ordered.addAll(OwnerListingInterleaver.interleave(uncheckedListings));
+                ready.size() + uncheckedListings.size());
+        ordered.addAll(OwnerListingInterleaver.interleave(ready, request.direction()));
+        ordered.addAll(OwnerListingInterleaver.interleave(uncheckedListings, request.direction()));
         return new ShopSearchSnapshot(
-                material,
+                request,
                 capturedAt,
                 ordered,
                 new ShopSearchSummary(
-                        inStock.size(),
-                        inStockOwners.size(),
-                        outOfStock,
+                        ready.size(),
+                        readyOwners.size(),
+                        insufficient,
                         unchecked));
     }
 
     public ResolvedMaterial material() {
-        return material;
+        return request.material();
     }
 
     public Instant capturedAt() {
@@ -93,8 +99,7 @@ public final class ShopSearchSnapshot {
 
     public List<PublicShopListing> orderedInStockListings() {
         return orderedListings.stream()
-                .filter(listing -> listing.stock().availability()
-                        == ListingAvailability.IN_STOCK)
+                .filter(listing -> listing.status(request.direction()) == PublicShopListing.Status.READY)
                 .toList();
     }
 
@@ -118,7 +123,7 @@ public final class ShopSearchSnapshot {
         final int fromIndex = Math.min((page - 1) * PAGE_SIZE, orderedListings.size());
         final int toIndex = Math.min(fromIndex + PAGE_SIZE, orderedListings.size());
         return new ShopSearchPage(
-                material,
+                request,
                 capturedAt,
                 orderedListings.subList(fromIndex, toIndex),
                 page,
