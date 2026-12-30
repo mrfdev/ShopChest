@@ -1,5 +1,7 @@
 package de.epiceric.shopchest.command;
 
+import de.epiceric.shopchest.utils.Utils;
+
 /**
  * Read-only health snapshot for one registered shop.
  *
@@ -13,6 +15,15 @@ record ShopListHealth(
         boolean full,
         boolean blocked
 ) {
+
+    static ShopListHealth normal(double buyPrice, double sellPrice, Utils.InventoryHealth inventory,
+                                 int transactionAmount, boolean blocked) {
+        if (!inventory.compatible()) {
+            return new ShopListHealth(Inspection.INCOMPATIBLE,
+                    ShopListStock.resolve(buyPrice, false, false, 0, transactionAmount), false, blocked);
+        }
+        return checked(buyPrice, sellPrice, false, inventory.stock(), inventory.freeSpace(), transactionAmount, blocked);
+    }
 
     static ShopListHealth checked(
             double buyPrice,
@@ -46,6 +57,10 @@ record ShopListHealth(
         return unresolved(Inspection.UNCHECKED, buyPrice, adminShop, transactionAmount);
     }
 
+    static ShopListHealth shadowed() {
+        return new ShopListHealth(Inspection.SHADOWED, new ShopListStock(ShopListStock.State.UNKNOWN, 0), false, false);
+    }
+
     static ShopListHealth unavailable(
             double buyPrice,
             boolean adminShop,
@@ -77,7 +92,8 @@ record ShopListHealth(
     }
 
     boolean unavailable() {
-        return inspection == Inspection.UNAVAILABLE;
+        return inspection == Inspection.UNAVAILABLE || inspection == Inspection.INCOMPATIBLE
+                || inspection == Inspection.SHADOWED;
     }
 
     boolean unchecked() {
@@ -95,6 +111,8 @@ record ShopListHealth(
     enum Inspection {
         CHECKED,
         UNCHECKED,
-        UNAVAILABLE
+        UNAVAILABLE,
+        SHADOWED,
+        INCOMPATIBLE
     }
 }

@@ -55,6 +55,13 @@ public class ShopCommand {
 
         final Replacement cmdReplacement = new Replacement(Placeholder.COMMAND, name);
 
+        addSubCommand(new ShopSubCommand("menu", true, executor, tabCompleter) {
+            @Override
+            public String getHelpMessage(CommandSender sender) {
+                return "§6/" + name + " menu [dashboard|attention] §7- Open your shops, sales, settings and help";
+            }
+        });
+
         addSubCommand(new ShopSubCommand("create", true, executor, tabCompleter) {
             @Override
             public String getHelpMessage(CommandSender sender) {
@@ -120,7 +127,7 @@ public class ShopCommand {
             public String getHelpMessage(CommandSender sender) {
                 return sender.hasPermission(Permissions.SEARCH)
                         ? "§6/" + name
-                                + " search <item> [page] §7- Find registered player shop offers"
+                                + " search [buy|sell] <item|held|category:all> [filters] [page] §7- Find shops"
                         : "";
             }
         });
@@ -181,6 +188,8 @@ public class ShopCommand {
             @Override
             public String getHelpMessage(CommandSender sender) {
                 if (sender.hasPermission(Permissions.ADMIN_LIST)
+                        || sender.hasPermission(Permissions.ADMIN_RECENT)
+                        || sender.hasPermission(Permissions.ADMIN_TRADE)
                         || sender.hasPermission(Permissions.ADMIN_AUDIT)
                         || sender.hasPermission(Permissions.ADMIN_DEBUG)
                         || sender.hasPermission(Permissions.ADMIN_STOREFRONT)
@@ -259,6 +268,11 @@ public class ShopCommand {
         executor.edit2(player, shop, clickType);
     }
 
+    /** Completes after validation or persistence so menus cannot display a successful stale edit. */
+    public void editShopAfterSelected(Player player, Shop shop, EditClickType clickType, Runnable completion) {
+        executor.edit2(player, shop, clickType, completion);
+    }
+
     /**
      * Show the authoritative details for a selected or targeted shop.
      */
@@ -277,6 +291,19 @@ public class ShopCommand {
 
     public void invalidateEphemeralState() {
         executor.invalidateEphemeralState();
+    }
+
+    /** Menu actions use the same command instance, permission checks and pending operations. */
+    public void executeMenuAction(Player player, String... arguments) {
+        commandContext.execute(player, name, arguments);
+    }
+
+    public AdvertisingCommandHandler advertisingMenuActions() {
+        return executor.advertisingMenuActions();
+    }
+
+    public StorefrontProfileCommandHandler profileMenuActions() {
+        return executor.profileMenuActions();
     }
 
     private boolean hasCreationPermission(CommandSender sender) {
@@ -377,7 +404,11 @@ public class ShopCommand {
 
                 sendBasicHelpMessage(sender);
             } else {
-                sendBasicHelpMessage(sender);
+                if (sender instanceof Player player && plugin.getShopMenu() != null) {
+                    plugin.getShopMenu().openHome(player);
+                } else {
+                    sendBasicHelpMessage(sender);
+                }
             }
 
             return true;

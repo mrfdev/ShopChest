@@ -40,6 +40,33 @@ class AdvertisingCommandTest {
     }
 
     @Test
+    void offlineAdvertisingRequiresAnExplicitBooleanChoice() {
+        assertEquals(new AdvertisingCommand.AllowOffline(true),
+                AdvertisingCommand.parse(new String[]{"advertise", "offline", "on"}));
+        assertEquals(new AdvertisingCommand.AllowOffline(false),
+                AdvertisingCommand.parse(new String[]{"advertise", "OFFLINE", "OFF"}));
+        for (String[] arguments : new String[][]{
+                {"advertise", "offline"}, {"advertise", "offline", "toggle"},
+                {"advertise", "offline", "on", "extra"}}) {
+            assertThrows(IllegalArgumentException.class, () -> AdvertisingCommand.parse(arguments));
+        }
+    }
+
+    @Test
+    void creditActivationRequiresASeparateValidatedConfirmation() {
+        assertEquals(new AdvertisingCommand.CreditsPreview(),
+                AdvertisingCommand.parse(new String[]{"advertise", "credits"}));
+        assertEquals(new AdvertisingCommand.ConfirmCredits(NONCE),
+                AdvertisingCommand.parse(new String[]{"advertise", "credits", "confirm", NONCE}));
+        for (String[] arguments : new String[][]{
+                {"advertise", "credits", "confirm"}, {"advertise", "credits", "claim"},
+                {"advertise", "credits", "confirm", "short"},
+                {"advertise", "credits", "confirm", NONCE, "extra"}}) {
+            assertThrows(IllegalArgumentException.class, () -> AdvertisingCommand.parse(arguments));
+        }
+    }
+
+    @Test
     void rejectsUnknownShapesExtraArgumentsAndUnsafeConfirmationTokens() {
         assertThrows(IllegalArgumentException.class,
                 () -> AdvertisingCommand.parse(new String[]{}));

@@ -40,6 +40,20 @@ configured customer-buy bundle, is out of stock, is unchecked, or is
 unavailable.
 _Avoid_: Live guarantee, inventory status
 
+**Listing Capacity** measures how many complete matching bundles a
+container can accept from a customer. Unloaded containers have unchecked
+capacity. The trade verifies funds separately.
+
+The **Owner dashboard** shows normal shop health and recorded customer
+activity privately. When a customer buys, the owner records a sale.
+When a customer sells, the owner records a purchase. The owner's personal
+transactions elsewhere appear in recent history.
+
+A **Trade receipt** records a single attempted transaction even across
+a restart. Staff can inspect its state, stage, timestamps and outstanding
+holds by reference. Staff must reconcile an interrupted trade before
+resolving any uncertain payments or inventory changes.
+
 **Featured Listing**:
 One of up to three owner-selected shop listings given prominence on a
 storefront and in its advertisements.
@@ -61,6 +75,11 @@ A time-bounded paid allowance that permits a storefront owner to request a
 limited number of advertisement broadcasts.
 _Avoid_: Advertisement payment, queue entry
 
+**Advertising Credit**:
+An owner's retained allowance for one unused advertisement broadcast, redeemable
+in a fresh Advertising Pass window without another token payment.
+_Avoid_: AFK Shrine Token, cash refund, free weekly allowance
+
 **Advertisement Request**:
 A durable intent to use one advertising-pass allowance when a public broadcast
 becomes eligible.
@@ -80,6 +99,11 @@ _Avoid_: Light blue dye, AFK points
 The configured boundary within which ordinary players may see exact shop
 locations; it can be limited to the public marketplace or made global.
 _Avoid_: Storefront visibility
+
+**Discovery direction** uses the visiting customer's perspective.
+A buyer needs verified stock and a seller needs verified room for the
+exact bundle. Both checks can be unknown for unloaded containers.
+Trading checks funds separately.
 
 **Marketplace Snapshot**:
 A dated, sanitized public catalogue of the Storefronts and Shop Listings found

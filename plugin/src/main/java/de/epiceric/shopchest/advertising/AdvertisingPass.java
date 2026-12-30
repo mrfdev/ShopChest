@@ -36,9 +36,8 @@ public record AdvertisingPass(
         if (ownerCooldown.isNegative()) {
             throw new IllegalArgumentException("ownerCooldown cannot be negative");
         }
-        if (lastBroadcastAt != null && lastBroadcastAt.isBefore(startsAt)) {
-            throw new IllegalArgumentException("lastBroadcastAt cannot precede the pass");
-        }
+        // Renewals inherit the owner's previous broadcast time so a new
+        // window cannot reset an unelapsed cooldown.
         if (openRequestId != null && broadcastsUsed >= broadcastLimit) {
             throw new IllegalArgumentException("A spent pass cannot retain an open request");
         }

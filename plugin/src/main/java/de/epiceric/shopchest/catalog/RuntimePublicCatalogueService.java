@@ -1,6 +1,7 @@
 package de.epiceric.shopchest.catalog;
 
 import de.epiceric.shopchest.ShopChest;
+import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.ShopContainer;
 import de.epiceric.shopchest.sql.ShopAuditRecord;
@@ -20,7 +21,6 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Maintains a bounded, immutable public catalogue projection and inspects live
@@ -47,10 +48,13 @@ public final class RuntimePublicCatalogueService {
             new AtomicReference<>(List.of());
     private final AtomicReference<Map<Integer, RuntimeCatalogueEntry>> entriesById =
             new AtomicReference<>(Map.of());
-    private final AtomicReference<Map<Material, List<RuntimeCatalogueEntry>>> customerBuyIndex =
+    private final AtomicReference<Map<Material, List<RuntimeCatalogueEntry>>> materialIndex =
             new AtomicReference<>(Map.of());
     private final AtomicReference<MaterialSuggestionIndex> materialSuggestions =
             new AtomicReference<>(MaterialSuggestionIndex.empty());
+    private final AtomicReference<MaterialSuggestionIndex> sellSuggestions =
+            new AtomicReference<>(MaterialSuggestionIndex.empty());
+    private long profileRevision;
     private final AtomicReference<Map<UUID, StorefrontProfile>> profiles =
             new AtomicReference<>(Map.of());
     private final AtomicBoolean refreshing = new AtomicBoolean();
@@ -60,6 +64,7 @@ public final class RuntimePublicCatalogueService {
     private volatile boolean started;
     private volatile boolean ready;
     private volatile long refreshedAt;
+    private volatile CatalogueCoverage coverage = CatalogueCoverage.COMPLETE;
     private volatile Integer announcedEligibleListings;
     private BukkitTask periodicTask;
     private BukkitTask requestedTask;
@@ -88,8 +93,12 @@ public final class RuntimePublicCatalogueService {
         announcedEligibleListings = null;
         entries.set(List.of());
         entriesById.set(Map.of());
-        customerBuyIndex.set(Map.of());
+        materialIndex.set(Map.of());
         materialSuggestions.set(MaterialSuggestionIndex.empty());
+        sellSuggestions.set(MaterialSuggestionIndex.empty());
+        refreshedAt = 0;
+        coverage = CatalogueCoverage.COMPLETE;
+        profileRevision++;
         profiles.set(Map.of());
         if (periodicTask != null) {
             periodicTask.cancel();
@@ -133,6 +142,7 @@ public final class RuntimePublicCatalogueService {
             return;
         }
         refreshRequested.set(false);
+        long revision = profileRevision;
         plugin.getShopDatabase().getShopAuditRecords(new Callback<List<ShopAuditRecord>>(plugin) {
             @Override
             public void onResult(List<ShopAuditRecord> result) {
@@ -144,7 +154,7 @@ public final class RuntimePublicCatalogueService {
                             @Override
                             public void onResult(Map<UUID, StorefrontProfile> resultProfiles) {
                                 if (isCurrent(generation)) {
-                                    buildSnapshot(result, resultProfiles, generation);
+                                    buildSnapshot(result, resultProfiles, generation, revision);
                                 }
                             }
 
@@ -166,6 +176,35 @@ public final class RuntimePublicCatalogueService {
         return ready;
     }
 
+    public List<String> diagnostics() {
+        long seconds = Math.max(0L, System.currentTimeMillis() - refreshedAt) / 1000;
+        String age = refreshedAt == 0 ? "never" : seconds + "s ago";
+        return List.of("Public catalogue: " + (ready ? "ready" : "warming up")
+                + " | " + entries.get().size() + " listings | last refresh " + age
+                + (isRefreshing() ? " | refreshing" : "")
+                + (coverage.omitted() == 0 ? "" : " | truncated at " + MAX_RECORDS
+                        + " records, " + coverage.omitted() + " omitted"), scopeResolver.diagnostics());
+    }
+
+    /** Owner-only explanation after checking live scope, moderation and the current index. */
+    public String exclusionReason(Shop shop) {
+        if (shop.getShopType() != Shop.ShopType.NORMAL) return "Only normal shops appear in public discovery.";
+        if (!ready) return "The public catalogue is warming up.";
+        if (profile(shop.getVendor().getUniqueId()).map(StorefrontProfile::suspended).orElse(false))
+            return "Your storefront is suspended. Contact staff.";
+        if (!(shop.getBuyPrice() > 0) && !(shop.getSellPrice() > 0)) return "Both trade directions are disabled.";
+        if (shop.getLocation() == null || !shop.getLocation().isWorldLoaded()) return "The shop world is unavailable.";
+        if (!Config.storefrontGlobalLocationScope && !plugin.hasWorldGuard())
+            return "WorldGuard is unavailable. Contact staff.";
+        if (!scopeResolver.includes(shop.getLocation())) return "Outside the public marketplace or region unavailable.";
+        if (plugin.getShopDatabase().isShopHeld(shop.getID())) return "A trade needs staff review.";
+        if (coverage.excluded(shop.getID())) return "Beyond the 20,000-shop catalogue limit. Contact staff.";
+        var row = entriesById.get().get(shop.getID());
+        if (row == null || !matchesAuthoritativeEntry(shop, row) || !row.location().equals(shop.getLocation()))
+            return "Listing not indexed yet. Refresh after the next catalogue update.";
+        return null;
+    }
+
     public boolean isRefreshing() {
         return refreshing.get();
     }
@@ -182,6 +221,11 @@ public final class RuntimePublicCatalogueService {
         return java.util.Optional.ofNullable(profiles.get().get(ownerId));
     }
 
+    /** Server-thread revision for rejecting exports spanning different moderation decisions. */
+    public long profileRevision() {
+        return profileRevision;
+    }
+
     public void applyProfileUpdate(StorefrontProfile profile) {
         java.util.Objects.requireNonNull(profile, "profile");
         if (!plugin.getServer().isPrimaryThread()) {
@@ -191,6 +235,7 @@ public final class RuntimePublicCatalogueService {
         }
         final Map<UUID, StorefrontProfile> updatedProfiles =
                 new java.util.HashMap<>(profiles.get());
+        profileRevision++;
         updatedProfiles.put(profile.ownerId(), profile);
         profiles.set(Map.copyOf(updatedProfiles));
         if (profile.suspended()) {
@@ -207,11 +252,42 @@ public final class RuntimePublicCatalogueService {
         if (material == null) {
             return List.of();
         }
-        return customerBuyIndex.get().getOrDefault(material, List.of());
+        return materialIndex.get().getOrDefault(material, List.of()).stream()
+                .filter(row -> PublicCatalogueEligibility.isEligible(row.candidate())).toList();
     }
 
     public List<ResolvedMaterial> suggestMaterials(String input, int limit) {
-        return materialSuggestions.get().suggest(input, limit);
+        return suggestMaterials(input, limit, false);
+    }
+
+    public List<ResolvedMaterial> suggestMaterials(String input, int limit, boolean selling) {
+        return (selling ? sellSuggestions : materialSuggestions).get().suggest(input, limit);
+    }
+
+    /** Filter and inspect in the same bounded batches, including broad category searches. */
+    public void search(ShopSearchRequest request, ItemStack sample,
+                       Consumer<List<RuntimeCatalogueListing>> completion) {
+        if (request.held() && sample == null) {
+            completion.accept(List.of());
+            return;
+        }
+        ItemStack held = request.held() ? sample.clone() : null;
+        Material type = held != null ? held.getType() : request.material() == null ? null : request.material().material();
+        var rows = type == null ? entries.get() : materialIndex.get().getOrDefault(type, List.of());
+        inspectAll(rows, row -> row.matches(request, held), completion);
+    }
+
+    /** A cached id alone cannot authorize an old owner, product, price or private location. */
+    public boolean isCurrentListing(RuntimeCatalogueEntry entry) {
+        if (!ready || plugin.getShopDatabase().isShopHeld(entry.shopId())
+                || !entry.equals(entriesById.get().get(entry.shopId()))
+                || profile(entry.ownerId()).map(StorefrontProfile::suspended).orElse(false)) return false;
+        Location location = entry.location();
+        return location.isWorldLoaded() && scopeResolver.includes(location);
+    }
+
+    public boolean isPublicMarketplaceListing(RuntimeCatalogueEntry entry) {
+        return isCurrentListing(entry) && scopeResolver.isMarketplace(entry.location());
     }
 
     public List<RuntimeCatalogueEntry> ownerEntries(UUID ownerId) {
@@ -229,7 +305,7 @@ public final class RuntimePublicCatalogueService {
         if (!plugin.getServer().isPrimaryThread()) {
             throw new IllegalStateException("Catalogue stock must be inspected on the server thread");
         }
-        if (!entriesById.get().containsKey(entry.shopId())) {
+        if (!isCurrentListing(entry)) {
             return unavailable(entry);
         }
         final Location location = entry.location();
@@ -257,17 +333,21 @@ public final class RuntimePublicCatalogueService {
             return unavailable(entry);
         }
 
-        final List<ItemStack> contents = java.util.Arrays.asList(
-                container.getInventory().getStorageContents());
+        final var inventory = container.getInventory();
+        final ItemStack product = entry.productTemplate();
+        if (!Utils.acceptsProduct(inventory, product)) {
+            return unavailable(entry);
+        }
+        final List<ItemStack> contents = java.util.Arrays.asList(inventory.getStorageContents());
         return new RuntimeCatalogueListing(
                 entry,
                 ListingAvailabilityCalculator.inspect(
-                        entry.productTemplate(),
+                        product,
                         entry.bundleAmount(),
                         contents,
                         Utils::isItemSimilar),
                 ListingCapacityCalculator.inspect(
-                        entry.productTemplate(),
+                        product,
                         entry.bundleAmount(),
                         contents,
                         Utils::isItemSimilar));
@@ -277,9 +357,14 @@ public final class RuntimePublicCatalogueService {
             List<RuntimeCatalogueEntry> source,
             Consumer<List<RuntimeCatalogueListing>> completion
     ) {
+        inspectAll(source, ignored -> true, completion);
+    }
+
+    private void inspectAll(List<RuntimeCatalogueEntry> source, Predicate<RuntimeCatalogueEntry> include,
+                            Consumer<List<RuntimeCatalogueListing>> completion) {
         if (!plugin.getServer().isPrimaryThread()) {
             plugin.getServer().getScheduler().runTask(
-                    plugin, () -> inspectAll(source, completion));
+                    plugin, () -> inspectAll(source, include, completion));
             return;
         }
         final List<RuntimeCatalogueListing> result = new ArrayList<>(source.size());
@@ -293,7 +378,13 @@ public final class RuntimePublicCatalogueService {
                 while (index < source.size()
                         && processed < RECORDS_PER_TICK
                         && (processed == 0 || System.nanoTime() < deadline)) {
-                    result.add(inspect(source.get(index++)));
+                    var entry = source.get(index++);
+                    try {
+                        if (include.test(entry)) result.add(inspect(entry));
+                    } catch (RuntimeException badRow) {
+                        plugin.debug(badRow);
+                        result.add(unavailable(entry));
+                    }
                     processed++;
                 }
                 if (index >= source.size()) {
@@ -307,16 +398,15 @@ public final class RuntimePublicCatalogueService {
     private void buildSnapshot(
             List<ShopAuditRecord> records,
             Map<UUID, StorefrontProfile> resultProfiles,
-            long generation
+            long generation, long revision
     ) {
         final Set<UUID> suspendedOwners = resultProfiles.values().stream()
                 .filter(StorefrontProfile::suspended)
                 .map(StorefrontProfile::ownerId)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
-        final List<ShopAuditRecord> bounded = records.stream()
-                .sorted(Comparator.comparingLong(ShopAuditRecord::rowNumber))
-                .limit(MAX_RECORDS)
-                .toList();
+        // Database.queryShopAuditRecords returns immutable rows in ascending id order.
+        final CatalogueCoverage nextCoverage = CatalogueCoverage.from(records, MAX_RECORDS);
+        final List<ShopAuditRecord> bounded = List.copyOf(records.subList(0, Math.min(MAX_RECORDS, records.size())));
         final List<RuntimeCatalogueEntry> built = new ArrayList<>(bounded.size());
         new BukkitRunnable() {
             private int index;
@@ -339,8 +429,16 @@ public final class RuntimePublicCatalogueService {
                     }
                     if (index >= bounded.size()) {
                         cancel();
+                        // A moderation edit may have arrived after the asynchronous profile read.
+                        if (revision != profileRevision) {
+                            refreshing.set(false);
+                            requestRefresh();
+                            return;
+                        }
                         publishEntries(built);
+                        if (!profiles.get().equals(resultProfiles)) profileRevision++;
                         profiles.set(Map.copyOf(resultProfiles));
+                        coverage = nextCoverage;
                         refreshedAt = System.currentTimeMillis();
                         ready = true;
                         refreshing.set(false);
@@ -428,12 +526,13 @@ public final class RuntimePublicCatalogueService {
         final List<RuntimeCatalogueEntry> immutableEntries = List.copyOf(source);
         final Map<Material, List<RuntimeCatalogueEntry>> mutableIndex =
                 new java.util.EnumMap<>(Material.class);
+        Set<Material> buy = java.util.EnumSet.noneOf(Material.class);
+        Set<Material> sell = java.util.EnumSet.noneOf(Material.class);
         for (RuntimeCatalogueEntry entry : immutableEntries) {
-            if (PublicCatalogueEligibility.isEligible(entry.candidate())) {
-                mutableIndex.computeIfAbsent(
-                        entry.productTemplate().getType(), ignored -> new ArrayList<>())
-                        .add(entry);
-            }
+            if (PublicCatalogueEligibility.isEligible(entry.candidate())) buy.add(entry.material());
+            if (PublicCatalogueEligibility.isEligible(entry.candidate(), ShopSearchRequest.Direction.SELL))
+                sell.add(entry.material());
+            mutableIndex.computeIfAbsent(entry.material(), ignored -> new ArrayList<>()).add(entry);
         }
         final Map<Material, List<RuntimeCatalogueEntry>> immutableIndex =
                 new java.util.EnumMap<>(Material.class);
@@ -444,9 +543,9 @@ public final class RuntimePublicCatalogueService {
 
         entries.set(immutableEntries);
         entriesById.set(Map.copyOf(immutableById));
-        customerBuyIndex.set(Map.copyOf(immutableIndex));
-        materialSuggestions.set(MaterialSuggestionIndex.fromMaterials(
-                immutableIndex.keySet()));
+        materialIndex.set(Map.copyOf(immutableIndex));
+        materialSuggestions.set(MaterialSuggestionIndex.fromMaterials(buy));
+        sellSuggestions.set(MaterialSuggestionIndex.fromMaterials(sell));
     }
 
     private boolean isCurrent(long generation) {

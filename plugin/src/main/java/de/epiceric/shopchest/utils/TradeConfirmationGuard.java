@@ -18,7 +18,8 @@ import java.util.function.LongSupplier;
  */
 public final class TradeConfirmationGuard<S, P> {
 
-    static final long DEFAULT_TTL_NANOS = TimeUnit.SECONDS.toNanos(60);
+    public static final long DEFAULT_TTL_SECONDS = 60;
+    static final long DEFAULT_TTL_NANOS = TimeUnit.SECONDS.toNanos(DEFAULT_TTL_SECONDS);
 
     public enum Direction {
         BUY,

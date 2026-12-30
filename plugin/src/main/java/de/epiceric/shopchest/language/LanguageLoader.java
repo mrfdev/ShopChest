@@ -1,7 +1,10 @@
 package de.epiceric.shopchest.language;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.logging.Logger;
 
@@ -56,9 +59,22 @@ public class LanguageLoader {
             throw new RuntimeException(e);
         }
         final Map<String, String> storedMessages = languageConfigurationLoader.getTranslations(messagesFile, logger);
-        final MessageRegistryLoader messageRegistryLoader = new MessageRegistryLoader(storedMessages);
+        final MessageRegistryLoader messageRegistryLoader = new MessageRegistryLoader(
+                storedMessages, localizedDefaults(messageResourcePath));
         final String[] messages = messageRegistryLoader.getMessages();
         return new MessageRegistry(messages, p -> shopChestPlugin.getEconomy().format(p));
+    }
+
+    private Map<String, String> localizedDefaults(String path) {
+        if (DEFAULT_LOCALE.equals(locale)) return Map.of();
+        try (var stream = shopChestPlugin.getResource(path)) {
+            if (stream == null) return Map.of();
+            var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+            return languageConfigurationLoader.getTranslations(reader.lines().toList(), logger);
+        } catch (IOException | java.io.UncheckedIOException failure) {
+            logger.warning("Cannot load bundled " + locale + " messages. Using English for missing keys.");
+            return Map.of();
+        }
     }
 
     @NotNull

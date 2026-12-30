@@ -53,6 +53,19 @@ class ShopCommandTabCompletionTest {
     }
 
     @Test
+    void offersSearchDirectionsAndContextualFiltersWithoutInventingHeldFilters() {
+        assertEquals(List.of("sell"), ShopTabCompleter.searchOptions(new String[]{"search", "Se"}));
+        assertEquals(List.of("category:potions"), ShopTabCompleter.searchOptions(
+                new String[]{"search", "sell", "category:p"}));
+        assertEquals(List.of(), ShopTabCompleter.searchOptions(new String[]{"search", "buy", "held", ""}));
+        assertEquals(List.of(), ShopTabCompleter.searchOptions(new String[]{"search", "potion", "dura"}));
+        assertEquals(List.of("duration:60"), ShopTabCompleter.searchOptions(
+                new String[]{"search", "potion", "effect:speed", "dura"}));
+        assertEquals(List.of(), ShopTabCompleter.searchOptions(
+                new String[]{"search", "enchanted_book", "enchant:mending", "ench"}));
+    }
+
+    @Test
     void separatesProfileActionsFromShopOwnerNames() {
         final List<String> profileActions =
                 ShopTabCompleter.profileSubcommandCompletions("");

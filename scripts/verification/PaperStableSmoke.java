@@ -6,6 +6,9 @@ import de.epiceric.shopchest.shop.ShopProduct;
 import de.epiceric.shopchest.storefront.StorefrontDisplay;
 import de.epiceric.shopchest.storefront.StorefrontProfile;
 import de.epiceric.shopchest.utils.Callback;
+import de.epiceric.shopchest.utils.ItemUtils;
+import de.epiceric.shopchest.sql.TradeReceipt;
+import de.epiceric.shopchest.trade.TradeSettlement;
 import de.epiceric.shopchest.utils.Utils;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.text.Component;
@@ -51,6 +54,23 @@ public final class PaperStableSmoke extends JavaPlugin {
                 require(args.length == 1, "seed, verify or showcase argument required");
                 world = Bukkit.getWorlds().getFirst();
                 world.setChunkForceLoaded(0, 0, true);
+                if (args[0].equals("bulk")) {
+                    require(Bukkit.getOnlinePlayers().isEmpty() && world.getName().equals("stable-fixture"), "Disposable shops only");
+                    var owner = Bukkit.getOfflinePlayer(new UUID(97, 7));
+                    Location at = new Location(world, 12, 100, 8);
+                    at.getBlock().setType(Material.BARREL, false);
+                    Shop disposable = new Shop(shops, owner, new ShopProduct(product()), at, 5, 2, Shop.ShopType.NORMAL);
+                    require(disposable.create(true), "Create temporary removal fixture");
+                    shops.getShopUtils().addShop(disposable, true, callback(id -> {
+                        require(id > 0 && disposable.hasId(), "Persisted temporary removal fixture");
+                        getLogger().info("BULK_FIXTURE_READY");
+                    }));
+                    return;
+                }
+                if (args[0].equals("hold") || args[0].equals("recover")) {
+                    journal(args[0].equals("hold"));
+                    return;
+                }
                 metadata();
                 if (args[0].equals("seed")) seed(0);
                 else if (args[0].equals("verify")) verify(0);
@@ -59,6 +79,38 @@ public final class PaperStableSmoke extends JavaPlugin {
             });
             return true;
         });
+    }
+
+    private void journal(boolean beforeRestart) {
+        require(Bukkit.getOnlinePlayers().isEmpty() && world.getName().equals("stable-fixture"), "Disposable journal only");
+        var db = shops.getShopDatabase();
+        Shop held = shops.getShopUtils().getShop(location(0));
+        require(held != null && held.hasId(), "Loaded shop for the interruption fixture");
+        var ticket = new TradeReceipt(new UUID(97, 1), held.getID(), new UUID(97, 2), ".smoke",
+                OWNERS.getFirst(), "vendor", false, world.getName(), 4, 100, 4,
+                TradeReceipt.Action.BUY, 1, 5, "test container", Utils.encode(product()), false);
+        db.reserveTrade(ticket, callback(accepted -> {
+            require(accepted == beforeRestart, "Pending UUID cannot be replayed after restart");
+            require(db.isShopHeld(ticket.shopId()) && shops.isShopBusy(held),
+                    "The active shop guard includes durable holds");
+            if (beforeRestart) {
+                // Intentionally skip all Vault and inventory operations and stop with the hold in place.
+                getLogger().info("TRADE_HOLD_PASS");
+                return;
+            }
+            var conflicting = new TradeReceipt(UUID.randomUUID(), held.getID(), new UUID(97, 4), "newBuyer",
+                    new UUID(97, 5), "newOwner", false, world.getName(), 1, 100, 1,
+                    TradeReceipt.Action.BUY, 1, 5, "test", ticket.product(), false);
+            db.reserveTrade(conflicting, callback(second -> {
+                require(!second, "New UUID cannot reuse the held shop");
+                db.finishTrade(ticket, new TradeSettlement.Result(TradeSettlement.Status.FAILED, "no-effects-fixture"),
+                        callback(ignored -> {
+                            require(!db.isShopHeld(ticket.shopId()) && !shops.isShopBusy(held),
+                                    "Known no-effect hold cleared in memory");
+                            getLogger().info("TRADE_RECOVERY_PASS");
+                        }));
+            }));
+        }));
     }
 
     private ItemStack product() {
@@ -84,6 +136,7 @@ public final class PaperStableSmoke extends JavaPlugin {
 
     private void metadata() {
         require(Bukkit.isPrimaryThread(), "Item and world checks run on server thread");
+        newMaterials();
         ItemStack original = product();
         ItemStackBinaryCodec codec = new ItemStackBinaryCodec();
         require(original.equals(codec.decode(codec.encode(original))), "Binary nested item round trip");
@@ -102,6 +155,36 @@ public final class PaperStableSmoke extends JavaPlugin {
         boolean rejected = false;
         try { codec.decode("paper-item-v1:!"); } catch (IllegalArgumentException expected) { rejected = true; }
         require(rejected, "Corrupt persistence payload rejected");
+    }
+
+    private void newMaterials() {
+        var introduced = List.of(Material.BRITTLE_ICE, Material.CALCITE_PILLAR, Material.CALCITE_SLAB,
+                Material.CALCITE_STAIRS, Material.CALCITE_WALL, Material.CHISELED_PACKED_ICE,
+                Material.CHISELED_SOULSHALE, Material.FROSTBITE_SPAWN_EGG, Material.ICE_BALL,
+                Material.ICE_CRYSTAL, Material.ICICLE, Material.MUSIC_DISC_FLURRY, Material.PACKED_ICE_BRICKS,
+                Material.PACKED_ICE_BRICK_SLAB, Material.PACKED_ICE_BRICK_STAIRS, Material.PACKED_ICE_BRICK_WALL,
+                Material.POLISHED_CALCITE, Material.POLISHED_CALCITE_BRICKS, Material.POLISHED_CALCITE_BRICK_SLAB,
+                Material.POLISHED_CALCITE_BRICK_STAIRS, Material.POLISHED_CALCITE_BRICK_WALL,
+                Material.POLISHED_CALCITE_SLAB, Material.POLISHED_CALCITE_STAIRS, Material.POLISHED_CALCITE_WALL,
+                Material.SNOW_BRICKS, Material.SNOW_BRICK_SLAB, Material.SNOW_BRICK_STAIRS, Material.SNOW_BRICK_WALL);
+        for (Material material : introduced) {
+            ItemStack item = ItemUtils.getItemStack(material.getKey().toString());
+            require(item != null && item.equals(ItemUtils.getItemStack(material.name())), "Material key " + material);
+            item.editMeta(meta -> meta.getPersistentDataContainer().set(
+                    new NamespacedKey("foreign_plugin", "custom"), PersistentDataType.STRING, "kept"));
+            require(item.equals(Utils.decode(Utils.encode(item))), "New material persistence " + material);
+            var offer = new ShopProduct(item, 2);
+            var inventory = Bukkit.createInventory(null, 9);
+            inventory.setItem(1, item);
+            inventory.setItem(2, ItemStack.of(material));
+            require(Utils.getAmount(inventory, offer.getItemStack()) == 1, "Exact stock match " + material);
+            require(!offer.getLocalizedName().isBlank(), "Product name " + material);
+        }
+        require(ItemUtils.getItemStack("DIAMOND_PICKAXE:2") != null, "Legacy damage format");
+        for (String invalid : List.of("ICE_BALL:", "AIR", "custom:ice_ball", "ICICLE:no", "UNKNOWN", "ICE_BALL:-2")) {
+            require(ItemUtils.getItemStack(invalid) == null, "Invalid material rejected " + invalid);
+        }
+        getLogger().info("MATERIALS_PASS count=" + introduced.size());
     }
 
     private Location location(int index) { return new Location(world, 4 + index * 4, 100, 4); }

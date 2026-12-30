@@ -88,7 +88,7 @@ class AdvertisingLifecyclePolicyTest {
     }
 
     @Test
-    void aRequestReservedBeforePassExpiryMayBroadcastAfterExpiry() {
+    void aQueuedRequestCannotBroadcastAtOrAfterThePassDeadline() {
         AdvertisingPass pass = policy.issuePass(UUID.randomUUID(), UUID.randomUUID(), START);
         final Instant firstBroadcastAt = START.plusSeconds(6 * 86_400L + 43_200L);
         AdvertisementTransition first = policy.submit(pass, UUID.randomUUID(), firstBroadcastAt);
@@ -99,16 +99,27 @@ class AdvertisingLifecyclePolicyTest {
                 first.pass(), UUID.randomUUID(), submittedBeforeExpiry);
         assertEquals(firstBroadcastAt.plusSeconds(86_400), queued.request().eligibleAt());
 
-        final AdvertisementTransition delivered = policy.broadcast(
-                queued.pass(), queued.request(), queued.request().eligibleAt());
-        assertEquals(AdvertisementRequestStatus.BROADCAST, delivered.request().status());
-        assertEquals(2, delivered.pass().broadcastsUsed());
-
         final AdvertisingPolicyException expired = assertThrows(
                 AdvertisingPolicyException.class,
-                () -> policy.submit(
-                        delivered.pass(), UUID.randomUUID(), delivered.pass().expiresAt()));
+                () -> policy.broadcast(queued.pass(), queued.request(), queued.request().eligibleAt()));
         assertEquals(AdvertisingPolicyException.Reason.PASS_NOT_ACTIVE, expired.reason());
+        assertEquals(1, queued.pass().broadcastsUsed());
+        assertEquals(AdvertisingPolicyException.Reason.PASS_NOT_ACTIVE, assertThrows(
+                AdvertisingPolicyException.class,
+                () -> policy.broadcast(queued.pass(), queued.request(), queued.pass().expiresAt())).reason());
+    }
+
+    @Test
+    void creditRenewalKeepsCooldownFromThePreviousWindow() {
+        Instant renewal = START.plusSeconds(7 * 86_400L);
+        AdvertisingPass renewed = new AdvertisingPass(UUID.randomUUID(), UUID.randomUUID(),
+                renewal, renewal.plusSeconds(7 * 86_400L), 2, 0, java.time.Duration.ofHours(24),
+                renewal.minusSeconds(3600), null);
+        AdvertisementTransition queued = policy.submit(renewed, UUID.randomUUID(), renewal);
+        assertEquals(renewal.plusSeconds(23 * 3600L), queued.request().eligibleAt());
+        assertEquals(AdvertisingPolicyException.Reason.OWNER_COOLDOWN, assertThrows(
+                AdvertisingPolicyException.class,
+                () -> policy.broadcast(queued.pass(), queued.request(), renewal)).reason());
     }
 
     @Test

@@ -5,7 +5,7 @@ main: de.epiceric.shopchest.ShopChest
 version: ${version}
 author: EpicEric
 description: Create persistent container shops, searchable storefronts, and player advertisements.
-softdepend: [CMI, 1MB-CMIAPI-AutoSell, 1MB-Lib-AutoSell, WorldGuard, Towny, AuthMe, PlotSquared, uSkyBlock, ASkyBlock, IslandWorld, GriefPrevention, AreaShop, Multiverse-Core, MultiWorld, BentoBox]
+softdepend: [CMI, 1MB-CMIAPI-AutoSell, 1MB-Lib-AutoSell, Bolt, WorldGuard, Towny, AuthMe, PlotSquared, uSkyBlock, ASkyBlock, IslandWorld, GriefPrevention, AreaShop, Multiverse-Core, MultiWorld, BentoBox]
 depend: [Vault]
 api-version: '${paperVersion}'
 
@@ -94,11 +94,19 @@ permissions:
     default: op
     children:
       shopchest.admin.list: true
+      shopchest.admin.recent: true
+      shopchest.admin.trade: true
       shopchest.admin.audit: true
       shopchest.admin.debug: true
       shopchest.admin.storefront: true
       shopchest.admin.advertise: true
       shopchest.admin.export: true
+  shopchest.admin.recent:
+    description: Allows private read-only history from another player's perspective.
+    default: op
+  shopchest.admin.trade:
+    description: Allows private read-only receipt and hold lookup by reference.
+    default: op
   shopchest.admin.list:
     description: Allows listing another player's shops and teleporting to them.
     default: op
@@ -124,7 +132,7 @@ permissions:
     description: Allows creating and viewing public profiles and one persistent Storefront Display.
     default: true
   shopchest.search:
-    description: Allows searching public customer-buy shop listings.
+    description: Allows searching public offers to buy or sell by material, held item and category.
     default: true
   shopchest.advertise:
     description: Allows buying an advertising pass and queuing a storefront advertisement.

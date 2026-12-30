@@ -20,11 +20,13 @@ Defaults below come from `plugin.yml`. `true` means all players, and `op` means 
 | `shopchest.extend.other` | `op` | Extends another player's shop into a double chest. |
 | `shopchest.extend.protected` | `op` | Extends a shop into a protected location. |
 | `shopchest.external.bypass` | `op` | Bypasses an integrated plot, region, island, or claim denial when using a shop. |
-| `shopchest.recent` | `true` | Uses `/shops recent` to view the player's own recorded transaction history. |
+| `shopchest.recent` | `true` | Views personal and per-shop history and financial totals in the owner dashboard. Shop health remains available without this node. |
 | `shopchest.profile` | `true` | Creates, edits, and views public Storefront Profiles, scoped shop pages, Featured Listings, and the player's one Storefront Display. |
-| `shopchest.search` | `true` | Searches normal player offers by exact base material, including visibly marked unloaded shops with unchecked stock. |
+| `shopchest.search` | `true` | Finds scoped buy and sell offers by exact material, held item, category and filters. |
 | `shopchest.advertise` | `true` | Purchases an Advertising Pass with exact captured tokens and previews, queues, checks, or cancels the player's storefront advertisement. |
 | `shopchest.admin` | `op` | Parent permission for ShopChest administration commands. |
+| `shopchest.admin.recent` | `op` | Reads another player's recorded transactions from their perspective. Includes private shop locations in hover details. |
+| `shopchest.admin.trade` | `op` | Reads receipt state, stage, timestamps and hold identifiers. Grants no recovery actions. |
 | `shopchest.admin.list` | `op` | Lists another player's registered shops and allows in-game staff to teleport to a listed shop. |
 | `shopchest.admin.audit` | `op` | Runs the read-only persisted-shop maintenance audit without loading chunks. Output includes owner UUIDs, world names, and exact coordinates. |
 | `shopchest.admin.debug` | `op` | Uses `/shops debug` for the copyable support report and command, permission, and internal-placeholder catalogs. |
@@ -54,7 +56,7 @@ complete resulting shop. Editing an owned admin shop additionally requires
 `shopchest.create.admin`; there is no permission to edit another player's shop.
 The command never changes ownership or shop type.
 
-No permission is required for `/shops`, `/shops info`, `/shops limits`,
+No permission is required for `/shops`, `/shops menu`, `/shops info`, `/shops limits`,
 `/shops list`, `/shops inspect`, or removing a player's own normal shop.
 Editing is the exception described above. `shopchest.recent`,
 `shopchest.profile`, `shopchest.search`, and `shopchest.advertise` are granted

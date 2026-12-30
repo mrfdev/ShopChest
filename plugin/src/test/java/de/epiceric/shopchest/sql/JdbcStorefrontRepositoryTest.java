@@ -15,6 +15,34 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JdbcStorefrontRepositoryTest {
+    @Test
+    void comparesFeaturedOrderAndRechecksNormalShopAndOwnerBeforePromoting() throws Exception {
+        UUID owner = UUID.randomUUID();
+        try (var db = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            JdbcStorefrontRepository.initialize(db, "sc_");
+            var original = List.of(7, 9, 3);
+            var promoted = de.epiceric.shopchest.storefront.FeaturedListingChoices.primary(original, 3);
+            assertEquals(List.of(3, 7, 9), promoted);
+            assertThrows(IllegalArgumentException.class, () ->
+                    de.epiceric.shopchest.storefront.FeaturedListingChoices.primary(original, 1));
+            JdbcStorefrontRepository.replaceFeatured(db, "sc_", owner, original);
+            db.createStatement().executeUpdate("CREATE TABLE sc_shops (id INTEGER PRIMARY KEY, vendor TEXT,"
+                    + "shoptype TEXT,amount INTEGER,buyprice REAL)");
+            try (var ps = db.prepareStatement("INSERT INTO sc_shops VALUES(3,?,'NORMAL',2,5)")) {
+                ps.setString(1, owner.toString());
+                ps.executeUpdate();
+            }
+            assertTrue(JdbcStorefrontRepository.replaceFeaturedIfCurrent(db, "sc_", owner, original, promoted, 3));
+            assertFalse(JdbcStorefrontRepository.replaceFeaturedIfCurrent(db, "sc_", owner, original, List.of(), null));
+            db.createStatement().executeUpdate("UPDATE sc_shops SET buyprice=0");
+            assertFalse(JdbcStorefrontRepository.replaceFeaturedIfCurrent(db, "sc_", owner, promoted, original, 3));
+            db.createStatement().executeUpdate("UPDATE sc_shops SET buyprice=1, vendor='someone_else'");
+            assertFalse(JdbcStorefrontRepository.replaceFeaturedIfCurrent(db, "sc_", owner, promoted, original, 3));
+            assertEquals(promoted, JdbcStorefrontRepository.findFeatured(db, "sc_", owner));
+            assertTrue(db.getAutoCommit());
+        }
+    }
+
 
     private static final UUID WORLD =
             UUID.fromString("00000000-0000-0000-0000-000000000026");

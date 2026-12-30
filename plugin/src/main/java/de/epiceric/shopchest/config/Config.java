@@ -10,16 +10,20 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.inventory.ItemStack;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 public class Config {
 
+    static final int MAXIMUM_HOLOGRAM_DISTANCE = 256;
     static final float DEFAULT_HOLOGRAM_TEXT_SCALE = 0.5f;
     static final float MINIMUM_HOLOGRAM_TEXT_SCALE = 0.5f;
     static final float MAXIMUM_HOLOGRAM_TEXT_SCALE = 1.25f;
@@ -228,6 +232,10 @@ public class Config {
      * Whether buys and sells should be logged in the database
      **/
     public static boolean enableEconomyLog;
+    public static int ownerStatisticsDays = 7;
+    public static boolean lowStockReminders;
+    public static int lowStockBundles = 2;
+    public static int lowStockCooldownMinutes = 60;
 
     /**
      * Whether WorldGuard integration should be enabled
@@ -498,7 +506,8 @@ public class Config {
     public static int advertisingPollSeconds;
     public static String advertisingSound;
 
-    private ShopChest plugin;
+    private final ShopChest plugin;
+    private boolean saving;
 
     public Config(ShopChest plugin) {
         this.plugin = plugin;
@@ -509,128 +518,81 @@ public class Config {
         reload(true, true, true);
     }
 
-    /**
-     * <p>Set a configuration value</p>
-     * <i>Config is automatically reloaded</i>
-     *
-     * @param property Property to change
-     * @param value    Value to set
-     */
+    /** Compatibility entry points. Writes complete asynchronously, like staff commands. */
     public void set(String property, String value) {
-        boolean langChange = (property.equalsIgnoreCase("language-file"));
-        try {
-            int intValue = Integer.parseInt(value);
-            plugin.getConfig().set(property, intValue);
-
-            plugin.saveConfig();
-            reload(false, langChange, false);
-
-            return;
-        } catch (NumberFormatException e) { /* Value not an integer */ }
-
-        try {
-            double doubleValue = Double.parseDouble(value);
-            plugin.getConfig().set(property, doubleValue);
-
-            plugin.saveConfig();
-            reload(false, langChange, false);
-
-            return;
-        } catch (NumberFormatException e) { /* Value not a double */ }
-
-        if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false")) {
-            boolean boolValue = Boolean.parseBoolean(value);
-            plugin.getConfig().set(property, boolValue);
-        } else {
-            plugin.getConfig().set(property, value);
-        }
-
-        plugin.saveConfig();
-
-        reload(false, langChange, false);
+        submit("set", property, value);
     }
 
-    /**
-     * Add a value to a list in the config.yml.
-     * If the list does not exist, a new list with the given value will be created
-     *
-     * @param property Location of the list
-     * @param value    Value to add
-     */
     public void add(String property, String value) {
-        List<Object> list = new ArrayList<>(plugin.getConfig().getList(property, new ArrayList<>()));
-
-        try {
-            int intValue = Integer.parseInt(value);
-            list.add(intValue);
-
-            plugin.getConfig().set(property, list);
-            plugin.saveConfig();
-            reload(false, false, false);
-
-            return;
-        } catch (NumberFormatException e) { /* Value not an integer */ }
-
-        try {
-            double doubleValue = Double.parseDouble(value);
-            list.add(doubleValue);
-
-            plugin.getConfig().set(property, list);
-            plugin.saveConfig();
-            reload(false, false, false);
-
-            return;
-        } catch (NumberFormatException e) { /* Value not a double */ }
-
-        if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false")) {
-            boolean boolValue = Boolean.parseBoolean(value);
-            list.add(boolValue);
-        } else {
-            list.add(value);
-        }
-
-        plugin.getConfig().set(property, list);
-        plugin.saveConfig();
-
-        reload(false, false, false);
+        submit("add", property, value);
     }
 
     public void remove(String property, String value) {
-        List<Object> list = new ArrayList<>(plugin.getConfig().getList(property, new ArrayList<>()));
+        submit("remove", property, value);
+    }
 
-        try {
-            int intValue = Integer.parseInt(value);
-            list.remove(intValue);
-
-            plugin.getConfig().set(property, list);
-            plugin.saveConfig();
-            reload(false, false, false);
-
+    private void submit(String action, String property, String value) {
+        if (!plugin.getServer().isPrimaryThread()) {
+            plugin.getServer().getScheduler().runTask(plugin, () -> submit(action, property, value));
             return;
-        } catch (NumberFormatException e) { /* Value not an integer */ }
-
-        try {
-            double doubleValue = Double.parseDouble(value);
-            list.remove(doubleValue);
-
-            plugin.getConfig().set(property, list);
-            plugin.saveConfig();
-            reload(false, false, false);
-
-            return;
-        } catch (NumberFormatException e) { /* Value not a double */ }
-
-        if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false")) {
-            boolean boolValue = Boolean.parseBoolean(value);
-            list.remove(boolValue);
-        } else {
-            list.remove(value);
         }
+        edit(action, property, value, saved -> {
+            switch (saved.activation()) {
+                case LIVE -> { }
+                case RELOAD -> plugin.getLogger().info("Setting saved. Reload ShopChest to apply.");
+                case RESTART -> plugin.getLogger().info("Setting saved. Restart the server to apply.");
+            }
+        }, error -> plugin.getLogger().warning("No change saved. " + error));
+    }
 
-        plugin.getConfig().set(property, list);
-        plugin.saveConfig();
+    public boolean isSaving() {
+        return saving;
+    }
 
-        reload(false, false, false);
+    /** Serialize staff edits and only publish a change after the disk write succeeds. */
+    public void edit(String action, String property, String input,
+                     Consumer<ConfigEdit> success, Consumer<String> failure) {
+        if (saving) {
+            failure.accept("Another setting is being saved. Wait for it to finish and try again.");
+            return;
+        }
+        final var active = plugin.getConfig();
+        final ConfigEdit edit;
+        try {
+            edit = ConfigEdit.prepare(active, action, property, input);
+        } catch (IllegalArgumentException invalid) {
+            failure.accept(invalid.getMessage());
+            return;
+        }
+        final String expected = active.saveToString();
+        final var file = plugin.getDataFolder().toPath().resolve("config.yml");
+        final var scheduler = plugin.getServer().getScheduler();
+        saving = true;
+        scheduler.runTaskAsynchronously(plugin, () -> {
+            String error = null;
+            try {
+                if (!ConfigFileEdit.save(file, expected, edit)) {
+                    error = "config.yml changed outside ShopChest. Review it and reload before editing.";
+                }
+            } catch (IOException | InvalidConfigurationException | RuntimeException exception) {
+                // YAML parse errors can contain private values. Never relay their text.
+                error = "Could not save config.yml. Check the file syntax and folder permissions.";
+            }
+            final String result = error;
+            if (!plugin.isEnabled()) return;
+            scheduler.runTask(plugin, () -> {
+                saving = false;
+                if (result != null) {
+                    failure.accept(result);
+                    return;
+                }
+                active.set(edit.property(), edit.value());
+                if (edit.activation() == ConfigEdit.Activation.LIVE) {
+                    applyValues(false, false);
+                }
+                success.accept(edit);
+            });
+        });
     }
 
     /**
@@ -640,25 +602,43 @@ public class Config {
      * @param showMessages Whether console (error) messages should be shown
      */
     public void reload(boolean firstLoad, boolean langReload, boolean showMessages) {
-        final boolean previousConfirmShopping = confirmShopping;
         plugin.reloadConfig();
+        applyValues(firstLoad, langReload);
+    }
 
+    private void applyValues(boolean firstLoad, boolean langReload) {
+        // Keep registered command, flags, hooks and debug writer aligned until restart.
+        if (firstLoad) {
+            wgAllowCreateShopDefault = plugin.getConfig().getBoolean("worldguard-default-flag-values.create-shop");
+            wgAllowUseAdminShopDefault = plugin.getConfig().getBoolean("worldguard-default-flag-values.use-admin-shop");
+            wgAllowUseShopDefault = plugin.getConfig().getBoolean("worldguard-default-flag-values.use-shop");
+            enableDebugLog = plugin.getConfig().getBoolean("enable-debug-log");
+            enableWorldGuardIntegration = plugin.getConfig().getBoolean("enable-worldguard-integration");
+            enableTownyIntegration = plugin.getConfig().getBoolean("enable-towny-integration");
+            enableAuthMeIntegration = plugin.getConfig().getBoolean("enable-authme-integration");
+            enablePlotsquaredIntegration = plugin.getConfig().getBoolean("enable-plotsquared-integration");
+            enableUSkyblockIntegration = plugin.getConfig().getBoolean("enable-uskyblock-integration");
+            enableASkyblockIntegration = plugin.getConfig().getBoolean("enable-askyblock-integration");
+            enableBentoBoxIntegration = plugin.getConfig().getBoolean("enable-bentobox-integration");
+            enableIslandWorldIntegration = plugin.getConfig().getBoolean("enable-islandworld-integration");
+            enableGriefPreventionIntegration = plugin.getConfig().getBoolean("enable-griefprevention-integration");
+            enableAreaShopIntegration = plugin.getConfig().getBoolean("enable-areashop-integration");
+            // Database implementations and table names are selected once at startup.
+            databaseMySqlPingInterval = plugin.getConfig().getInt("database.mysql.ping-interval");
+            databaseMySqlHost = plugin.getConfig().getString("database.mysql.hostname");
+            databaseMySqlPort = plugin.getConfig().getInt("database.mysql.port");
+            databaseMySqlDatabase = plugin.getConfig().getString("database.mysql.database");
+            databaseMySqlUsername = plugin.getConfig().getString("database.mysql.username");
+            databaseMySqlPassword = plugin.getConfig().getString("database.mysql.password");
+            databaseTablePrefix = plugin.getConfig().getString("database.table-prefix");
+            databaseType = Database.DatabaseType.valueOf(plugin.getConfig().getString("database.type"));
+            mainCommandName = plugin.getConfig().getString("main-command-name");
+        }
         shopInfoItem = ItemUtils.getItemStack(plugin.getConfig().getString("shop-info-item"));
-        wgAllowCreateShopDefault = plugin.getConfig().getBoolean("worldguard-default-flag-values.create-shop");
-        wgAllowUseAdminShopDefault = plugin.getConfig().getBoolean("worldguard-default-flag-values.use-admin-shop");
-        wgAllowUseShopDefault = plugin.getConfig().getBoolean("worldguard-default-flag-values.use-shop");
         townyShopPlotsResidents = plugin.getConfig().getStringList("towny-shop-plots.residents");
         townyShopPlotsMayor = plugin.getConfig().getStringList("towny-shop-plots.mayor");
         townyShopPlotsKing = plugin.getConfig().getStringList("towny-shop-plots.king");
         areashopRemoveShopEvents = plugin.getConfig().getStringList("areashop-remove-shops");
-        databaseMySqlPingInterval = plugin.getConfig().getInt("database.mysql.ping-interval");
-        databaseMySqlHost = plugin.getConfig().getString("database.mysql.hostname");
-        databaseMySqlPort = plugin.getConfig().getInt("database.mysql.port");
-        databaseMySqlDatabase = plugin.getConfig().getString("database.mysql.database");
-        databaseMySqlUsername = plugin.getConfig().getString("database.mysql.username");
-        databaseMySqlPassword = plugin.getConfig().getString("database.mysql.password");
-        databaseTablePrefix = plugin.getConfig().getString("database.table-prefix");
-        databaseType = Database.DatabaseType.valueOf(plugin.getConfig().getString("database.type"));
         minimumPrices = (plugin.getConfig().getConfigurationSection("minimum-prices") == null) ? new HashSet<String>() : plugin.getConfig().getConfigurationSection("minimum-prices").getKeys(true);
         maximumPrices = (plugin.getConfig().getConfigurationSection("maximum-prices") == null) ? new HashSet<String>() : plugin.getConfig().getConfigurationSection("maximum-prices").getKeys(true);
         allowDecimalsInPrice = plugin.getConfig().getBoolean("allow-decimals-in-price");
@@ -675,7 +655,7 @@ public class Config {
                 "cmi-worth-price-warning.low-multiplier", DEFAULT_CMI_WORTH_LOW_MULTIPLIER));
         cmiWorthHighMultiplier = normalizeCmiWorthHighMultiplier(plugin.getConfig().getDouble(
                 "cmi-worth-price-warning.high-multiplier", DEFAULT_CMI_WORTH_HIGH_MULTIPLIER));
-        confirmShopping = plugin.getConfig().getBoolean("confirm-shopping");
+        loadTradeControls(plugin, firstLoad);
         tradeInteractionCooldownMillis = normalizeTradeInteractionCooldownMillis(
                 plugin.getConfig().getInt(
                         "trade-interaction-cooldown-milliseconds",
@@ -689,25 +669,16 @@ public class Config {
         tradeFailureFeedback = getTradeFeedbackEffect(
                 "failure", FAILURE_SOUND, 0.35, 0.7, FAILURE_PARTICLE, 3);
         refundShopCreation = plugin.getConfig().getBoolean("refund-shop-creation");
-        enableDebugLog = plugin.getConfig().getBoolean("enable-debug-log");
         enableEconomyLog = plugin.getConfig().getBoolean("enable-economy-log");
-        cleanupEconomyLogDays = plugin.getConfig().getInt("cleanup-economy-log-days");
-        enableWorldGuardIntegration = plugin.getConfig().getBoolean("enable-worldguard-integration");
-        enableTownyIntegration = plugin.getConfig().getBoolean("enable-towny-integration");
-        enableAuthMeIntegration = plugin.getConfig().getBoolean("enable-authme-integration");
-        enablePlotsquaredIntegration = plugin.getConfig().getBoolean("enable-plotsquared-integration");
-        enableUSkyblockIntegration = plugin.getConfig().getBoolean("enable-uskyblock-integration");
-        enableASkyblockIntegration = plugin.getConfig().getBoolean("enable-askyblock-integration");
-        enableBentoBoxIntegration = plugin.getConfig().getBoolean("enable-bentobox-integration");
-        enableIslandWorldIntegration = plugin.getConfig().getBoolean("enable-islandworld-integration");
-        enableGriefPreventionIntegration = plugin.getConfig().getBoolean("enable-griefprevention-integration");
-        enableAreaShopIntegration = plugin.getConfig().getBoolean("enable-areashop-integration");
+        ownerStatisticsDays = clamp(plugin.getConfig().getInt("owner-dashboard.statistics-days", 7), 1, 30);
+        lowStockReminders = plugin.getConfig().getBoolean("owner-dashboard.low-stock-reminders", true);
+        lowStockBundles = clamp(plugin.getConfig().getInt("owner-dashboard.low-stock-bundles", 2), 0, 64);
+        lowStockCooldownMinutes = clamp(plugin.getConfig().getInt("owner-dashboard.cooldown-minutes", 60), 1, 1440);
         enableVendorMessages = plugin.getConfig().getBoolean("enable-vendor-messages");
         enableVendorBungeeMessages = plugin.getConfig().getBoolean("enable-vendor-bungee-messages");
         onlyShowShopsInSight = plugin.getConfig().getBoolean("only-show-shops-in-sight");
         appendPotionLevelToItemName = plugin.getConfig().getBoolean("append-potion-level-to-item-name");
         removeShopOnError = plugin.getConfig().getBoolean("remove-shop-on-error");
-        invertMouseButtons = plugin.getConfig().getBoolean("invert-mouse-buttons");
         hologramFixedBottom = plugin.getConfig().getBoolean("hologram-fixed-bottom");
         hologramLift = plugin.getConfig().getDouble("hologram-lift");
         hologramPanelWidth = clamp(plugin.getConfig().getInt("hologram-panel-width", 200), 40, 1024);
@@ -742,23 +713,11 @@ public class Config {
                 plugin.getConfig().getDouble(
                         "floating-icon-rotation-period-seconds",
                         DEFAULT_FLOATING_ICON_ROTATION_PERIOD_SECONDS));
-        maximalDistance = plugin.getConfig().getDouble("maximal-distance");
+        maximalDistance = normalizeHologramDistance(plugin.getConfig().getDouble("maximal-distance", 2));
         maximalItemDistance = plugin.getConfig().getDouble("maximal-item-distance");
         shopCreationPriceNormal = plugin.getConfig().getDouble("shop-creation-price.normal");
         shopCreationPriceAdmin = plugin.getConfig().getDouble("shop-creation-price.admin");
         defaultLimit = plugin.getConfig().getInt("shop-limits.default");
-        mainCommandName = plugin.getConfig().getString("main-command-name");
-        languageFile = plugin.getConfig().getString("language-file");
-        storefrontGlobalLocationScope = "GLOBAL".equalsIgnoreCase(plugin.getConfig().getString(
-                "storefront-discovery.location-scope", "MARKETPLACE"));
-        storefrontMarketplaceWorld = plugin.getConfig().getString(
-                "storefront-discovery.marketplace-world", "general");
-        storefrontMarketplaceRegion = plugin.getConfig().getString(
-                "storefront-discovery.marketplace-region", "shops");
-        storefrontSearchCooldownMillis = clamp(plugin.getConfig().getInt(
-                "storefront-discovery.search-cooldown-milliseconds", 1500), 0, 10_000);
-        storefrontSnapshotSeconds = clamp(plugin.getConfig().getInt(
-                "storefront-discovery.snapshot-seconds", 30), 5, 300);
         storefrontDisplayPanelWidth = normalizeStorefrontDisplayPanelWidth(
                 plugin.getConfig().getInt(
                         "storefront-display.panel.width",
@@ -825,27 +784,48 @@ public class Config {
                         "storefront-display.particles.count",
                         DEFAULT_STOREFRONT_DISPLAY_PARTICLE_COUNT));
         advertisingEnabled = plugin.getConfig().getBoolean("advertising.enabled", true);
-        advertisingTokenCost = clamp(plugin.getConfig().getInt("advertising.token-cost", 5), 1, 64);
-        advertisingPassDays = clamp(plugin.getConfig().getInt("advertising.pass-days", 7), 1, 90);
-        advertisingBroadcastsPerPass = clamp(plugin.getConfig().getInt(
-                "advertising.broadcasts-per-pass", 3), 1, 30);
-        advertisingOwnerCooldownHours = clamp(plugin.getConfig().getInt(
-                "advertising.owner-cooldown-hours", 24), 1, 168);
-        advertisingGlobalCooldownMinutes = clamp(plugin.getConfig().getInt(
-                "advertising.global-cooldown-minutes", 30), 1, 1_440);
-        advertisingMinimumOnlinePlayers = clamp(plugin.getConfig().getInt(
-                "advertising.minimum-online-players", 6), 1, 1_000);
-        advertisingRequestTtlHours = clamp(plugin.getConfig().getInt(
-                "advertising.request-ttl-hours", 48), 1, 168);
-        advertisingPollSeconds = clamp(plugin.getConfig().getInt(
-                "advertising.poll-seconds", 15), 5, 300);
-        advertisingSound = plugin.getConfig().getString(
-                "advertising.sound", "minecraft:block.amethyst_block.chime");
 
+        // Load these together with their language, catalogue, database and queue services.
         if (langReload) {
+            cleanupEconomyLogDays = plugin.getConfig().getInt("cleanup-economy-log-days");
+            languageFile = plugin.getConfig().getString("language-file");
+            storefrontGlobalLocationScope = "GLOBAL".equalsIgnoreCase(plugin.getConfig().getString(
+                    "storefront-discovery.location-scope", "MARKETPLACE"));
+            storefrontMarketplaceWorld = plugin.getConfig().getString(
+                    "storefront-discovery.marketplace-world", "general");
+            storefrontMarketplaceRegion = plugin.getConfig().getString(
+                    "storefront-discovery.marketplace-region", "shops");
+            storefrontSearchCooldownMillis = clamp(plugin.getConfig().getInt(
+                    "storefront-discovery.search-cooldown-milliseconds", 1500), 0, 10_000);
+            storefrontSnapshotSeconds = clamp(plugin.getConfig().getInt(
+                    "storefront-discovery.snapshot-seconds", 30), 5, 300);
+            advertisingTokenCost = clamp(plugin.getConfig().getInt("advertising.token-cost", 5), 1, 64);
+            advertisingPassDays = clamp(plugin.getConfig().getInt("advertising.pass-days", 7), 1, 90);
+            advertisingBroadcastsPerPass = clamp(plugin.getConfig().getInt(
+                    "advertising.broadcasts-per-pass", 3), 1, 30);
+            advertisingOwnerCooldownHours = clamp(plugin.getConfig().getInt(
+                    "advertising.owner-cooldown-hours", 24), 1, 168);
+            advertisingGlobalCooldownMinutes = clamp(plugin.getConfig().getInt(
+                    "advertising.global-cooldown-minutes", 30), 1, 1_440);
+            advertisingMinimumOnlinePlayers = clamp(plugin.getConfig().getInt(
+                    "advertising.minimum-online-players", 16), 1, 1_000);
+            advertisingRequestTtlHours = clamp(plugin.getConfig().getInt(
+                    "advertising.request-ttl-hours", 48), 1, 168);
+            advertisingPollSeconds = clamp(plugin.getConfig().getInt(
+                    "advertising.poll-seconds", 15), 5, 300);
+            advertisingSound = plugin.getConfig().getString(
+                    "advertising.sound", "minecraft:block.amethyst_block.chime");
             plugin.loadLanguages();
         }
-        if (!firstLoad && previousConfirmShopping != confirmShopping) {
+    }
+
+    static void loadTradeControls(ShopChest plugin, boolean firstLoad) {
+        boolean confirm = plugin.getConfig().getBoolean("confirm-shopping");
+        boolean invert = plugin.getConfig().getBoolean("invert-mouse-buttons");
+        boolean changed = confirmShopping != confirm || invertMouseButtons != invert;
+        confirmShopping = confirm;
+        invertMouseButtons = invert;
+        if (!firstLoad && changed) {
             plugin.invalidateTradeConfirmations();
         }
     }
@@ -1101,7 +1081,7 @@ public class Config {
         changed |= addDefaultIfMissing("advertising.broadcasts-per-pass", 3);
         changed |= addDefaultIfMissing("advertising.owner-cooldown-hours", 24);
         changed |= addDefaultIfMissing("advertising.global-cooldown-minutes", 30);
-        changed |= addDefaultIfMissing("advertising.minimum-online-players", 6);
+        changed |= addDefaultIfMissing("advertising.minimum-online-players", 16);
         changed |= addDefaultIfMissing("advertising.request-ttl-hours", 48);
         changed |= addDefaultIfMissing("advertising.poll-seconds", 15);
         changed |= addDefaultIfMissing(
@@ -1157,6 +1137,11 @@ public class Config {
 
     private static int clamp(int value, int minimum, int maximum) {
         return Math.max(minimum, Math.min(value, maximum));
+    }
+
+    static double normalizeHologramDistance(double value) {
+        // Sight checks step through each block on the server thread.
+        return boundedFinite(value, 2, 0, MAXIMUM_HOLOGRAM_DISTANCE);
     }
 
     static float normalizeHologramTextScale(double value) {

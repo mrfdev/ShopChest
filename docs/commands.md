@@ -6,21 +6,25 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 
 | Command | Description | Permission |
 | --- | --- | --- |
-| `/shops` | Shows the commands available to the sender, grouped into player and permitted staff actions. | None |
-| `/shops help` | Explicit alias for the same permission-aware command index. | None |
+| `/shops` | Opens the player's shop dashboard. Console senders receive the command index. | None |
+| `/shops menu dashboard` | Shows shop health, restock needs, and summaries for today, 7 days and 30 days. | `shopchest.recent` for financial details |
+| `/shops menu attention` | Lists shops short of a full bundle first, followed by low stock, other issues and inactive records. | None |
+| `/shops menu` | Opens details for the shop in sight, or the dashboard when no shop is targeted. | None; each action retains its existing permission and ownership checks |
+| `/shops help` | Shows the permission-aware command index in chat. | None |
 | `/shops info` | Shows a short introduction, numbered shop-creation instructions, installed version, clickable shop-health shortcut, and player-guide link. | None |
+| `/shops create` | Opens guided normal-shop creation. Hold a sample, set the bundle and prices, review the fee and choose a container. | The same directional and material checks as the full command |
 | `/shops create <amount> <buy-price> <sell-price> [normal]` | Selects the held product and starts a 15-second supported-container selection. A `0` price disables that trade direction. | `shopchest.create`, or the applicable directional/material permissions |
 | `/shops edit <amount\|buy\|sell> <value>` | Starts a 15-second selection and changes one setting on a shop owned by the player. A price of `0` disables that direction. | The creation permissions required by the resulting trade directions and material |
 | `/shops edit holograms <reset\|faceme\|north\|south\|east\|west>` | Starts a 15-second selection and changes the fixed text panel and rotating icon orientation together. | The same ownership and admin-shop rules as other edits |
 | `/shops limits` | Shows used slots and the effective normal-shop limit. | None |
 | `/shops list [page]` | Lists every shop owned by the player using compact rows and a whole-list health summary. Hover a row for prices, stock, type, world, and coordinates. Shop rows do not teleport the player. | None |
 | `/shops recent [page]` | Shows recent purchases and sales made by the player, plus trades completed at the player's normal shops. Each page includes money earned, spent, and net change. | `shopchest.recent` (granted by default) |
-| `/shops search <item> [page]` | Searches an exact base material and lists four normal Customer-Buy Offers per page. Verified stock appears first; unloaded shops remain visible as unchecked. | `shopchest.search` (granted by default) |
+| `/shops search [buy\|sell] <item\|held\|category:all> [filters] [page]` | Compare public offers to buy or sell. Four shops per page, verified offers first. | `shopchest.search` (granted by default) |
 | `/shops profile [shops [page]]` | Shows the player's own public Storefront Profile, or browses its scoped shops four per page. | `shopchest.profile` (granted by default) |
 | `/shops profile shopowner <player\|uuid> [shops [page]]` | Shows another shop owner's public Storefront Profile, or browses that storefront's scoped shops. Player names are suggested only after `shopowner`. | `shopchest.profile` (granted by default) |
 | `/shops profile set <name\|advertisement\|description\|location> <text>` | Sets one plain-text field on the player's own profile. The internal aliases `tagline` and `directions` are also accepted. | `shopchest.profile` (granted by default) |
 | `/shops profile clear <field>` | Clears one field without changing shop records or the remaining profile fields. | `shopchest.profile` (granted by default) |
-| `/shops profile featured <add\|remove> <shop-id>` | Adds or removes one owned, eligible customer-buy shop in the ordered Featured Listings; at most three may be selected. | `shopchest.profile` (granted by default) |
+| `/shops profile featured <add\|remove\|primary> <shop-id>` | Add or remove an eligible owned shop, or make an existing selection primary. Up to three may be selected. | `shopchest.profile` (granted by default) |
 | `/shops profile featured clear` | Clears all Featured Listings. | `shopchest.profile` (granted by default) |
 | `/shops profile display [status]` | Shows whether the player owns a Storefront Display and reports its anchor and current visible state. | `shopchest.profile` (granted by default) |
 | `/shops profile display create` | Starts a 15-second Ender Chest selection for the player's single persistent Storefront Display. | `shopchest.profile` (granted by default) |
@@ -29,6 +33,8 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 | `/shops advertise pass` | Previews the configured exact-token cost and creates a one-use 60-second purchase confirmation. | `shopchest.advertise` (granted by default) |
 | `/shops advertise status` | Shows pass expiry, unreserved broadcasts, owner cooldown, and open queue request. | `shopchest.advertise` (granted by default) |
 | `/shops advertise cancel` | Cancels the player's waiting request and returns its reserved broadcast to the pass. | `shopchest.advertise` (granted by default) |
+| `/shops advertise credits` | Previews using saved unused broadcasts in a fresh pass window, without another token charge. | `shopchest.advertise` (granted by default) |
+| `/shops advertise offline <on\|off>` | Saves whether ads may run while the owner is offline. Defaults to `off`. | `shopchest.advertise` (granted by default) |
 | `/shops inspect` | Immediately inspects the shop in sight; otherwise starts a 15-second selection. Owners and staff see its unique ID. | None |
 | `/shops info shop` | Compatibility alias for `/shops inspect`. | None |
 | `/shops open` | Starts a 15-second selection to open a shop container. Owners need no extra permission. | `shopchest.openOther` for another player's shop |
@@ -65,20 +71,35 @@ or an optional `minecraft:` prefix. For example, `stone bricks`,
 parser tries the complete item name before treating a final positive number as
 a page, so numbered material names remain usable.
 
-An unresolved item stays unresolved. ShopChest may offer up to three clickable
-exact material suggestions, drawn only from Customer-Buy Offers in the current
-public catalogue; selecting one starts a new exact search.
+The default is `buy`. Use `sell` to find a shop that pays the customer.
+Material suggestions come from the selected direction and require explicit
+selection. `held` compares the main-hand sample (or off hand when empty)
+including its components. Keep the sample while turning pages. Categories are
+`category:all`, `category:blocks`, `category:gear`, `category:food`,
+`category:books`, `category:potions` and `category:other`.
 
-Search does not perform fuzzy matching. Its candidates are scoped, normal
-shops with a positive customer-buy price. Admin shops and shops that only buy
-items from customers are excluded. Stock uses the complete configured bundle
-and exact configured ItemStack variant. Verified in-stock rows appear first.
-Database-known offers in unloaded chunks remain on result pages with a yellow
-`STOCK UNCHECKED` label and an explanation that visiting will load the chunk and
-allow current stock to be verified. Confirmed out-of-stock shops are counted but
-not listed, and unavailable records are omitted. Results are owner-interleaved
-within each availability group so one large storefront does not fill every
-consecutive position.
+Append `enchant:<key>[:level]` or `effect:<key>[:level]` to a material or
+category. Use vanilla keys such as `sharpness` or `fire_resistance`. Omit
+the level for any level. `duration:<seconds>` requires a matching effect
+lasting at least that long. The optional page number goes last.
+
+```text
+/shops search sell diamond
+/shops search buy held
+/shops search category:books enchant:mending
+/shops search sell potion effect:speed:2 duration:60
+```
+
+Only scoped normal offers in the requested direction qualify. Verified
+complete bundles or room appear first. Unloaded shops show `STOCK UNCHECKED`
+or `CAPACITY UNCHECKED`. Full and out-of-stock offers are counted separately.
+A sale quote does not reserve funds. Each group gives each owner one row before
+repeating owners, ordered by lowest unit price or highest unit payout.
+Changing direction, filters or held variant starts a separate search. Paging
+rechecks the selected rows without shifting pages. Totals describe the
+original search. Rows that change between verified and unchecked stay in
+place with updated details. Replaced or unavailable offers disappear.
+Search again for fresh totals.
 
 Locations are informational for ordinary players. Marketplace results include
 a clickable `/warp shops` call to action. Only a player with
@@ -102,14 +123,17 @@ requires an eligible scoped normal shop. A retained profile remains editable
 after its last eligible shop is removed, but stays dormant until another one
 exists.
 
-The profile overview includes total scoped listings, Customer-Buy stock, and
-Customer-Sell capacity counts. Customer-Sell Offers report whether the
-container can accept at least one complete exact configured bundle, is full,
-unchecked, or unavailable.
+The profile overview counts public listings, Customer-Buy stock and
+Customer-Sell capacity. Public pages omit unavailable shops and shops on
+a trade hold. When no eligible shop remains, the profile stays private.
+Customer-Sell Offers show whether the container can accept a complete
+matching bundle, is full or still needs a capacity check.
 The shop browser sorts the owner's valid Featured Listings first and shows four
 rows per page. `/shops list` exposes each owned shop's `#ID` for the featured
 commands. The first selected listing is the primary advertised product; up to
-two later selections support it.
+two later selections support it. Use `/shops profile featured primary 123`
+or **Make primary** on a selected shop. ShopChest checks the current order,
+ownership, scope and offer again. A stale selection must be refreshed.
 
 A Storefront Display is a separate persistent in-world presentation, not a Shop
 and not an Advertisement Request. An eligible owner may have exactly one. After
@@ -130,27 +154,48 @@ effects have dedicated `storefront-display.*` live configuration controls.
 
 The dashboard's clickable confirmations run hidden nonce-bearing forms of
 `/shops advertise pass confirm <nonce>` and
-`/shops advertise confirm <nonce>`. They are intentionally not ordinary manual
+`/shops advertise confirm <nonce>` and `/shops advertise credits confirm <nonce>`.
+They are intentionally not ordinary manual
 workflow commands: each nonce belongs to one player, is accepted once, and
 expires after 60 seconds.
 
 With defaults, a non-stacking pass costs 5 exact captured AFK Shrine Tokens,
 lasts 7 days, and allows 3 successful broadcasts. A player may keep one open
 request. The first broadcast is immediately owner-eligible; later broadcasts
-wait 24 hours after that owner's previous broadcast. The durable FIFO queue,
+wait 24 hours after that owner's previous broadcast. The durable queue,
 hard-capped at 100 open requests, also enforces a 30-minute global interval. A
 request that cannot run immediately waits instead of creating chat spam.
+Requests are ordered by their eligible time, then submission time; parked
+requests yield to other ready requests.
+
+Pass expiry is a firm deadline, including for requests already queued. Unused
+allowance is returned once as Advertising Credits, with the reservation released
+in the same transaction. Saved credits do not expire. Credit activation starts
+a new configured window with at most the configured broadcasts-per-pass, using
+only the credits owned; extra credits remain saved. It preserves the prior
+owner cooldown and does not consume physical tokens. Existing retained expired
+passes are settled too; already overwritten historical passes are not inferred.
 
 Preview and dispatch both require an eligible first Featured Listing. It must
 have at least one complete exact bundle in stock. Dispatch revalidates the live
 profile, featured shops, scope, shop state, and primary stock. Temporary stock
 failure parks the request for a later retry. Fewer than the configured minimum
-online players leaves it queued without spending a use. Invalid, cancelled, or
-expired requests release their reservation; only an atomically committed successful
-broadcast increments the pass usage. The request is durably claimed before
-chat, title, and sound are emitted so a crash cannot duplicate an ad. In the
-narrow opposite failure window, a committed use can be lost before players see
-the message; external Minecraft effects cannot join the database transaction.
+online players (default 16), fewer than 50% confirmed non-AFK players, or unknown
+CMI AFK state leaves it queued without spending a use. The active requirement
+rounds up: 8 at 16 online, 9 at 17. The owner must also be online unless their
+saved offline-advertising preference is enabled. Invalid, cancelled, or expired
+requests release their reservation.
+
+An atomic claim reserves the dispatch and increments pass usage before chat,
+title, and sound are emitted. Successful emission is then acknowledged as
+`BROADCAST`. A claim withheld before emission because eligibility changed returns
+one saved credit exactly once. An unacknowledged `CLAIMED` request at least five
+minutes old is recovered as `UNDELIVERED` with one credit and is never publicly
+replayed. Both recovery paths preserve the conservative dispatch cooldowns. If
+the server crashes after sending but before acknowledgment, recovery may grant
+one courtesy credit for an advertisement players already saw. Minecraft effects
+cannot join the database transaction; the recovery favors preserving paid value
+without repeating the public message.
 
 The default advertisement presents a title, subtitle, player-local sound, and
 chat line to online players. It links to
@@ -164,8 +209,10 @@ the primary listing is at the marketplace. Public text prefers the
 | --- | --- | --- |
 | `/shops create <amount> <buy-price> <sell-price> admin` | Creates an unlimited-stock admin shop after supported-container selection. | `shopchest.create.admin` |
 | `/shops admin` | Shows the ShopChest administration commands permitted for the sender. | Any permitted `shopchest.admin.*` action |
+| `/shops admin recent <player\|uuid> [page]` | Opens private history for a player using a server UUID or an exact cached name. | `shopchest.admin.recent` |
+| `/shops admin trade <reference>` | Looks up a full receipt UUID and displays its state, stage, timestamps and active holds privately. | `shopchest.admin.trade` |
 | `/shops admin list <player> [page]` | Lists every normal and admin shop registered to a player UUID or cached name. In-game staff get the same detailed hover and can click a row to teleport onto the block above its container; console rows retain plain-text coordinates. | `shopchest.admin.list` |
-| `/shops admin audit [player\|all] [page]` | Runs a paginated, read-only maintenance audit across all persisted shops or one player UUID or cached name. | `shopchest.admin.audit` |
+| `/shops admin audit [player\|all] [filters] [page]` | Runs a paginated, read-only maintenance audit across all persisted shops or one player UUID or cached name. | `shopchest.admin.audit` |
 | `/shops admin storefront <player> <hide\|show\|suspend\|unsuspend\|clear>` | Moderates public profile text or removes a storefront from discovery without changing the player's shop records. | `shopchest.admin.storefront` |
 | `/shops admin storefront <player> display remove` | Removes that player's persistent Storefront Display without changing the Ender Chest, profile, or shops. | `shopchest.admin.storefront` |
 | `/shops admin advertise currency status` | Reports whether an authoritative advertising token ItemStack has been captured. | `shopchest.admin.advertise` |
@@ -177,11 +224,11 @@ the primary listing is at the marketplace. Public text prefers the
 | `/shops debug permissions [page]` | Lists declared permissions, defaults, descriptions, and dynamic permission patterns. | `shopchest.admin.debug` |
 | `/shops debug placeholders [page]` | Lists internal `hologram-format.yml` placeholders and clearly identifies that they are not PlaceholderAPI tokens. | `shopchest.admin.debug` |
 | `/shops admin debug` | Compatibility alias for `/shops debug status`. | `shopchest.admin.debug` |
-| `/shops removeall <player>` | Removes every normal and admin shop owned by the named player. | `shopchest.remove.other` |
+| `/shops removeall <player>` | Removes normal and admin shops for a locally known player or UUID. Reports held or failed removals separately. | `shopchest.remove.other` |
 | `/shops reload` | Reloads config, language, hologram format, shop visibility tasks, database connection, and shops in loaded chunks. | `shopchest.reload` |
-| `/shops config set <property> <value>` | Sets a configuration value and reloads in-memory configuration. | `shopchest.config` |
-| `/shops config add <property> <value>` | Adds a scalar to a configuration list. | `shopchest.config` |
-| `/shops config remove <property> <value>` | Removes a scalar from a configuration list. | `shopchest.config` |
+| `/shops config set <property> <value>` | Validates and saves an editable setting. The reply explains when it takes effect. | `shopchest.config` |
+| `/shops config add <property> <value>` | Adds a validated entry to a supported list. | `shopchest.config` |
+| `/shops config remove <property> <value>` | Removes a list entry by value. | `shopchest.config` |
 
 Display settings such as `/shops config set hologram-text-scale 0.50`,
 positioning settings such as `/shops config set hologram-lift 0.25`, and icon
@@ -193,10 +240,10 @@ be adjusted with `storefront-display.panel.width` and
 shops. Storefront panels are right-clickable and open the same permission-checked
 view as `/shops profile shopowner <owner>`; this is not a separate command or
 permission.
-Boolean settings and `hologram-text-alignment` provide value tab
-completion. Settings that affect
-command registration, database selection, debug-file creation, or startup-only
-integrations still require a clean server restart.
+Use tab completion to discover editable settings. Wait for the save
+confirmation before editing again. Keep database settings in the private
+configuration file. See [editing settings](configuration.md#editing-settings-in-game)
+for validation, reload and restart requirements.
 
 This custom fork does not perform remote update checks. Deploy reviewed builds
 from the project repository through the normal server maintenance process.
@@ -206,8 +253,9 @@ shop listings remain discoverable. `show` restores that text. `suspend`
 removes the complete storefront from profiles, search, advertising, and public
 catalogue exports; `unsuspend` restores normal eligibility. `clear` removes the
 stored text fields while preserving the moderation flags and underlying shops.
-A suspended Storefront Display keeps its durable anchor but removes its visible
-text entity until staff unsuspend the storefront. `display remove` releases the
+Suspension or loss of the last eligible listing hides the Storefront
+Display on refresh. Its durable anchor remains available when the
+storefront qualifies again. `display remove` releases the
 anchor and the owner's one-display allowance.
 
 Advertising currency capture never guesses token identity from material,
@@ -229,7 +277,10 @@ resolution instead of silently duplicating or substituting tokens.
 `/shops admin export marketplace` writes
 `plugins/ShopChest/exports/marketplace/marketplace-snapshot.json` and
 `marketplace-snapshot.csv` atomically. The export is marketplace-only even when
-in-game discovery is configured as `GLOBAL`. It contains an explicit date
+in-game discovery is configured as `GLOBAL`. From build 857, it can read the
+configured WorldGuard region with `enable-worldguard-integration: false`.
+If the region cannot be verified, the command keeps both previous files.
+The snapshot contains an explicit date
 banner and a small player-safe allowlist, but no UUIDs, shop IDs, exact
 coordinates, balances, or inventory data. See
 [Marketplace Snapshot Export](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/marketplace-snapshot/) before publication.
@@ -242,7 +293,10 @@ purchase is visibly marked `[Out of stock]`; one that cannot accept a complete
 configured sell bundle is marked `[Full]`. Obstructed display space is marked
 `[Blocked]`. A world that is unavailable because it is missing or not loaded,
 or a loaded location without its supported container, is marked
-`[Unavailable]`.
+`[Unavailable]`. If another shop is active at that block, hover over the
+inactive row for the reason. Its stock remains unknown. The owner menu
+shows these records separately as **Record conflict** and prevents editing
+them through that entry.
 
 The health line is calculated across every returned shop, not only the current
 page. Ready means the shop was inspected in an already-loaded chunk and has no
@@ -254,6 +308,46 @@ unless both halves are loaded, preventing a misleading count from a partial
 inventory. Admin shops report unlimited stock and capacity, and sell-only shops
 report that sale stock is not applicable. The command performs no persistence
 or repair action.
+
+### Private history and receipt lookup
+
+`/shops admin recent .Trader 2` shows page two from .Trader's perspective.
+Pages include the player's own purchases and sales and customer activity
+at their normal shops. Earned, spent and net totals cover that page.
+Hover a trade for its time, other party, unit price, shop and location.
+Use a full server UUID or an exact cached name, including any Bedrock prefix.
+Ambiguous or missing names require the UUID. Navigation retains the UUID
+and checks staff access again. Disabled logging leaves existing rows readable.
+
+`/shops admin trade <reference>` accepts the full receipt UUID from a
+trade warning. It returns the state, stage, UTC timestamps and active shop,
+site or account holds. Treat account identifiers as private. This operation
+cannot retry a trade, release a hold or issue a refund. Keep manual recovery
+separate. Both staff lookups reply to the requesting player or server console.
+
+### Filter an audit
+
+```text
+/shops admin audit world:general product:diamond state:ready
+/shops admin audit owner:.Trader state:blocked age:7d 2
+/shops admin audit state:unchecked age:unknown
+/shops admin audit age:newer-7d
+```
+
+Filters combine with AND. Use one of each and put a positive page number last.
+
+| Filter | Matching records |
+| --- | --- |
+| `world:name` | Exact world name, ignoring case. No world is loaded. |
+| `owner:name` | Exact cached name or full UUID. A positional player still works. |
+| `product:item` | Exact vanilla material key such as `stone_bricks`. |
+| `state:value` | `all`, `ready`, `attention`, `review`, `unchecked`, `unavailable`, `blocked`, `missing`, `invalid`, `stale` or a specific issue such as `invalid_product`. |
+| `age:7d` | At least seven complete 24-hour days since creation. Use `newer-7d` for less than seven, or `unknown` for legacy, invalid or missing timestamps. |
+
+A bare or owner-only audit lists rows needing review. Add another filter
+or `state:all` to list every match, including healthy shops. The filters
+apply after conflict detection, so an excluded duplicate still flags a
+matching shop. Age and order stay fixed for the captured pages.
 
 The administrator audit builds a complete, immutable report snapshot from an
 asynchronous, explicit-column `SELECT` over the shop table. Invoking the command
@@ -294,6 +388,11 @@ privacy-filtered support report.
 
 The hidden teleport action accepts only shop IDs from the most recent
 authorized admin listing and checks `shopchest.admin.list` again when clicked.
+
+The `/shops debug` report shows catalogue readiness, refresh age, listing count
+and scope. For marketplace discovery, check that WorldGuard is active, the
+world is loaded and the configured region exists. GLOBAL discovery can work
+without WorldGuard, but the marketplace website export still needs that region.
 
 The `/shops debug` status diagnostics query runs asynchronously and does not load shop chunks. Its
 copyable report excludes database credentials, filesystem paths, player names,

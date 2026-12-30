@@ -92,19 +92,23 @@ public class ItemUtils {
      * @return The de-serialized ItemStack or {@code null} if the serialized item is invalid
      */
     public static ItemStack getItemStack(String item) {
-        if (item.trim().isEmpty()) return null;
-
-        if (item.contains(":")) {
-            Material mat = Material.getMaterial(item.split(":")[0]);
-            if (mat == null) return null;
-            final ItemStack itemStack = new ItemStack(mat, 1);
-            setDamage(itemStack, Integer.parseInt(item.split(":")[1]));
-            return itemStack;
-        } else {
-            Material mat = Material.getMaterial(item);
-            if (mat == null) return null;
-            return new ItemStack(mat, 1);
+        if (item == null || item.isBlank()) return null;
+        String key = item.trim().toUpperCase(java.util.Locale.ROOT);
+        if (key.startsWith("MINECRAFT:")) key = key.substring("MINECRAFT:".length());
+        String[] parts = key.split(":", -1);
+        if (parts.length > 2) return null;
+        Material material = Material.getMaterial(parts[0]);
+        if (material == null || isAir(material) || !material.isItem()) return null;
+        ItemStack stack = ItemStack.of(material);
+        if (parts.length == 2) {
+            try {
+                int damage = Integer.parseInt(parts[1]);
+                if (damage < 0) return null;
+                setDamage(stack, damage);
+            } catch (IllegalArgumentException invalid) {
+                return null;
+            }
         }
+        return stack;
     }
-
 }

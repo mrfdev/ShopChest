@@ -1,8 +1,11 @@
 package de.epiceric.shopchest.catalog.export;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import de.epiceric.shopchest.catalog.ProductVariant;
 import java.math.BigDecimal;
+import java.util.Map;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -33,6 +36,21 @@ class MarketplaceSnapshotWriterTest {
         try (var paths = Files.list(outputDirectory)) {
             assertEquals(2, paths.count());
         }
+    }
+
+    @Test
+    void exportsTheSameSafeVariantToBothWebsiteFormats() throws Exception {
+        var variant = new ProductVariant(Map.of(), List.of(new ProductVariant.Effect("speed", 2, 1800)));
+        var listing = MarketplaceListingFactory.create("Builder", null, null, "POTION", "Swiftness",
+                1, 15, de.epiceric.shopchest.catalog.ListingAvailability.UNCHECKED, null, variant).orElseThrow();
+        assertEquals("Speed II (1:30)", listing.variantSummary());
+        var fixture = snapshot();
+        var output = Path.of("build", "verification", "marketplace");
+        Files.createDirectories(output);
+        var pair = MarketplaceSnapshotWriter.write(output,
+                new MarketplaceSnapshot(fixture.metadata(), fixture.counts(), List.of(listing)));
+        assertTrue(Files.readString(pair.json()).contains("Speed II (1:30)"));
+        assertTrue(Files.readString(pair.csv()).contains("Speed II (1:30)"));
     }
 
     private static MarketplaceSnapshot snapshot() {

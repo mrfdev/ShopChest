@@ -37,13 +37,15 @@ import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.Shop.ShopType;
 import de.epiceric.shopchest.shop.ShopProduct;
 import de.epiceric.shopchest.shop.ShopTerms;
+import de.epiceric.shopchest.trade.TradeSettlement;
 import de.epiceric.shopchest.utils.Callback;
 import de.epiceric.shopchest.utils.Utils;
 
 public abstract class Database {
     private final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
 
-    private boolean initialized;
+    private volatile boolean initialized;
+    private volatile JdbcTradeJournal tradeJournal;
     private final PendingShopMoves pendingShopMoves = new PendingShopMoves();
 
     String tableShops;
@@ -52,7 +54,7 @@ public abstract class Database {
     String tableFields;
 
     ShopChest plugin;
-    HikariDataSource dataSource;
+    volatile HikariDataSource dataSource;
 
     protected Database(ShopChest plugin) {
         this.plugin = plugin;
@@ -89,6 +91,19 @@ public abstract class Database {
                 ps.setInt(1, version);
                 ps.executeUpdate();
             }
+        }
+    }
+
+    /** Schema 3 is additive. A row predating timestamp capture must keep an unknown age. */
+    static void ensureShopCreationTime(Connection connection, String table) throws SQLException {
+        if (!table.matches("[a-zA-Z0-9_-]+")) throw new IllegalArgumentException("Invalid shop table");
+        try (var query = connection.createStatement()) {
+            try (var rows = query.executeQuery("SELECT * FROM `" + table + "` WHERE 1=0")) {
+                var metadata = rows.getMetaData();
+                for (int i = 1; i <= metadata.getColumnCount(); i++)
+                    if (metadata.getColumnName(i).equalsIgnoreCase("created_ms")) return;
+            }
+            query.executeUpdate("ALTER TABLE `" + table + "` ADD COLUMN created_ms BIGINT NULL");
         }
     }
 
@@ -156,7 +171,9 @@ public abstract class Database {
                         is.setAmount(1);
                         String product = Utils.encode(is);
                         
-                        String insertQuery = "INSERT INTO " + tableShops + " SELECT id,vendor,?,?,world,x,y,z,buyprice,sellprice,shoptype FROM backup_shops WHERE id = ?";
+                        String insertQuery = "INSERT INTO " + tableShops
+                                + " (id,vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype)"
+                                + " SELECT id,vendor,?,?,world,x,y,z,buyprice,sellprice,shoptype FROM backup_shops WHERE id = ?";
                         try (PreparedStatement ps = con.prepareStatement(insertQuery)) {
                             ps.setString(1, product);
                             ps.setInt(2, amount);
@@ -224,11 +241,11 @@ public abstract class Database {
             int databaseVersion = getDatabaseVersion();
 
             if (databaseVersion < 3) {
-                // plugin.getLogger().info("Updating database... (#3)");
-
-                // Update database structure...
-
-                // setDatabaseVersion(3);
+                try (var statement = con.createStatement()) {
+                    statement.executeUpdate(getQueryCreateTableShops());
+                }
+                ensureShopCreationTime(con, tableShops);
+                setDatabaseVersion(3);
             }
 
             int newDatabaseVersion = getDatabaseVersion();
@@ -252,6 +269,7 @@ public abstract class Database {
             Config.databaseTablePrefix = "shopchest_";
         }
 
+        this.tradeJournal = new JdbcTradeJournal(Config.databaseTablePrefix);
         this.tableShops = Config.databaseTablePrefix + "shops";
         this.tableLogs = Config.databaseTablePrefix + "economy_logs";
         this.tableLogouts = Config.databaseTablePrefix + "player_logouts";
@@ -293,6 +311,13 @@ public abstract class Database {
                         s.executeUpdate(getQueryCreateTableLog());
                     }
 
+                    try {
+                        OwnerStatistics.ensureIndexes(con, tableLogs, Database.this instanceof SQLite);
+                    } catch (SQLException failure) {
+                        plugin.getLogger().warning("Economy history indexes could not be created. Reports may run slowly.");
+                        plugin.debug(failure);
+                    }
+
                     // Create logout table
                     try (Statement s = con.createStatement()) {
                         s.executeUpdate(getQueryCreateTableLogout());
@@ -306,6 +331,12 @@ public abstract class Database {
                     // Storefront data is intentionally isolated from authoritative shop rows.
                     JdbcStorefrontRepository.initialize(con, Config.databaseTablePrefix);
                     JdbcAdvertisingRepository.initialize(con, Config.databaseTablePrefix);
+
+                    int held = tradeJournal.initialize(con);
+                    if (held > 0) {
+                        plugin.getLogger().warning("Unresolved trades requiring manual review: " + held
+                                + ". Affected shops and accounts remain held. See the trade recovery guide.");
+                    }
 
                     // Clean up economy log
                     if (Config.cleanupEconomyLogDays > 0) {
@@ -348,30 +379,25 @@ public abstract class Database {
      * @param callback Callback that - if succeeded - returns {@code null}
      */
     public void removeShop(final Shop shop, final Callback<Void> callback) {
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                try (Connection con = dataSource.getConnection();
-                        PreparedStatement ps = con.prepareStatement("DELETE FROM " + tableShops + " WHERE id = ?")) {
-                    ps.setInt(1, shop.getID());
-                    ps.executeUpdate();
-
-                    plugin.debug("Removing shop from database (#" + shop.getID() + ")");
-
-                    if (callback != null) {
-                        callback.callSyncResult(null);
-                    }
-                } catch (SQLException ex) {
-                    if (callback != null) {
-                        callback.callSyncError(ex);
-                    }
-
-                    plugin.getLogger().severe("Failed to remove shop from database");
-                    plugin.debug("Failed to remove shop from database (#" + shop.getID() + ")");
-                    plugin.debug(ex);
-                }
+        int id = shop.getID();
+        var journal = tradeJournal;
+        executeAsync(con -> {
+            journal.deleteUnheld(con, id);
+            return null;
+        }, new Callback<Void>(plugin) {
+            @Override public void onResult(Void ignored) {
+                if (callback != null) callback.onResult(null);
             }
-        }.runTaskAsynchronously(plugin);
+            @Override public void onError(Throwable error) {
+                plugin.getLogger().severe("Could not remove shop #" + id + ". Verify the row and journal before retrying.");
+                if (callback != null) callback.onError(error);
+            }
+        });
+    }
+
+    public boolean isShopHeld(int shopId) {
+        var journal = tradeJournal;
+        return journal != null && journal.isHeld(shopId);
     }
 
     /**
@@ -507,7 +533,7 @@ public abstract class Database {
             String shopsTable
     ) throws SQLException {
         final String query = "SELECT id,vendor,product,amount,world,x,y,z,"
-                + "buyprice,sellprice,shoptype FROM " + shopsTable + " ORDER BY id";
+                + "buyprice,sellprice,shoptype,created_ms FROM " + shopsTable + " ORDER BY id";
         final List<ShopAuditRecord> records = new ArrayList<>();
         try (PreparedStatement statement = connection.prepareStatement(query);
                 ResultSet resultSet = statement.executeQuery()) {
@@ -525,10 +551,20 @@ public abstract class Database {
                         resultSet.getString("z"),
                         resultSet.getString("buyprice"),
                         resultSet.getString("sellprice"),
-                        resultSet.getString("shoptype")));
+                        resultSet.getString("shoptype"),
+                        creationTime(resultSet.getString("created_ms"))));
             }
         }
         return List.copyOf(records);
+    }
+
+    private static Long creationTime(String raw) {
+        if (raw == null || raw.length() > 19) return null;
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException malformed) {
+            return null;
+        }
     }
 
     private void hydrateShopsOnServerThread(
@@ -685,6 +721,16 @@ public abstract class Database {
         }
     }
 
+    public enum CreationCheck { READY, OCCUPIED, HELD }
+
+    /** Check the saved anchors even when the chunk's shop load is still queued. */
+    public void prepareCreation(Location at, Set<Location> blocks, TradeReceipt charge, Callback<CreationCheck> callback) {
+        if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("Shop snapshots require the server thread");
+        var site = ShopSite.capture(at, blocks);
+        var journal = tradeJournal;
+        executeAsync(con -> journal.prepareCreation(con, site, charge), callback);
+    }
+
     /**
      * Adds a shop to the database
      * 
@@ -693,60 +739,75 @@ public abstract class Database {
      *                 given (as {@code int})
      */
     public void addShop(final Shop shop, final Callback<Integer> callback) {
-        final String queryNoId = "REPLACE INTO " + tableShops + " (vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype) VALUES(?,?,?,?,?,?,?,?,?,?)";
-        final String queryWithId = "REPLACE INTO " + tableShops + " (id,vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype) VALUES(?,?,?,?,?,?,?,?,?,?,?)";
+        addShop(shop, null, callback);
+    }
 
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                String query = shop.hasId() ? queryWithId : queryNoId;
-
-                try (Connection con = dataSource.getConnection();
-                        PreparedStatement ps = con.prepareStatement(query, Statement.RETURN_GENERATED_KEYS)) {
-                    int i = 0;
-                    if (shop.hasId()) {
-                        i = 1;
-                        ps.setInt(1, shop.getID());
-                    }
-
-                    ps.setString(i+1, shop.getVendor().getUniqueId().toString());
-                    ps.setString(i+2, Utils.encode(shop.getProduct().getItemStack()));
-                    ps.setInt(i+3, shop.getProduct().getAmount());
-                    ps.setString(i+4, shop.getLocation().getWorld().getName());
-                    ps.setInt(i+5, shop.getLocation().getBlockX());
-                    ps.setInt(i+6, shop.getLocation().getBlockY());
-                    ps.setInt(i+7, shop.getLocation().getBlockZ());
-                    ps.setDouble(i+8, shop.getBuyPrice());
-                    ps.setDouble(i+9, shop.getSellPrice());
-                    ps.setString(i+10, shop.getShopType().toString());
-                    ps.executeUpdate();
-
-                    if (!shop.hasId()) {
-                        int shopId = -1;
-                        ResultSet rs = ps.getGeneratedKeys();
-                        if (rs.next()) {
-                            shopId = rs.getInt(1);
-                        }
-
-                        shop.setId(shopId);
-                    }
-
-                    if (callback != null) {
-                        callback.callSyncResult(shop.getID());
-                    }
-
-                    plugin.debug("Adding shop to database (#" + shop.getID() + ")");
-                } catch (SQLException ex) {
-                    if (callback != null) {
-                        callback.callSyncError(ex);
-                    }
-
-                    plugin.getLogger().severe("Failed to add shop to database");
-                    plugin.debug("Failed to add shop to database (#" + shop.getID() + ")");
-                    plugin.debug(ex);
-                }
+    public void addShop(Shop shop, TradeReceipt charge, Callback<Integer> callback) {
+        if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("Shop snapshots require the server thread");
+        Location at = shop.getLocation();
+        PersistedShopRow row = new PersistedShopRow(shop.getID(), shop.getVendor().getUniqueId().toString(),
+                Utils.encode(shop.getProduct().getItemStack()), shop.getProduct().getAmount(),
+                at.getWorld().getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(),
+                shop.getBuyPrice(), shop.getSellPrice(), shop.getShopType().name());
+        String table = tableShops;
+        boolean sqlite = this instanceof SQLite;
+        var journal = tradeJournal;
+        var site = shop.hasId() ? ShopSite.single(row) : ShopSite.capture(at, shop.getContainerLocations());
+        executeAsync(con -> charge == null ? saveShop(con, table, row, sqlite, site)
+                : journal.createShop(con, charge, row, sqlite, site), new Callback<Integer>(plugin) {
+            @Override public void onResult(Integer id) {
+                if (!shop.hasId()) shop.setId(id);
+                if (callback != null) callback.onResult(id);
             }
-        }.runTaskAsynchronously(plugin);
+
+            @Override public void onError(Throwable error) {
+                plugin.getLogger().severe("Failed to add shop to database");
+                if (callback != null) callback.onError(error);
+            }
+        });
+    }
+
+    static int saveShop(Connection con, String table, PersistedShopRow row, boolean sqlite) throws SQLException {
+        return saveShop(con, table, row, sqlite, ShopSite.single(row));
+    }
+
+    static int saveShop(Connection con, String table, PersistedShopRow row, boolean sqlite, ShopSite site) throws SQLException {
+        boolean insert = row.id() == -1;
+        if (!site.anchoredAt(row.world(), row.x(), row.y(), row.z())) throw new SQLException("Shop site changed");
+        // Repeat the occupancy check in the insert itself. Legacy conflicts must survive untouched.
+        String query = insert
+                ? "INSERT INTO `" + table + "` (vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype,created_ms)"
+                        + " SELECT ?,?,?,?,?,?,?,?,?,?,? FROM (SELECT 1) proposed LEFT JOIN `" + table
+                        + "` existing_shop ON " + ShopSite.MATCH + " WHERE existing_shop.id IS NULL" + (sqlite ? " RETURNING id" : "")
+                : "UPDATE `" + table + "` SET vendor=?,product=?,amount=?,world=?,x=?,y=?,z=?,buyprice=?,"
+                        + "sellprice=?,shoptype=? WHERE id=? AND vendor=?";
+        try (PreparedStatement ps = sqlite ? con.prepareStatement(query)
+                : con.prepareStatement(query, Statement.RETURN_GENERATED_KEYS)) {
+            int i = 0;
+            ps.setString(++i, row.vendor());
+            ps.setString(++i, row.product());
+            ps.setInt(++i, row.amount());
+            ps.setString(++i, row.world());
+            ps.setInt(++i, row.x());
+            ps.setInt(++i, row.y());
+            ps.setInt(++i, row.z());
+            ps.setDouble(++i, row.buyPrice());
+            ps.setDouble(++i, row.sellPrice());
+            ps.setString(++i, row.shopType());
+            if (!insert) {
+                ps.setInt(++i, row.id());
+                ps.setString(++i, row.vendor());
+                if (ps.executeUpdate() != 1) throw new SQLException("Shop absent or owner changed during save");
+                return row.id();
+            }
+            ps.setLong(++i, System.currentTimeMillis());
+            site.bind(ps, i + 1);
+            if (!sqlite && ps.executeUpdate() != 1) throw new SQLException("Shop site already occupied");
+            try (ResultSet keys = sqlite ? ps.executeQuery() : ps.getGeneratedKeys()) {
+                if (!keys.next()) throw new SQLException("Shop site already occupied or insert returned no id");
+                return keys.getInt(1);
+            }
+        }
     }
 
     /** Capture world data on the server thread; write only immutable coordinates asynchronously. */
@@ -844,58 +905,54 @@ public abstract class Database {
      * @param callback Callback that - if succeeded - returns {@code null}
      */
     public void logEconomy(final Player executor, Shop shop, ShopProduct product, double price, Type type, final Callback<Void> callback) {
-        final String query = "INSERT INTO " + tableLogs + " (shop_id,timestamp,time,player_name,player_uuid,product_name,product,amount,"
-                + "vendor_name,vendor_uuid,admin,world,x,y,z,price,type) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-
-        if (Config.enableEconomyLog) {
-            new BukkitRunnable() {
-                @Override
-                public void run() {
-                    try (Connection con = dataSource.getConnection();
-                            PreparedStatement ps = con.prepareStatement(query)) {
-
-                        long millis = System.currentTimeMillis();
-
-                        ps.setInt(1, shop.getID());
-                        ps.setString(2, dateFormat.format(millis));
-                        ps.setLong(3, millis);
-                        ps.setString(4, executor.getName());
-                        ps.setString(5, executor.getUniqueId().toString());
-                        ps.setString(6, product.getLocalizedName());
-                        ps.setString(7, Utils.encode(product.getItemStack()));
-                        ps.setInt(8, product.getAmount());
-                        ps.setString(9, shop.getVendor().getName());
-                        ps.setString(10, shop.getVendor().getUniqueId().toString());
-                        ps.setBoolean(11, shop.getShopType() == ShopType.ADMIN);
-                        ps.setString(12, shop.getLocation().getWorld().getName());
-                        ps.setInt(13, shop.getLocation().getBlockX());
-                        ps.setInt(14, shop.getLocation().getBlockY());
-                        ps.setInt(15, shop.getLocation().getBlockZ());
-                        ps.setDouble(16, price);
-                        ps.setString(17, type.toString());
-                        ps.executeUpdate();
-
-                        if (callback != null) {
-                            callback.callSyncResult(null);
-                        }
-
-                        plugin.debug("Logged economy transaction to database");
-                    } catch (SQLException ex) {
-                        if (callback != null) {
-                            callback.callSyncError(ex);
-                        }
-
-                        plugin.getLogger().severe("Failed to log economy transaction to database");
-                        plugin.debug("Failed to log economy transaction to database");
-                        plugin.debug(ex);
-                    }
-                }
-            }.runTaskAsynchronously(plugin);
-        } else {
-            if (callback != null) {
-                callback.callSyncResult(null);
-            }
+        if (!Config.enableEconomyLog) {
+            if (callback != null) callback.callSyncResult(null);
+            return;
         }
+        var record = TradeReceipt.capture(plugin, executor, shop, product, price, type);
+        String logs = tableLogs;
+        executeAsync(connection -> {
+            record.appendHistory(connection, logs);
+            return null;
+        }, callback);
+    }
+
+    public void inspectTrade(UUID reference, Callback<java.util.Optional<TradeInspection>> callback) {
+        var journal = tradeJournal;
+        executeAsync(con -> journal.inspect(con, reference), callback);
+    }
+
+    public void reserveTrade(TradeReceipt trade, Callback<Boolean> callback) {
+        var journal = tradeJournal;
+        executeAsync(connection -> journal.reserve(connection, trade), callback);
+    }
+
+    public void finishTrade(TradeReceipt trade, TradeSettlement.Result result, Callback<Void> callback) {
+        var journal = tradeJournal;
+        executeAsync(connection -> {
+            journal.finish(connection, trade, result);
+            return null;
+        }, callback);
+    }
+
+    @FunctionalInterface
+    private interface Query<T> {
+        T execute(Connection connection) throws SQLException;
+    }
+
+    private <T> void executeAsync(Query<T> query, Callback<T> callback) {
+        HikariDataSource source = dataSource;
+        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+            T result;
+            try (Connection connection = source.getConnection()) {
+                result = query.execute(connection);
+            } catch (SQLException | RuntimeException error) {
+                plugin.debug(error);
+                if (callback != null && plugin.isEnabled()) callback.callSyncError(error);
+                return;
+            }
+            if (callback != null && plugin.isEnabled()) callback.callSyncResult(result);
+        });
     }
 
     /**
@@ -908,23 +965,24 @@ public abstract class Database {
             int pageSize,
             Callback<RecentTransactionPage> callback
     ) {
+        getRecentTransactions(playerId, null, requestedPage, pageSize, callback);
+    }
+
+    /** A shop filter narrows the owner's activity, never the customer's activity at a different shop. */
+    public void getRecentTransactions(UUID playerId, Integer shopId, int requestedPage, int pageSize,
+                                      Callback<RecentTransactionPage> callback) {
         if (pageSize < 1) {
             throw new IllegalArgumentException("Page size must be positive");
         }
 
-        new BukkitRunnable() {
-            @Override
-            public void run() {
-                try (Connection con = dataSource.getConnection()) {
-                    callback.callSyncResult(queryRecentTransactions(
-                            con, tableLogs, playerId, requestedPage, pageSize));
-                } catch (SQLException | IllegalArgumentException exception) {
-                    plugin.getLogger().severe("Failed to load recent ShopChest transactions");
-                    plugin.debug(exception);
-                    callback.callSyncError(exception);
-                }
-            }
-        }.runTaskAsynchronously(plugin);
+        String table = tableLogs;
+        executeAsync(con -> queryRecentTransactions(con, table, playerId, shopId, requestedPage, pageSize), callback);
+    }
+
+    public void getOwnerStatistics(UUID owner, int defaultDays, Callback<OwnerStatistics> callback) {
+        String table = tableLogs;
+        executeAsync(con -> OwnerStatistics.query(con, table, owner, java.time.Instant.now(),
+                java.time.ZoneId.systemDefault(), defaultDays), callback);
     }
 
     /**
@@ -1034,14 +1092,22 @@ public abstract class Database {
             throw new IllegalArgumentException("Page size must be positive");
         }
 
-        final String involvement = "(player_uuid = ? OR (vendor_uuid = ? AND admin = ?))";
+        return queryRecentTransactions(connection, table, playerId, null, requestedPage, pageSize);
+    }
+
+    static RecentTransactionPage queryRecentTransactions(
+            Connection connection, String table, UUID playerId, Integer shopId, int requestedPage, int pageSize
+    ) throws SQLException {
+        if (pageSize < 1 || shopId != null && shopId <= 0) throw new IllegalArgumentException("Invalid history filter");
+        final String involvement = shopId == null ? "(player_uuid = ? OR (vendor_uuid = ? AND admin = ?))"
+                : "shop_id = ? AND vendor_uuid = ? AND admin = ? AND vendor_uuid <> player_uuid";
         final String countQuery = "SELECT COUNT(id) FROM " + table + " WHERE " + involvement;
         final String pageQuery = "SELECT id,shop_id,timestamp,time,player_name,player_uuid,product_name,amount,"
                 + "vendor_name,vendor_uuid,admin,world,x,y,z,price,type FROM " + table
                 + " WHERE " + involvement + " ORDER BY time DESC,id DESC LIMIT ? OFFSET ?";
         final int totalEntries;
         try (PreparedStatement countStatement = connection.prepareStatement(countQuery)) {
-            bindRecentPlayer(countStatement, playerId);
+            bindRecentPlayer(countStatement, playerId, shopId);
             try (ResultSet resultSet = countStatement.executeQuery()) {
                 totalEntries = resultSet.next() ? resultSet.getInt(1) : 0;
             }
@@ -1053,7 +1119,7 @@ public abstract class Database {
         final List<RecentTransaction> entries = new ArrayList<>();
 
         try (PreparedStatement pageStatement = connection.prepareStatement(pageQuery)) {
-            bindRecentPlayer(pageStatement, playerId);
+            bindRecentPlayer(pageStatement, playerId, shopId);
             pageStatement.setInt(4, pageSize);
             pageStatement.setInt(5, offset);
             try (ResultSet resultSet = pageStatement.executeQuery()) {
@@ -1082,8 +1148,9 @@ public abstract class Database {
         return new RecentTransactionPage(entries, page, pageCount, totalEntries);
     }
 
-    private static void bindRecentPlayer(PreparedStatement statement, UUID playerId) throws SQLException {
-        statement.setString(1, playerId.toString());
+    private static void bindRecentPlayer(PreparedStatement statement, UUID playerId, Integer shopId) throws SQLException {
+        if (shopId == null) statement.setString(1, playerId.toString());
+        else statement.setInt(1, shopId);
         statement.setString(2, playerId.toString());
         statement.setBoolean(3, false);
     }
@@ -1133,6 +1200,7 @@ public abstract class Database {
      *                   player made while offline (as {@code double})
      */
     public void getRevenue(final Player player, final long logoutTime, final Callback<Double> callback) {
+        final var playerId = player.getUniqueId().toString();
         new BukkitRunnable() {
             @Override
             public void run() {
@@ -1140,7 +1208,7 @@ public abstract class Database {
 
                 try (Connection con = dataSource.getConnection();
                         PreparedStatement ps = con.prepareStatement("SELECT * FROM " + tableLogs + " WHERE vendor_uuid = ?")) {
-                    ps.setString(1, player.getUniqueId().toString());
+                    ps.setString(1, playerId);
                     ResultSet rs = ps.executeQuery();
 
                     while (rs.next()) {
@@ -1166,7 +1234,7 @@ public abstract class Database {
                     }
 
                     plugin.getLogger().severe("Failed to get revenue from database");
-                    plugin.debug("Failed to get revenue from player \"" + player.getUniqueId().toString() + "\"");
+                    plugin.debug("Failed to get revenue from player \"" + playerId + "\"");
                     plugin.debug(ex);
                 }
             }
@@ -1180,12 +1248,13 @@ public abstract class Database {
      * @param callback  Callback that - if succeeded - returns {@code null}
      */
     public void logLogout(final Player player, final Callback<Void> callback) {
+        final var playerId = player.getUniqueId().toString();
         new BukkitRunnable() {
             @Override
             public void run() {
                 try (Connection con = dataSource.getConnection();
                         PreparedStatement ps = con.prepareStatement("REPLACE INTO " + tableLogouts + " (player,time) VALUES(?,?)")) {
-                    ps.setString(1, player.getUniqueId().toString());
+                    ps.setString(1, playerId);
                     ps.setLong(2, System.currentTimeMillis());
                     ps.executeUpdate();
 
@@ -1216,12 +1285,13 @@ public abstract class Database {
      *                 or {@code -1} if the player has not logged out yet.
      */
     public void getLastLogout(final Player player, final Callback<Long> callback) {
+        final var playerId = player.getUniqueId().toString();
         new BukkitRunnable() {
             @Override
             public void run() {
                 try (Connection con = dataSource.getConnection();
                         PreparedStatement ps = con.prepareStatement("SELECT * FROM " + tableLogouts + " WHERE player = ?")) {
-                    ps.setString(1, player.getUniqueId().toString());
+                    ps.setString(1, playerId);
                     ResultSet rs = ps.executeQuery();
 
                     if (rs.next()) {
@@ -1239,7 +1309,7 @@ public abstract class Database {
                     }
 
                     plugin.getLogger().severe("Failed to get last logout from database");
-                    plugin.debug("Failed to get last logout from player \"" + player.getName() + "\"");
+                    plugin.debug("Failed to get last logout from player \"" + playerId + "\"");
                     plugin.debug(ex);
                 }
             }
@@ -1250,6 +1320,7 @@ public abstract class Database {
      * Closes the data source
      */
     public void disconnect() {
+        initialized = false;
         pendingShopMoves.clear();
         if (dataSource != null) {
             dataSource.close();

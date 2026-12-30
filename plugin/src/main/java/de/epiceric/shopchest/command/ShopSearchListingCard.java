@@ -1,6 +1,8 @@
 package de.epiceric.shopchest.command;
 
 import de.epiceric.shopchest.catalog.ListingAvailability;
+import de.epiceric.shopchest.catalog.ListingCapacity;
+import de.epiceric.shopchest.catalog.ListingCapacityState;
 import de.epiceric.shopchest.catalog.ListingStock;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -31,25 +33,36 @@ final class ShopSearchListingCard {
             Component storefront,
             ListingStock stock
     ) {
+        Objects.requireNonNull(stock, "stock");
+        if (stock.availability() != ListingAvailability.IN_STOCK
+                && stock.availability() != ListingAvailability.UNCHECKED)
+            throw new IllegalArgumentException("Expected an in-stock or unchecked listing");
+        return card(bundleAmount, itemName, formattedBundlePrice, formattedUnitPrice, storefront,
+                false, stock.availability() == ListingAvailability.UNCHECKED, stock.completeBundles());
+    }
+
+    static List<Component> renderSale(int bundleAmount, Component itemName, String formattedBundlePrice,
+                                      String formattedUnitPrice, Component storefront, ListingCapacity capacity) {
+        if (capacity.state() != ListingCapacityState.CAN_ACCEPT && capacity.state() != ListingCapacityState.UNCHECKED)
+            throw new IllegalArgumentException("Expected available or unchecked capacity");
+        return card(bundleAmount, itemName, formattedBundlePrice, formattedUnitPrice, storefront,
+                true, capacity.state() == ListingCapacityState.UNCHECKED, capacity.completeBundles());
+    }
+
+    private static List<Component> card(int bundleAmount, Component itemName, String formattedBundlePrice,
+                                        String formattedUnitPrice, Component storefront, boolean selling,
+                                        boolean unchecked, int bundles) {
         Objects.requireNonNull(itemName, "itemName");
         Objects.requireNonNull(formattedBundlePrice, "formattedBundlePrice");
         Objects.requireNonNull(formattedUnitPrice, "formattedUnitPrice");
         Objects.requireNonNull(storefront, "storefront");
-        Objects.requireNonNull(stock, "stock");
         if (bundleAmount <= 0) {
             throw new IllegalArgumentException("bundleAmount must be positive");
         }
-        if (stock.availability() != ListingAvailability.IN_STOCK
-                && stock.availability() != ListingAvailability.UNCHECKED) {
-            throw new IllegalArgumentException(
-                    "Search cards support only in-stock or unchecked listings");
-        }
-
-        final boolean unchecked = stock.availability() == ListingAvailability.UNCHECKED;
         final TextColor accent = unchecked ? WARNING : VERIFIED;
         final List<Component> lines = new ArrayList<>(unchecked ? 3 : 2);
         lines.add(Component.text(unchecked ? "◇ " : "◆ ", accent)
-                .append(Component.text(bundleAmount + "x ", PRIMARY))
+                .append(Component.text((selling ? "Sell " : "") + bundleAmount + "x ", PRIMARY))
                 .append(itemName.color(PRIMARY))
                 .append(Component.text(" for ", MUTED))
                 .append(Component.text(
@@ -65,7 +78,7 @@ final class ShopSearchListingCard {
                 .append(Component.text("  •  ", DIVIDER));
         if (unchecked) {
             status = status.append(Component.text(
-                            "⚠ STOCK UNCHECKED",
+                            selling ? "⚠ CAPACITY UNCHECKED" : "⚠ STOCK UNCHECKED",
                             WARNING,
                             TextDecoration.BOLD)
                     .hoverEvent(HoverEvent.showText(Component.text(
@@ -74,16 +87,16 @@ final class ShopSearchListingCard {
                             PRIMARY))));
         } else {
             status = status.append(Component.text(
-                    "✓ " + stock.completeBundles() + " full "
-                            + plural(stock.completeBundles(), "bundle", "bundles")
-                            + " available",
+                    (selling ? "✓ Room for " : "✓ ") + bundles + " full "
+                            + plural(bundles, "bundle", "bundles") + (selling ? "" : " available"),
                     VERIFIED));
         }
         lines.add(status);
 
         if (unchecked) {
             lines.add(Component.text(
-                    "  ↳ Registered offer; visit to load its chunk and verify stock",
+                    selling ? "  ↳ Visit the shop to check room for your items"
+                            : "  ↳ Registered offer; visit to load its chunk and verify stock",
                     MUTED));
         }
         return List.copyOf(lines);

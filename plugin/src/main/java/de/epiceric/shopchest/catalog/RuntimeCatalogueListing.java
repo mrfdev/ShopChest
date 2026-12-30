@@ -6,12 +6,19 @@ import java.util.Objects;
 public record RuntimeCatalogueListing(
         RuntimeCatalogueEntry entry,
         ListingStock stock,
-        ListingCapacity capacity
+        ListingCapacity capacity,
+        PublicShopCandidate candidate
 ) {
+    /** Capture the material on the server thread before sorting immutable values on a worker. */
+    public RuntimeCatalogueListing(RuntimeCatalogueEntry entry, ListingStock stock, ListingCapacity capacity) {
+        this(entry, stock, capacity, entry.candidate());
+    }
+
     public RuntimeCatalogueListing {
         Objects.requireNonNull(entry, "entry");
         Objects.requireNonNull(stock, "stock");
         Objects.requireNonNull(capacity, "capacity");
+        Objects.requireNonNull(candidate, "candidate");
     }
 
     public RuntimeCatalogueListing(RuntimeCatalogueEntry entry, ListingStock stock) {

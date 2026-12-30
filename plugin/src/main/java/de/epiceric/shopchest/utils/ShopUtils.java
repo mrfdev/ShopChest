@@ -29,10 +29,14 @@ import de.epiceric.shopchest.event.ShopsLoadedEvent;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.Shop.ShopType;
 import de.epiceric.shopchest.shop.ShopContainer;
+import de.epiceric.shopchest.sql.TradeReceipt;
 
 public class ShopUtils {
 
     private final Map<UUID, Integer> playerShopAmount = new HashMap<>();
+    private final Set<Integer> pendingRemovals = new HashSet<>();
+    // Only outstanding reads need to know about a deletion that raced their result.
+    private final Set<Set<Integer>> pendingLoads = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
     // concurrent since it is updated in async task
     private final Map<UUID, Location> playerLocation = new ConcurrentHashMap<>();
@@ -125,9 +129,23 @@ public class ShopUtils {
      * @param callback Callback that - if succeeded - returns the ID the shop had or was given (as {@code int})
      */
     public void addShop(Shop shop, boolean addToDatabase, Callback<Integer> callback) {
+        register(shop, addToDatabase, null, callback);
+    }
+
+    public void createShop(Shop shop, TradeReceipt charge, Callback<Integer> callback) {
+        register(shop, true, charge, callback);
+    }
+
+    private void register(Shop shop, boolean addToDatabase, TradeReceipt charge, Callback<Integer> callback) {
         plugin.debug("Adding shop... (#" + shop.getID() + ")");
 
         Set<Location> locations = shop.getContainerLocations();
+        if (addToDatabase && !shop.hasId() && locations.stream().anyMatch(this::isShop)) {
+            var occupied = new IllegalStateException("Shop site already registered");
+            if (callback == null) throw occupied;
+            callback.onError(occupied);
+            return;
+        }
         plugin.debug("Added shop using " + locations.size() + " container block(s). (#" + shop.getID() + ")");
         locations.forEach(location -> shopLocation.put(location, shop));
 
@@ -135,7 +153,8 @@ public class ShopUtils {
             if (shop.getShopType() != ShopType.ADMIN) {
                 playerShopAmount.compute(shop.getVendor().getUniqueId(), (uuid, amount) -> amount == null ? 1 : amount + 1);
             }
-            plugin.getShopDatabase().addShop(shop, refreshCatalogueAfter(callback));
+            if (charge == null) plugin.getShopDatabase().addShop(shop, refreshCatalogueAfter(callback));
+            else plugin.getShopDatabase().addShop(shop, charge, refreshCatalogueAfter(callback));
         } else {
             if (callback != null) callback.callSyncResult(shop.getID());
         }
@@ -223,22 +242,90 @@ public class ShopUtils {
      * @see ShopUtils#removeShopById(int, boolean, Callback)
      */
     public void removeShop(Shop shop, boolean removeFromDatabase, Callback<Void> callback) {
-        plugin.debug("Removing shop (#" + shop.getID() + ")");
+        if (removeFromDatabase) {
+            Shop loaded = getShop(shop.getLocation());
+            retireShop(loaded != null && loaded.getID() == shop.getID() ? loaded : shop, null, callback);
+        } else {
+            unregister(shop);
+            if (callback != null) callback.callSyncResult(null);
+        }
+    }
 
+    public boolean isRemoving(Shop shop) { return pendingRemovals.contains(shop.getID()); }
+
+    /** Keep owner and hopper protection in place until the requested deletion commits. */
+    public void retireShop(Shop shop, TradeReceipt refund, Callback<Void> callback) {
+        int id = shop.getID();
+        if (refund != null && (refund.type() != TradeReceipt.Action.REFUND || refund.shopId() != id
+                || !refund.vendor().equals(shop.getVendor().getUniqueId()))) {
+            throw new IllegalArgumentException("Invalid refund reservation");
+        }
+        Shop registered = getShop(shop.getLocation());
+        if (!shop.hasId() || ((refund != null || registered != null) && registered != shop)
+                || plugin.isShopBusy(shop) || plugin.getShopDatabase().isShopHeld(id) || !pendingRemovals.add(id)) {
+            if (callback != null) callback.onError(new IllegalStateException("Shop is unavailable or already being removed"));
+            return;
+        }
+        Callback<Void> after = refreshCatalogueAfter(callback);
+        Callback<Void> deletion = new Callback<>(plugin) {
+            private boolean finished;
+            private boolean firstResult() {
+                if (finished) return false;
+                finished = true;
+                return pendingRemovals.remove(id);
+            }
+
+            @Override public void onResult(Void ignored) {
+                if (!firstResult()) return;
+                Shop current = getShop(shop.getLocation());
+                if (current != null && current.getID() == id) unregister(current);
+                removed(shop);
+                after.onResult(null);
+            }
+
+            @Override public void onError(Throwable failure) {
+                if (firstResult()) after.onError(failure);
+            }
+        };
+        try {
+            if (refund == null) {
+                plugin.getShopDatabase().removeShop(shop, deletion);
+            } else {
+                plugin.getShopDatabase().reserveTrade(refund, new Callback<Boolean>(plugin) {
+                    @Override public void onResult(Boolean reserved) {
+                        if (reserved) deletion.onResult(null);
+                        else deletion.onError(new IllegalStateException("Shop or owner held for another transaction"));
+                    }
+                    @Override public void onError(Throwable failure) { deletion.onError(failure); }
+                });
+            }
+        } catch (RuntimeException failure) {
+            deletion.onError(failure);
+        }
+    }
+
+    public void discardUnsavedShop(Shop shop) {
+        if (shop.hasId() || getShop(shop.getLocation()) != shop) return;
+        unregister(shop);
+        removed(shop);
+    }
+
+    private void removed(Shop shop) {
+        if (shop.hasId()) pendingLoads.forEach(ids -> ids.add(shop.getID()));
+        Location at = shop.getLocation();
+        if (at.isWorldLoaded() && at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)
+                && getShop(at) == null) clearDisplayFacing(shop);
+        if (shop.getShopType() != ShopType.ADMIN) {
+            playerShopAmount.computeIfPresent(shop.getVendor().getUniqueId(), (uuid, count) -> Math.max(0, count - 1));
+        }
+    }
+
+    private void unregister(Shop shop) {
+        plugin.debug("Removing shop (#" + shop.getID() + ")");
         shopLocation.entrySet().removeIf(entry -> entry.getValue() == shop);
         if (shop.isCreated()) {
             shop.removeItem();
             shop.removeHologram();
-        }
-
-        if (removeFromDatabase) {
-            clearDisplayFacing(shop);
-            if (shop.getShopType() != ShopType.ADMIN) {
-                playerShopAmount.compute(shop.getVendor().getUniqueId(), (uuid, amount) -> amount == null ? 0 : Math.max(0, amount - 1));
-            }
-            plugin.getShopDatabase().removeShop(shop, refreshCatalogueAfter(callback));
-        } else {
-            if (callback != null) callback.callSyncResult(null);
         }
     }
 
@@ -270,6 +357,10 @@ public class ShopUtils {
             return;
         }
 
+        if (removeFromDatabase) {
+            retireShop(toRemove.values().iterator().next(), null, callback);
+            return;
+        }
         toRemove.forEach((loc, shop) -> {
             shopLocation.remove(loc);
 
@@ -277,22 +368,7 @@ public class ShopUtils {
             shop.removeHologram();
         });
 
-        Shop first = toRemove.values().iterator().next();
-        boolean isAdmin = first.getShopType() == ShopType.ADMIN;
-        UUID vendorUuid = first.getVendor().getUniqueId();
-
-        // Database#removeShop removes shop by ID so this only needs to be called once
-        if (removeFromDatabase) {
-            clearDisplayFacing(first);
-            if (!isAdmin) {
-                playerShopAmount.compute(vendorUuid, (uuid, amount) -> amount == null ? 0 : Math.max(0, amount - 1));
-            }
-            plugin.getShopDatabase().removeShop(
-                    toRemove.values().iterator().next(),
-                    refreshCatalogueAfter(callback));
-        } else {
-            if (callback != null) callback.callSyncResult(null);
-        }
+        if (callback != null) callback.callSyncResult(null);
     }
 
     /**
@@ -355,10 +431,7 @@ public class ShopUtils {
                         try {
                             int newLimit = Integer.valueOf(spl[1]);
 
-                            if (newLimit < 0) {
-                                limit = -1;
-                                break;
-                            }
+                            if (newLimit < 0) return -1;
 
                             limit = Math.max(limit, newLimit);
                             useDefault = false;
@@ -461,12 +534,16 @@ public class ShopUtils {
                 currentChunks.add(chunk);
             }
         }
+        Set<Integer> retired = new HashSet<>();
+        pendingLoads.add(retired);
         plugin.getShopDatabase().getShopsInChunks(currentChunks.toArray(Chunk[]::new), new Callback<Collection<Shop>>(plugin) {
             @Override
             public void onResult(Collection<Shop> result) {
+                if (!pendingLoads.remove(retired)) return;
                 Collection<Shop> loadedShops = new HashSet<>();
 
                 for (Shop shop : result) {
+                    if (retired.contains(shop.getID()) || isRemoving(shop)) continue;
                     Location loc = shop.getLocation();
 
                     if (!loc.isWorldLoaded()) continue;
@@ -508,6 +585,7 @@ public class ShopUtils {
 
             @Override
             public void onError(Throwable throwable) {
+                pendingLoads.remove(retired);
                 if (callback != null) callback.onError(throwable);
             }
         });

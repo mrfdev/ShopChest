@@ -1,8 +1,235 @@
 # Storefront Beta Test Checklist
 
-Use a private test server and disposable shop/token data. Test with at least two
-ordinary players plus one staff account so permission boundaries and queue
-ordering are visible.
+Use a private test server and disposable shop/token data. Most checks need at
+least two ordinary players plus one staff account so permission boundaries and
+queue ordering are visible. The default audience boundary checks need up to 17
+online accounts; the automated fixture separately verifies the policy with
+synthetic audience snapshots.
+
+## Private stock and upgrade playtest
+
+Use a fresh local Paper 26.4.1 test server with the candidate, Vault, a funded
+test economy and Bolt 1.2.37. The previously staged build 856 cannot verify
+these changes. Use Survival, an ordinary customer with `shopchest.buy` and
+`shopchest.sell`, and a separate vendor. Give the customer no stock access,
+operator status, or bypass. Leave AutoSell off for the first trade.
+
+- [ ] On the disposable server only, set `confirm-shopping: true` and
+  `enable-economy-log: true` in the test config before startup. Both
+  default to false. Keep `invert-mouse-buttons: false`. Use an empty
+  main hand and stand normally for single-bundle trades.
+- [ ] If WorldGuard and the shop hook are active, allow `create-shop`
+  for the vendor and `use-shop` for the customer in the disposable test
+  region. These flags default to deny. Leave unrelated regions alone.
+- [ ] As staff, check `/shops debug status` for 1.16.2, the candidate build, schema 3, the
+  expected Paper API and a valid economy. Existing shops and profiles
+  should still be there. Shops upgraded from schema 2 should show an
+  unknown creation date. Existing schema 3 dates should be unchanged.
+- [ ] With build 865 or later, repeat creation at a saved test chest
+  and on each half of a double chest. Try once immediately after visiting
+  the area after restart. Verify the shop ID, owner count, inventory and
+  balance stay unchanged with both free and paid creation. Two adjacent
+  single chests should still support separate listings. If two IDs already
+  share a chest, follow the [conflict review](troubleshooting.md#reviewing-two-shop-ids-on-one-container).
+- [ ] Stock a vendor-owned normal chest with 32 diamonds. Set the bundle
+  to eight, buy to 40 and sell to 20. The vendor should own its private
+  lock. Keep test fees off and fund both accounts.
+- [ ] As the customer, right-click. Expect a quote without an inventory
+  window or a magical-spell warning. Confirm after one second. Check for
+  exactly eight diamonds, 40 debited, 24 stock left and one history row.
+- [ ] Left-click and confirm. Expect eight returned to stock and 20 credited.
+  Check both balances and `/shops recent`. The customer spent 20 in total.
+  Rapid extra clicks must never deliver a second copy for one payment.
+- [ ] Repeat on a barrel and each side of a double chest. Verify that an unrelated
+  locked chest stays protected, a conflicting owner cannot trade and the
+  vendor can still manage the shop. Check a moderator separately.
+- [ ] With Core and AutoSell installed, turn AutoSell on for the customer.
+  A purchase must stop before payment and leave AutoSell on. Switch it off
+  again. Check a full inventory and a denied shop permission separately.
+  No money or stock should move on a blocked attempt.
+- [ ] With the WorldGuard shop hook enabled, set `use-shop` to deny in
+  the test region. Both directions must stop. Restore the test flag and
+  verify the customer can trade again. Keep the vendor lock private.
+- [ ] Set `confirm-shopping: false` on the test server, reload and repeat
+  the round trip. One click per direction should complete the trade.
+  Restore the original test settings when finished.
+- [ ] Restart cleanly. Confirm stock, balances, history, vendor lock and
+  search scope. Review the manual player and Bedrock checks below.
+
+## Build 856 local playtest
+
+Connect with Java 26.4.1 on the same Mac at `127.0.0.1:28683`.
+The local world is `general`. The WorldGuard region `shops` spans X and Z
+from −64 to 64 around spawn. Stay near spawn for the discovery checks.
+Only the existing local test operator is whitelisted. Trade confirmations
+and history are on for this playtest. Leave the live server alone.
+
+### Solo checks
+
+- [ ] **Open the menu.** Run `/shops info` and `/shops debug status`.
+  Expect 1.16.1-SNAPSHOT, build 856, schema 3 and a ready marketplace.
+  Try `/shops`, Help, Back and Close. Check the text at your usual GUI scale.
+- [ ] **Set up.** In Survival, use `/minecraft:give @s barrel 5` and
+  `/minecraft:give @s diamond 32`. Place two barrels with air above.
+  Check `/cmi balance`. Keep some diamonds in hand for later searches.
+- [ ] **Create a normal shop.** Hold diamonds, run `/shops create` and
+  set 8 per bundle, 40 for customers to buy and 20 for them to sell.
+  Try an invalid price, then correct it. Confirm the fee and click the
+  first barrel within 15 seconds. Expect one shop and one quoted fee.
+  Right-click your barrel to stock it with 24 diamonds.
+- [ ] **Compare both directions.** Wait for the catalogue refresh.
+  Run `/shops search held`, then `/shops search sell held` with the
+  same sample. Expect 40 per bundle (5 each) and a payout of 20
+  (2.50 each), with free space shown for sales. Try both directions
+  under Discover shops and check that Back preserves the choice.
+- [ ] **Check restocking.** Open `/shops menu dashboard`. Expect three
+  complete bundles. Take eight diamonds out and refresh. Two bundles
+  should trigger Needs attention. Rejoin, wait a few seconds and check
+  the combined reminder and its link. Restock and refresh again.
+- [ ] **Trade solo.** A normal shop opens for its owner. To trade alone,
+  hold a diamond, use `/shops create 8 40 20 admin` and click the second
+  barrel. Stay in Survival with AutoSell off. Right-click once to see
+  the quote and check that nothing moves. Repeat after a second, within
+  60 seconds. Expect eight diamonds and a debit of 40. Left-click
+  twice with the same pause to sell eight for 20. Compare `/cmi balance`
+  and `/shops recent`. The round trip costs 20. Admin trades should stay
+  out of normal-shop owner statistics and public search.
+- [ ] **Test both fixes.** Give yourself two shulker boxes with
+  `/minecraft:give @s shulker_box 2`. Place one, hold the other and try
+  `/shops create 1 10 5` on the placed box. Expect a rejection and no fee.
+  Try `/shops config set hologram-text-scale 2`. Expect a validation
+  message and the previous scale to stay in effect.
+- [ ] **Test variants and Featured Listings.** Use Creative to obtain
+  a Mending book and a Speed II potion, then return to Survival. Create
+  a normal shop for each, stock them and try
+  `/shops search category:books enchant:mending` and
+  `/shops search category:potions effect:speed:2`. Compare the summary
+  lines with the item tooltips. Feature the three normal shops, make the
+  third primary, then reopen `/shops profile shops`. Expect it first and
+  the other two in their original order.
+- [ ] **Check staff tools.** Run
+  `/shops admin audit world:general product:diamond age:newer-1d`
+  and `/shops admin recent <your-name>`. Verify the filters and totals.
+  If a trade warning includes a full receipt UUID, keep it private and
+  use `/shops admin trade <reference>` to inspect it. Do not retry an
+  uncertain trade.
+
+### Checks for a separate multiplayer session
+
+- [ ] Have an ordinary customer trade at the normal shop. Compare both
+  balances and inventories with the owner's per-shop history, Today,
+  7 days and 30 days. Check private chat prompts from the other account.
+- [ ] Repeat navigation and item tooltips with a connected Floodgate
+  client using touch and controller input. This local setup is Java-only.
+
+For any failure, record the command or click, expected and actual result,
+game mode and shop ID. Keep player information and trade references private.
+
+## Menu and Client Input
+
+Use both a Java player and a Floodgate/Bedrock player for this section. These
+connected-client checks supplement the automated inventory/event checks.
+
+1. Open `/shops`; check the blue border, readable icon names/lore, own player
+   head, back/page controls, help book, `/menu` star and close barrier. Browse
+   more than one page of shops and recent transactions.
+2. Point at your shop and run `/shops menu`. Verify product, bundle prices,
+   location, stock and hologram controls. Check all six orientations, including
+   reset. Repeat with another owner's shop and confirm editing is unavailable.
+3. Restock an empty shop, fill a customer-sell container and unload a shop's
+   chunk. Refresh the list; distinguish out of stock, full and unchecked.
+4. With a second player watching chat and CMI chat formatting enabled, edit a
+   shop price (for example `500`) and each profile text field. Valid replies,
+   invalid replies and `cancel` must never appear to the other player while a
+   prompt is active. Each valid reply applies once. Let a prompt expire or
+   reopen another page before replying; ordinary chat must resume and the old
+   setting must not change. Confirm current values, Featured Listings and
+   Storefront Display state after saving, removing and reconnecting.
+   Repeat the privacy checks with CMI's `Chat.UsePaperType` set to `false`, then
+   `true`, then back to `false`, restarting the private test server between modes.
+   Do not change ShopChest settings between these runs.
+5. Review advertising with missing requirements, no currency authority, no
+   pass, an active pass, an open request and an expired confirmation. Rapidly
+   click confirm with a full inventory and then disconnect during purchase;
+   verify the existing durable transaction recovery and exact token accounting.
+6. Try shift-click, number keys, offhand swap, double-click, drag across both
+   inventories, outside clicks, Q/drop and creative middle-click/insertion.
+   Repeat while holding a valuable component-rich item on the cursor and with a
+   full inventory. No menu item may enter a player inventory or the world, and
+   player items must remain unchanged.
+7. Close, quit, kick, die, change world and reload while a page or text prompt is
+   active. A stale click or database reply must not reopen a previous page or
+   apply an unintended action. Confirm navigation cannot act twice from rapid
+   repeated clicks.
+8. Verify ordinary players cannot see the staff entry. Open it as staff, revoke
+   the relevant permission and click an old button; the action must be denied.
+   Confirm player management targets the displayed authoritative owner UUID.
+
+Do not install these fixtures or test changes on the live server.
+
+### Guided creation and trade feedback
+
+1. Open **Create a shop** from the dashboard, Help and an empty owner list.
+   Repeat with `/shops create`. An empty hand gives a hint without changing
+   game mode. Try a custom item in the main hand and then in the offhand.
+2. Enter 8 items, 40 paid by the customer and 20 received by the customer.
+   Try zero in each price, invalid numbers, missing permissions, cancelled
+   input and an expired prompt. Ask another player to confirm replies stay
+   private. Check the fee, slots and directions before continuing.
+3. Switch item variants while entering a price, change the fee before and
+   after choosing a container, and repeat clicks rapidly. A stale selection
+   must never charge. Confirm one successful creation and one debit.
+4. Try to create a shulker-box shop trading a dyed shulker box. Check the
+   chest or barrel hint, unchanged balance and absence of a saved shop.
+5. On a later page of **Needs attention**, refresh a shop, edit its price
+   and change its orientation. Use Back to verify the filter and page.
+6. With confirmations enabled, test buying and selling a bundle and a
+   sneaking partial stack with normal and inverted controls. Compare the
+   displayed total with the receipt. Test short stock, space and funds.
+   Verify sellers never see the owner's balance.
+
+### Owner dashboard and staff support
+
+Use disposable data. Keep separate results for keyboard and mouse, controller
+and touch. Record the client versions and input method for each pass.
+
+1. Give one owner a normal shop with 17 matching items in bundles of 8,
+   a full shop buying from customers, an empty shop, an admin shop and
+   an unloaded shop. Open `/shops menu dashboard` and compare the active,
+   full, restock, unchecked and complete bundle counts with the containers.
+   Check the attention list and Back from a filtered second page.
+2. With logging enabled, buy from the owner, sell to them and have them
+   buy elsewhere. Check Today, 7 days, 30 days, best seller by units and
+   per-shop history. Compare earned and spent totals from the owner's
+   perspective. Check server midnight, a short retention period and disabled
+   logging. Remove `shopchest.recent` while a page is loading and while
+   choosing a period. Financial data must remain private.
+3. Join or finish several purchases in a burst. Expect a single reminder
+   with a working attention link. Reconnect during cooldown. Repeat after
+   restocking, unloading and blocking the only qualifying shop before the
+   scan reaches it. No notice should consume cooldown in those cases.
+   Join with the shop chunks unloaded. After the first check, visit a
+   group of shops where one is empty and another has two bundles. Expect
+   a single message identifying the empty shop by ID. Refresh the linked
+   page and check that both are present. Try a stack purchase with only
+   eight items left in a one-item shop and partial fills disabled. The
+   customer should see the shortage without an empty-shop warning to the
+   owner. Use only a disposable fixture for duplicate records. The inactive
+   ID should appear as a paper icon with no click action or restock count.
+4. Move one of three Featured Listings to first place in the menu and
+   via `/shops profile featured primary <id>`. Check the remaining order.
+   With an old menu open, change the selection, suspend the profile or
+   remove the region. The stale action must fail. Confirm both the profile
+   header and details disappear when the last eligible shop is held.
+5. Give staff only `shopchest.admin.recent`. Check a Java name, a prefixed
+   Bedrock name, ambiguous and renamed records, an exact UUID and pagination.
+   Revoke the permission before the next page. Grant `shopchest.admin.trade`
+   separately and compare a read-only inspection with an existing receipt.
+   Confirm no money, items or holds change. Keep screenshots private.
+6. Combine owner, world, product, state and age filters on a multi-page
+   audit. Revisit a page within 60 seconds and compare order and counts.
+   Check `age:unknown` against an upgraded database and `age:newer-1d`
+   against a newly created shop. No filter should load a remote chunk.
 
 ## 1. Staff Setup
 
@@ -50,6 +277,34 @@ shop, including owner/admin shops and either half of a double chest. Check
 unchanged item counts/components and no transfer-triggered hologram updates after
 repeated blocked attempts. Confirm ordinary container transfers still work. Repeat after shop
 creation, extension, splitting, chunk unload/reload, removal and a clean restart.
+
+### Payment and inventory recovery
+
+Use a fresh private fixture with two accounts. Record balances and exact slot
+contents before each case, including the offhand and nested item components.
+
+1. Repeat create, buy, sell and remove clicks rapidly. A veto must cost nothing.
+   Verify a single charge per saved shop and, with refunds enabled, one refund
+   after deletion. Break the last shop block with an axe while sneaking and
+   confirm the container survives until a separate ordinary break.
+2. While the reservation is outstanding, try disconnect, world change, death,
+   permission loss, an inventory swap, a block replacement and a reload.
+   Verify the original shop and item identity before any settlement.
+3. Try offhand opening, unauthorized inventory access and a shulker product
+   inside a shulker shop. Round-trip a component-rich box through an ordinary
+   chest and compare its nested items and foreign PDC.
+4. Force a provider rejection, lost response, write failure and interrupted
+   reservation in separate fixtures. Inspect the journal after restart.
+   Revoke `shopchest.openOther` with stock open. Check that the existing
+   viewer cannot click, swap, drop, shift-click, drag or reopen the stock.
+   Confirm that held shops refuse changes, including staff removal. Check
+   both balances and all affected slots before accepting a reversal.
+5. Check the optional Creative item selector with a blocked game mode reset,
+   disconnect, login, world change and expiry. Never expose an unrestricted
+   temporary Creative inventory. Retain the operator's production setting.
+
+Follow [trade recovery](release-readiness.md#trade-recovery) for ambiguous
+cases. Reconcile accounts and inventory together before clearing a hold.
 
 ### 1MB AutoSell Purchase Protection
 
@@ -219,6 +474,17 @@ state unchanged.
 
 ## 4. Exact Item Search
 
+Use Java keyboard and mouse, Bedrock touch and a controller on the test server.
+Open Discover shops, switch to selling, browse a category, go back, then
+search a held item with custom components. Check that the selected direction
+survives Back and that the sample stays in hand. Compare two potions with
+different durations and two books with different enchantments. Verify
+readable summary lines without hover and native tooltips where supported.
+Try `/shops search sell category:potions effect:speed:2 duration:60`.
+Fill the target shop, unload it and revoke access between pages. Verify room,
+full and unchecked states, no balance disclosure and no stale location after
+suspension. Check both JSON and CSV for identical, sanitized summaries.
+
 Run these equivalent searches:
 
 ```text
@@ -308,10 +574,19 @@ test. Verify FIFO eligible order and at least one minute between title/chat/soun
 broadcasts. A successful message should link both the seller profile and
 `/warp shops`, and decrement exactly one use.
 
-With only five players online, confirm an eligible request stays queued, status
-shows `5/6`, and no pass use or owner/global cooldown begins. Bring a sixth
-player online and confirm the next eligible queue poll can broadcast exactly
-once. Restore `advertising.minimum-online-players` to `6` if it was changed.
+With 15 players online, confirm an eligible request stays queued and no pass use
+or owner/global cooldown begins. With 16 online and only 7 non-AFK according to
+CMI, it must still wait; 8 non-AFK meets the requirement. At 17 online, verify
+that 8 non-AFK waits and 9 meets the requirement. Check the displayed online and
+active counts, and confirm unavailable or unknown CMI AFK state postpones
+dispatch. Restore `advertising.minimum-online-players` to `16` if it was changed.
+
+With an otherwise eligible audience, disconnect the owner and verify the default
+preference keeps the ad queued. Reconnect, enable **Allow ads while offline** or
+run `/shops advertise offline on`, then disconnect again. The ad may now run
+once while the audience remains eligible. Repeat with too few active players to
+confirm the preference cannot bypass the audience rule. Use `offline off` to
+restore the default, and verify both saved preference values across a restart.
 
 After one owner broadcasts, confirm a new request respects the configured owner
 cooldown. Cancel a waiting request with `/shops advertise cancel`; its reserved
@@ -319,6 +594,30 @@ use should return. Make a queued primary temporarily out of stock and confirm
 it waits rather than spends a use. Restore stock and verify a later poll can
 broadcast it. Exercise request expiry on disposable data and verify the
 reservation returns.
+
+On disposable data, expire a default seven-day pass after one of its three
+broadcasts, with a second request still queued. Verify that the pass cannot
+broadcast beyond its deadline, the queue slot is released, and exactly two
+credits are saved. Repeat settlement and restart; neither may add more credits
+or reopen the old request. Review `/shops advertise status` and the GUI for the
+same balance and expiry explanation.
+
+Preview `/shops advertise credits` and confirm the quoted two credits start a
+fresh seven-day pass with two broadcasts, no token charge, and the existing
+owner cooldown. Reuse the confirmation and confirm it cannot spend twice.
+Change the saved balance after preview and require a fresh confirmation. Verify
+that activating more than three saved credits uses only three with default
+terms and leaves the remainder saved. Expiry can return the unused portion
+again, but must never increase the paid allowance.
+
+Use the disposable `AdvertisingFairnessSmoke` fixture for persistence and
+interrupted-delivery checks. A claim withheld before sending receives one
+credit. An unacknowledged `CLAIMED` request at least five minutes old must become
+`UNDELIVERED`, receive one credit, and never replay its public message. Repeat
+recovery and restart to verify the credit remains one-time. A crash after sending
+but before acknowledgment may grant a courtesy credit; it must not send the same
+request again. The fixture's `seed` and `verify` phases use dedicated synthetic
+owners, actual asynchronous repository calls, and the CMI audience adapter.
 
 ## 7. Website Snapshot Export
 
@@ -334,6 +633,13 @@ time, display timezone, source version, schema version, aggregate candidate and
 availability counts, banner, and listing data. Check that
 only marketplace-region normal customer-buy shops are present, including their
 captured in-stock/out-of-stock/unchecked state.
+
+On a disposable server, put one eligible shop on the region edge and one
+just outside it. Run the command with `GLOBAL` discovery and the WorldGuard
+protection hook on, then off after a restart. Repeat with `MARKETPLACE` and
+the hook off. Only the first shop should appear in both files each time.
+Configure a missing region and verify the command reports the problem
+without changing either file.
 
 Search the files for UUIDs, exact coordinates, shop IDs, database row numbers,
 inventory contents, balances, token data, and private moderation data. None
@@ -353,6 +659,7 @@ Before handing the test server back, restore:
 ```text
 /shops config set storefront-discovery.location-scope MARKETPLACE
 /shops config set advertising.global-cooldown-minutes 30
+/shops config set advertising.minimum-online-players 16
 /shops reload
 ```
 

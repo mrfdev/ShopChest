@@ -14,6 +14,11 @@ done
 # Reject legacy/competing selectors, including split --project-prop/--system-prop forms.
 for shopchest_arg in "$@" "${JAVA_OPTS:-}" "${GRADLE_OPTS:-}"; do
     case "$shopchest_arg" in
+        --dependency-verification=strict|-Fstrict) ;;
+        --dependency-verification*|-F*)
+            shopchest_java_error 'ShopChest requires strict Gradle dependency verification.' ;;
+        *shopchestBuild=*|*shopchestVersion=*|*shopchestJavaVersion=*|*shopchestRuntimeJavaVersion=*|*shopchestPaper*=*)
+            shopchest_java_error 'Do not override release metadata. Edit the owning gradle.properties before building.' ;;
         *org.gradle.java.*|*org.gradle.jvmargs*|*shopchestTestJavaVersion*|*java.home*|*java.vendor*|*java.version*|*java.specification.version*)
             shopchest_java_error 'Do not override Java selection with Gradle/JVM properties. Use ONE_MB_BUILD_JAVA_HOME and ONE_MB_TEST_JAVA_HOME for installed Oracle JDKs.' ;;
     esac
@@ -71,9 +76,10 @@ export ONE_MB_BUILD_JAVA_HOME ONE_MB_TEST_JAVA_HOME JAVA_HOME PATH
 # Keep enforced options before the user's '--' end-of-options separator.
 # Competing selectors have already been rejected above.
 set -- \
+    --dependency-verification=strict \
     "-Dorg.gradle.java.home=$ONE_MB_BUILD_JAVA_HOME" \
-    '-Porg.gradle.java.installations.auto-download=false' \
-    '-Porg.gradle.java.installations.auto-detect=false' \
-    '-Porg.gradle.java.installations.paths=' \
-    '-Porg.gradle.java.installations.fromEnv=ONE_MB_BUILD_JAVA_HOME,ONE_MB_TEST_JAVA_HOME' \
+    '-Dorg.gradle.java.installations.auto-download=false' \
+    '-Dorg.gradle.java.installations.auto-detect=false' \
+    '-Dorg.gradle.java.installations.paths=' \
+    '-Dorg.gradle.java.installations.fromEnv=ONE_MB_BUILD_JAVA_HOME,ONE_MB_TEST_JAVA_HOME' \
     "$@"

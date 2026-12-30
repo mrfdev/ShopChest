@@ -28,15 +28,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PaperPlatformContractTest {
 
     @Test
-    void embeddedTargetRequiresAReproducibleStableBuild() throws IOException {
+    void embeddedTargetRequiresAReviewedBetaBuild() throws IOException {
         Properties metadata = new Properties();
         try (InputStream stream = getClass().getResourceAsStream("/shopchest-build.properties")) {
             assertNotNull(stream);
             metadata.load(stream);
         }
-        org.junit.jupiter.api.Assertions.assertEquals("STABLE", metadata.getProperty("paper-channel"));
-        org.junit.jupiter.api.Assertions.assertEquals("26.3.build."
-                + metadata.getProperty("paper-build") + "-stable", metadata.getProperty("paper-api-version"));
+        org.junit.jupiter.api.Assertions.assertEquals("BETA", metadata.getProperty("paper-channel"));
+        org.junit.jupiter.api.Assertions.assertEquals("26.4.1.build."
+                + metadata.getProperty("paper-build") + "-beta", metadata.getProperty("paper-api-version"));
     }
 
     @Test
@@ -48,11 +48,11 @@ class PaperPlatformContractTest {
     }
 
     @Test
-    void pluginDescriptorRequiresPaper263Api() throws IOException {
+    void pluginDescriptorRequiresPaper2641Api() throws IOException {
         try (InputStream stream = getClass().getResourceAsStream("/plugin.yml")) {
             assertNotNull(stream);
             String descriptor = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            assertTrue(descriptor.contains("api-version: '26.3'"));
+            assertTrue(descriptor.contains("api-version: '26.4.1'"));
         }
     }
 

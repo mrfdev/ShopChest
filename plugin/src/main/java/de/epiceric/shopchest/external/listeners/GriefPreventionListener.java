@@ -15,6 +15,7 @@ import de.epiceric.shopchest.event.ShopCreateEvent;
 import de.epiceric.shopchest.event.ShopExtendEvent;
 import de.epiceric.shopchest.utils.Utils;
 import me.ryanhamshire.GriefPrevention.Claim;
+import me.ryanhamshire.GriefPrevention.ClaimPermission;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
 
 public class GriefPreventionListener implements Listener {
@@ -51,12 +52,21 @@ public class GriefPreventionListener implements Listener {
         if (claim == null) 
             return false;
 
-        if (claim.allowContainers(player) != null) {
+        if (inventoryDenied(claim, player)) {
             e.setCancelled(true);
             plugin.debug("Cancel Reason: GriefPrevention");
             return true;
         }
 
         return false;
+    }
+
+    @SuppressWarnings("deprecation") // Preserve 16.17 compatibility for existing optional installations.
+    static boolean inventoryDenied(Claim claim, Player player) {
+        try {
+            return claim.checkPermission(player, ClaimPermission.Inventory, null) != null;
+        } catch (NoSuchMethodError olderApi) {
+            return claim.allowContainers(player) != null;
+        }
     }
 }

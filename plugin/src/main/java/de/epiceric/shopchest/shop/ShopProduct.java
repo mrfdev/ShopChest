@@ -10,7 +10,7 @@ public class ShopProduct {
     private final int amount;
 
     public ShopProduct(ItemStack itemStack, int amount) {
-        this.itemStack = new ItemStack(itemStack);
+        this.itemStack = itemStack.clone();
         this.itemStack.setAmount(1);
         this.amount = amount;
     }

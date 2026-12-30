@@ -77,6 +77,8 @@ public record ShopChestSupportReport(
         lines.add("Dependencies: " + dependencySummary());
         lines.add("Economy: " + economyName(plugin));
         lines.add("Active hooks: " + activeHookSummary(plugin));
+        if (plugin.getPublicCatalogue() != null) lines.addAll(plugin.getPublicCatalogue().diagnostics());
+        else lines.add("Public catalogue: unavailable");
         lines.add("CMI worth advisory: "
                 + plugin.getCmiWorthPriceAdvisor().status().summary());
         lines.add("Database: " + Config.databaseType

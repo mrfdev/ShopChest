@@ -1,0 +1,9 @@
+name: ShopMenuChatPrivacySmoke
+version: '1.0'
+main: ShopMenuChatPrivacySmoke
+api-version: '${paperVersion}'
+depend: [ShopChest, CMI]
+commands:
+  chatprivacysmoke:
+    description: Disposable private menu chat checks against the expected legacy or modern CMI mode
+    usage: /chatprivacysmoke <legacy|modern>

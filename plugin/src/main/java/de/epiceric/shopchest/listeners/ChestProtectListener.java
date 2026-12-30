@@ -1,17 +1,12 @@
 package de.epiceric.shopchest.listeners;
 
 import de.epiceric.shopchest.ShopChest;
-import de.epiceric.shopchest.config.Config;
-import de.epiceric.shopchest.config.Placeholder;
 import de.epiceric.shopchest.event.ShopExtendEvent;
 import de.epiceric.shopchest.language.Message;
 import de.epiceric.shopchest.language.MessageRegistry;
-import de.epiceric.shopchest.language.Replacement;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.ShopContainer;
-import de.epiceric.shopchest.shop.Shop.ShopType;
 import de.epiceric.shopchest.utils.*;
-import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
@@ -40,8 +35,7 @@ public class ChestProtectListener implements Listener {
         this.shopUtils = plugin.getShopUtils();
     }
 
-    private void remove(final Shop shop, final Block b, final Player p) {
-        final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+    private void split(final Shop shop, final Block b) {
         Set<Location> containerLocations = shop.getContainerLocations();
         if (containerLocations.size() > 1) {
             Location loc = containerLocations.stream()
@@ -55,66 +49,32 @@ public class ChestProtectListener implements Listener {
             final Shop newShop = new Shop(shop.getID(), plugin, shop.getVendor(), shop.getProduct(), loc, shop.getBuyPrice(), shop.getSellPrice(), shop.getShopType());
 
             shopUtils.replaceShopContainer(shop, newShop, Set.of(loc));
-            return;
         }
-
-        double creationPrice = shop.getShopType() == ShopType.ADMIN ? Config.shopCreationPriceAdmin : Config.shopCreationPriceNormal;
-        if (creationPrice > 0 && Config.refundShopCreation && p.getUniqueId().equals(shop.getVendor().getUniqueId())) {
-            EconomyResponse r = plugin.getEconomy().depositPlayer(p, shop.getLocation().getWorld().getName(), creationPrice);
-            if (!r.transactionSuccess()) {
-                plugin.debug("Economy transaction failed: " + r.errorMessage);
-                p.sendMessage(messageRegistry.getMessage(Message.ERROR_OCCURRED,
-                        new Replacement(Placeholder.ERROR, r.errorMessage)));
-                p.sendMessage(messageRegistry.getMessage(Message.SHOP_REMOVED_REFUND,
-                        new Replacement(Placeholder.CREATION_PRICE, 0)));
-            } else {
-                p.sendMessage(messageRegistry.getMessage(Message.SHOP_REMOVED_REFUND,
-                        new Replacement(Placeholder.CREATION_PRICE, creationPrice)));
-            }
-        } else {
-            p.sendMessage(messageRegistry.getMessage(Message.SHOP_REMOVED));
-        }
-
-        shopUtils.removeShop(shop, true);
-        plugin.debug(String.format("%s broke %s's shop (#%d)", p.getName(), shop.getVendor().getName(), shop.getID()));
     }
 
-    @EventHandler(ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent e) {
-        final Block b = e.getBlock();
-
-        if (shopUtils.isShop(b.getLocation())) {
-            final Shop shop = shopUtils.getShop(e.getBlock().getLocation());
-            Player p = e.getPlayer();
-
-            if (shop.hasId() && p.isSneaking() && Utils.hasAxeInHand(p)) {
-                plugin.debug(String.format("%s tries to break %s's shop (#%d)", p.getName(), shop.getVendor().getName(), shop.getID()));
-
-                if (shop.getShopType() == Shop.ShopType.ADMIN) {
-                    if (p.hasPermission(Permissions.REMOVE_ADMIN)) {
-                        return;
-                    }
-                } else {
-                    if (shop.getVendor().getUniqueId().equals(p.getUniqueId()) || p.hasPermission(Permissions.REMOVE_OTHER)) {
-                        return;
-                    }
-                }
-            }
-
-            if (shop.getItem() != null) {
-                shop.getItem().resetForPlayer(p);
-            }
-
+        Shop shop = shopUtils.getShop(e.getBlock().getLocation());
+        if (shop == null) return;
+        Player player = e.getPlayer();
+        if (shop.hasId() && !plugin.isShopBusy(shop) && player.isSneaking()
+                && Utils.hasAxeInHand(player) && ShopFees.mayRemove(player, shop)) {
+            if (shop.getContainerLocations().size() > 1) return;
+            // Keep the last container and all its stock in the world until SQL confirms removal.
+            // A subsequent ordinary break is subject to Paper's full block-protection path.
             e.setCancelled(true);
-            final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
-            e.getPlayer().sendMessage(messageRegistry.getMessage(Message.CANNOT_BREAK_SHOP));
+            ShopFees.remove(plugin, player, shop);
+            return;
         }
+        if (shop.getItem() != null) shop.getItem().resetForPlayer(player);
+        e.setCancelled(true);
+        player.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(Message.CANNOT_BREAK_SHOP));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onShopBlockBroken(BlockBreakEvent event) {
         Shop shop = shopUtils.getShop(event.getBlock().getLocation());
-        if (shop != null) remove(shop, event.getBlock(), event.getPlayer());
+        if (shop != null) split(shop, event.getBlock());
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -147,7 +107,7 @@ public class ChestProtectListener implements Listener {
         final Shop shop = shopUtils.getShop(b.getRelative(connectedSide(data)).getLocation());
         if (shop == null)
             return;
-        if (!shop.hasId()) {
+        if (!shop.hasId() || plugin.isShopBusy(shop)) {
             e.setCancelled(true);
             return;
         }

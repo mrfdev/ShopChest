@@ -22,6 +22,14 @@ public final class FeaturedListingChoices {
                 && PublicCatalogueEligibility.isEligible(candidate);
     }
 
+    public static List<Integer> primary(List<Integer> selected, int id) {
+        if (id <= 0 || !selected.contains(id)) throw new IllegalArgumentException("Choose a Featured Listing first");
+        var reordered = new java.util.ArrayList<>(selected);
+        reordered.remove(Integer.valueOf(id));
+        reordered.addFirst(id);
+        return List.copyOf(reordered);
+    }
+
     public static List<Integer> eligibleShopIds(
             UUID ownerId,
             Collection<PublicShopCandidate> candidates

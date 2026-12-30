@@ -8,12 +8,14 @@ import de.epiceric.shopchest.config.hologram.HologramItemDetails;
 import de.epiceric.shopchest.diagnostics.ShopChestSupportReport;
 import de.epiceric.shopchest.diagnostics.PluginBuildInfo;
 import de.epiceric.shopchest.diagnostics.ShopAuditFinding;
+import de.epiceric.shopchest.diagnostics.ShopAuditFilter;
 import de.epiceric.shopchest.diagnostics.ShopAuditIssue;
 import de.epiceric.shopchest.diagnostics.ShopAuditReport;
 import de.epiceric.shopchest.diagnostics.ShopAuditService;
 import de.epiceric.shopchest.diagnostics.ShopAuditSummary;
 import de.epiceric.shopchest.event.*;
 import de.epiceric.shopchest.language.Message;
+import de.epiceric.shopchest.language.ShopMessages;
 import de.epiceric.shopchest.language.MessageRegistry;
 import de.epiceric.shopchest.language.Replacement;
 import de.epiceric.shopchest.display.HologramTextFormatter;
@@ -121,6 +123,9 @@ class ShopCommandExecutor implements CommandExecutor {
     }
 
     void invalidateEphemeralState() {
+        if (plugin.getShopMenu() != null) {
+            plugin.getShopMenu().invalidate();
+        }
         shopSearchCommandHandler.invalidate();
         advertisingCommandHandler.invalidateDrafts();
         if (plugin.getStorefrontDisplayManager() != null) {
@@ -128,6 +133,14 @@ class ShopCommandExecutor implements CommandExecutor {
         }
         adminTeleportTargets.clear();
         adminTeleportTargetExpiry.clear();
+    }
+
+    AdvertisingCommandHandler advertisingMenuActions() {
+        return advertisingCommandHandler;
+    }
+
+    StorefrontProfileCommandHandler profileMenuActions() {
+        return storefrontProfileCommandHandler;
     }
 
     @Override
@@ -150,7 +163,19 @@ class ShopCommandExecutor implements CommandExecutor {
                 return false;
             }
 
-            if (subCommand.getName().equalsIgnoreCase("reload")) {
+            if (subCommand.getName().equalsIgnoreCase("menu")) {
+                if (sender instanceof Player player && args.length == 1) {
+                    plugin.getShopMenu().open(player);
+                } else if (sender instanceof Player player && args.length == 2 && args[1].equalsIgnoreCase("attention")) {
+                    plugin.getShopMenu().openAttention(player);
+                } else if (sender instanceof Player player && args.length == 2 && args[1].equalsIgnoreCase("dashboard")) {
+                    plugin.getShopMenu().openDashboard(player);
+                } else if (!(sender instanceof Player)) {
+                    sender.sendMessage(Component.text("Only players can open the shop menu.", NamedTextColor.RED));
+                } else {
+                    return false;
+                }
+            } else if (subCommand.getName().equalsIgnoreCase("reload")) {
                 if (sender.hasPermission(Permissions.RELOAD)) {
                     reload(sender);
                 } else {
@@ -199,7 +224,9 @@ class ShopCommandExecutor implements CommandExecutor {
                     Player p = (Player) sender;
 
                     if (subCommand.getName().equalsIgnoreCase("create")) {
-                        if (args.length == 4) {
+                        if (args.length == 1) {
+                            plugin.getShopMenu().openCreation(p);
+                        } else if (args.length == 4) {
                             create(args, Shop.ShopType.NORMAL, p);
                         } else if (args.length == 5) {
                             if (args[4].equalsIgnoreCase("normal")) {
@@ -249,7 +276,8 @@ class ShopCommandExecutor implements CommandExecutor {
                         } else {
                             final Integer page = parsePage(p, args.length == 2 ? args[1] : null);
                             if (page != null) {
-                                listRecentTransactions(p, page);
+                                listRecentTransactions(p, new HistoryView(
+                                        new StaffLookup(p.getUniqueId(), p.getName()), false), page);
                             }
                         }
                     } else {
@@ -264,22 +292,23 @@ class ShopCommandExecutor implements CommandExecutor {
         return false;
     }
 
-    private void listRecentTransactions(Player player, int requestedPage) {
+    private void listRecentTransactions(CommandSender viewer, HistoryView view, int requestedPage) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+        if (!view.allowed(viewer)) return;
         if (!Config.enableEconomyLog) {
-            player.sendMessage(messageRegistry.getMessage(Message.RECENT_LOGGING_DISABLED));
+            viewer.sendMessage(messageRegistry.getMessage(Message.RECENT_LOGGING_DISABLED));
         }
-        player.sendMessage(messageRegistry.getMessage(Message.RECENT_LOADING));
+        viewer.sendMessage(messageRegistry.getMessage(Message.RECENT_LOADING));
 
         plugin.getShopDatabase().getRecentTransactions(
-                player.getUniqueId(),
+                view.target().id(),
                 requestedPage,
                 RECENT_PAGE_SIZE,
                 new Callback<RecentTransactionPage>(plugin) {
                     @Override
                     public void onResult(RecentTransactionPage result) {
-                        if (player.isOnline()) {
-                            displayRecentTransactions(player, result);
+                        if (view.allowed(viewer)) {
+                            displayRecentTransactions(viewer, view, result);
                         }
                     }
 
@@ -288,22 +317,25 @@ class ShopCommandExecutor implements CommandExecutor {
                         if (throwable != null) {
                             plugin.debug(throwable);
                         }
-                        if (player.isOnline()) {
-                            player.sendMessage(messageRegistry.getMessage(Message.RECENT_ERROR));
+                        if (view.allowed(viewer)) {
+                            viewer.sendMessage(messageRegistry.getMessage(Message.RECENT_ERROR));
                         }
                     }
                 });
     }
 
-    private void displayRecentTransactions(Player player, RecentTransactionPage page) {
+    private void displayRecentTransactions(CommandSender viewer, HistoryView view, RecentTransactionPage page) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+        if (view.staff()) viewer.sendMessage(Component.text(
+                "Private history for " + view.target().label() + " • from their perspective", NamedTextColor.GOLD));
         if (page.entries().isEmpty()) {
-            player.sendMessage(messageRegistry.getMessage(Message.RECENT_EMPTY));
+            viewer.sendMessage(view.staff() ? "No recorded trades for this player."
+                    : messageRegistry.getMessage(Message.RECENT_EMPTY));
             return;
         }
 
-        player.sendMessage(" ");
-        player.sendMessage(messageRegistry.getMessage(
+        viewer.sendMessage(" ");
+        viewer.sendMessage(messageRegistry.getMessage(
                 Message.RECENT_HEADER,
                 new Replacement(Placeholder.PAGE, page.page()),
                 new Replacement(Placeholder.PAGES, page.pageCount()),
@@ -312,21 +344,21 @@ class ShopCommandExecutor implements CommandExecutor {
         double earned = 0;
         double spent = 0;
         for (RecentTransaction transaction : page.entries()) {
-            final double moneyDelta = transaction.moneyDelta(player.getUniqueId());
+            final double moneyDelta = transaction.moneyDelta(view.target().id());
             if (moneyDelta > 0) {
                 earned += moneyDelta;
             } else if (moneyDelta < 0) {
                 spent -= moneyDelta;
             }
 
-            final Message entryMessage = recentEntryMessage(transaction.perspective(player.getUniqueId()));
+            final Message entryMessage = recentEntryMessage(transaction.perspective(view.target().id()));
             if (entryMessage == null) {
                 continue;
             }
             final String itemName = HologramTextFormatter.sanitizeItemName(
                     transaction.productName(), RECENT_ITEM_NAME_LENGTH);
             final String counterparty = HologramTextFormatter.sanitizeItemName(
-                    transaction.counterparty(player.getUniqueId()), 24);
+                    transaction.counterparty(view.target().id()), 24);
             final String signedPrice = formatSignedMoney(moneyDelta);
             final String entry = messageRegistry.getMessage(
                     entryMessage,
@@ -334,18 +366,18 @@ class ShopCommandExecutor implements CommandExecutor {
                     new Replacement(Placeholder.ITEM_NAME, itemName),
                     new Replacement(Placeholder.COUNTERPARTY, counterparty),
                     new Replacement(Placeholder.PRICE, signedPrice));
-            player.sendMessage(LEGACY_SERIALIZER.deserialize(entry)
+            viewer.sendMessage(LEGACY_SERIALIZER.deserialize(entry)
                     .hoverEvent(buildRecentHover(
                             transaction, itemName, counterparty, signedPrice)));
         }
 
-        player.sendMessage(messageRegistry.getMessage(
+        viewer.sendMessage(messageRegistry.getMessage(
                 Message.RECENT_SUMMARY,
                 new Replacement(Placeholder.EARNED, plugin.getEconomy().format(earned)),
                 new Replacement(Placeholder.SPENT, plugin.getEconomy().format(spent)),
                 new Replacement(Placeholder.NET, formatSignedMoney(earned - spent))));
-        sendRecentNavigation(player, page);
-        player.sendMessage(" ");
+        sendRecentNavigation(viewer, view, page);
+        viewer.sendMessage(" ");
     }
 
     private Message recentEntryMessage(RecentTransaction.Perspective perspective) {
@@ -412,7 +444,7 @@ class ShopCommandExecutor implements CommandExecutor {
         return plugin.getEconomy().format(0);
     }
 
-    private void sendRecentNavigation(Player player, RecentTransactionPage page) {
+    private void sendRecentNavigation(CommandSender viewer, HistoryView view, RecentTransactionPage page) {
         if (page.pageCount() <= 1) {
             return;
         }
@@ -423,7 +455,7 @@ class ShopCommandExecutor implements CommandExecutor {
             navigation = navigation.append(LEGACY_SERIALIZER
                     .deserialize(messageRegistry.getMessage(Message.SHOP_LIST_PREVIOUS))
                     .clickEvent(ClickEvent.runCommand(
-                            "/" + Config.mainCommandName + " recent " + (page.page() - 1))));
+                            view.command(Config.mainCommandName, page.page() - 1))));
         }
         if (page.page() > 1 && page.page() < page.pageCount()) {
             navigation = navigation.append(Component.text("  ", NamedTextColor.GRAY));
@@ -432,9 +464,9 @@ class ShopCommandExecutor implements CommandExecutor {
             navigation = navigation.append(LEGACY_SERIALIZER
                     .deserialize(messageRegistry.getMessage(Message.SHOP_LIST_NEXT))
                     .clickEvent(ClickEvent.runCommand(
-                            "/" + Config.mainCommandName + " recent " + (page.page() + 1))));
+                            view.command(Config.mainCommandName, page.page() + 1))));
         }
-        player.sendMessage(navigation);
+        viewer.sendMessage(navigation);
     }
 
     private void sendPluginInfo(CommandSender sender) {
@@ -490,6 +522,38 @@ class ShopCommandExecutor implements CommandExecutor {
             return true;
         }
 
+        if (args[1].equalsIgnoreCase("recent")) {
+            if (!HistoryView.privateAccess(sender, Permissions.ADMIN_RECENT)) {
+                sender.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_ADMIN));
+                return true;
+            }
+            if (args.length < 3 || args.length > 4) {
+                sender.sendMessage("/" + Config.mainCommandName + " admin recent <player|uuid> [page]");
+                return true;
+            }
+            var target = StaffLookup.resolve(plugin.getServer(), args[2]);
+            if (target.isEmpty()) {
+                sender.sendMessage(Component.text("No unique local player match. Use the exact server UUID.", NamedTextColor.YELLOW));
+                return true;
+            }
+            Integer page = parsePage(sender, args.length == 4 ? args[3] : null);
+            if (page != null) listRecentTransactions(sender, new HistoryView(target.get(), true), page);
+            return true;
+        }
+
+        if (args[1].equalsIgnoreCase("trade")) {
+            if (!HistoryView.privateAccess(sender, Permissions.ADMIN_TRADE)) {
+                sender.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_ADMIN));
+                return true;
+            }
+            if (args.length != 3 || StaffLookup.reference(args[2]).isEmpty()) {
+                sender.sendMessage("/" + Config.mainCommandName + " admin trade <full receipt UUID>");
+                return true;
+            }
+            inspectTrade(sender, UUID.fromString(args[2]));
+            return true;
+        }
+
         if (args[1].equalsIgnoreCase("list")) {
             if (!sender.hasPermission(Permissions.ADMIN_LIST)) {
                 sender.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_ADMIN_LIST));
@@ -534,30 +598,15 @@ class ShopCommandExecutor implements CommandExecutor {
                         Message.NO_PERMISSION_ADMIN_AUDIT));
                 return true;
             }
-            if (args.length > 4) {
-                sendAdminHelp(sender);
-                return true;
-            }
-
-            final AuditScope scope;
-            if (args.length == 2
-                    || args[2].equalsIgnoreCase("all")
-                    || args[2].equals("*")) {
-                scope = AuditScope.all();
-            } else {
-                final OfflinePlayer owner = findOfflinePlayer(args[2]);
-                if (owner == null) {
-                    sender.sendMessage(messageRegistry.getMessage(
-                            Message.SHOP_LIST_PLAYER_NOT_FOUND,
-                            new Replacement(Placeholder.PLAYER, args[2])));
-                    return true;
-                }
-                scope = AuditScope.player(owner);
-            }
-
-            final Integer page = parsePage(sender, args.length == 4 ? args[3] : null);
-            if (page != null) {
-                sendAdminAudit(sender, scope, page, args.length == 4);
+            try {
+                var query = ShopAuditFilter.parse(java.util.Arrays.asList(args).subList(2, args.length), input ->
+                        StaffLookup.resolve(plugin.getServer(), input).map(StaffLookup::id).orElse(null));
+                sendAdminAudit(sender, query.filter(), query.page(), query.explicitPage());
+            } catch (IllegalArgumentException invalid) {
+                sender.sendMessage(Component.text("Check filters and use a unique cached owner name or server UUID.",
+                        NamedTextColor.YELLOW));
+                sender.sendMessage("/" + Config.mainCommandName + " admin audit [player|all] [world:name] "
+                        + "[owner:uuid] [product:item] [state:blocked] [age:7d|newer-7d|unknown] [page]");
             }
             return true;
         }
@@ -595,8 +644,34 @@ class ShopCommandExecutor implements CommandExecutor {
         return true;
     }
 
+    private void inspectTrade(CommandSender sender, UUID reference) {
+        plugin.getShopDatabase().inspectTrade(reference, new Callback<>(plugin) {
+            @Override public void onResult(java.util.Optional<de.epiceric.shopchest.sql.TradeInspection> result) {
+                if (!HistoryView.privateAccess(sender, Permissions.ADMIN_TRADE)) return;
+                if (result.isEmpty()) {
+                    sender.sendMessage(Component.text("No receipt found for " + reference, NamedTextColor.YELLOW));
+                    return;
+                }
+                var receipt = result.get();
+                sender.sendMessage(Component.text("Private receipt " + receipt.id(), NamedTextColor.GOLD));
+                sender.sendMessage(Component.text("State: " + receipt.state() + " | stage: " + receipt.stage()));
+                sender.sendMessage(Component.text("Created: " + receipt.created() + " | updated: " + receipt.updated()));
+                sender.sendMessage(Component.text("Holds: " + receipt.holds().size(), NamedTextColor.YELLOW));
+                for (String hold : receipt.holds()) sender.sendMessage(Component.text("  " + hold, NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("Read-only receipt. Follow the recovery guide for unresolved trades.",
+                        NamedTextColor.GRAY));
+            }
+
+            @Override public void onError(Throwable error) {
+                if (HistoryView.privateAccess(sender, Permissions.ADMIN_TRADE))
+                    sender.sendMessage(Component.text("Receipt lookup failed. Check the server log.", NamedTextColor.RED));
+            }
+        });
+    }
+
     private boolean hasAdminCommandPermission(CommandSender sender) {
         return sender.hasPermission(Permissions.ADMIN_LIST)
+                || sender.hasPermission(Permissions.ADMIN_RECENT) || sender.hasPermission(Permissions.ADMIN_TRADE)
                 || sender.hasPermission(Permissions.ADMIN_AUDIT)
                 || sender.hasPermission(Permissions.ADMIN_DEBUG)
                 || sender.hasPermission(Permissions.ADMIN_STOREFRONT)
@@ -774,11 +849,16 @@ class ShopCommandExecutor implements CommandExecutor {
 
         sender.sendMessage(" ");
         sender.sendMessage(messageRegistry.getMessage(Message.ADMIN_HELP_HEADER));
+        if (sender.hasPermission(Permissions.ADMIN_RECENT)) sender.sendMessage("§6/" + Config.mainCommandName
+                + " admin recent <player|uuid> [page] §7- Private player history (shopchest.admin.recent)");
+        if (sender.hasPermission(Permissions.ADMIN_TRADE)) sender.sendMessage("§6/" + Config.mainCommandName
+                + " admin trade <reference> §7- Read-only receipt (shopchest.admin.trade)");
         if (sender.hasPermission(Permissions.ADMIN_LIST)) {
             sender.sendMessage(messageRegistry.getMessage(Message.ADMIN_HELP_LIST, command));
         }
         if (sender.hasPermission(Permissions.ADMIN_AUDIT)) {
             sender.sendMessage(messageRegistry.getMessage(Message.ADMIN_HELP_AUDIT, command));
+            sender.sendMessage("§7Filters: world:name owner:uuid product:stone state:blocked age:7d|newer-7d|unknown");
         }
         if (sender.hasPermission(Permissions.ADMIN_DEBUG)) {
             sender.sendMessage(messageRegistry.getMessage(Message.ADMIN_HELP_DEBUG, command));
@@ -803,7 +883,7 @@ class ShopCommandExecutor implements CommandExecutor {
 
     private void sendAdminAudit(
             CommandSender sender,
-            AuditScope scope,
+            ShopAuditFilter scope,
             int requestedPage,
             boolean reuseCompletedSnapshot
     ) {
@@ -839,10 +919,15 @@ class ShopCommandExecutor implements CommandExecutor {
                             try {
                                 shopAuditService.inspect(
                                         records,
-                                        scope.ownerUuid(),
+                                        scope,
                                         report -> {
                                             adminAuditInProgress = false;
                                             if (canReceiveAudit(sender)) {
+                                                if (adminAuditCache.size() >= 16) {
+                                                    var oldest = adminAuditCache.entrySet().stream()
+                                                            .min(Comparator.comparingLong(e -> e.getValue().completedAtNanos()));
+                                                    oldest.ifPresent(entry -> adminAuditCache.remove(entry.getKey()));
+                                                }
                                                 adminAuditCache.put(
                                                         cacheKey,
                                                         new AuditCacheEntry(
@@ -879,19 +964,24 @@ class ShopCommandExecutor implements CommandExecutor {
 
     private void displayAdminAudit(
             CommandSender sender,
-            AuditScope scope,
+            ShopAuditFilter scope,
             ShopAuditReport report,
             int requestedPage
     ) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
         final ShopAuditSummary summary = report.summary();
         final PageSlice<ShopAuditFinding> page = PageSlice.of(
-                report.reviewFindings(),
+                scope.reviewOnly() ? report.reviewFindings() : report.findings(),
                 requestedPage,
                 ADMIN_AUDIT_PAGE_SIZE);
 
         sender.sendMessage(" ");
-        sender.sendMessage(messageRegistry.getMessage(
+        if (!scope.reviewOnly()) {
+            sender.sendMessage(Component.text("Shop audit • " + page.page() + "/" + page.pageCount()
+                    + " • " + page.totalEntries() + " matches", NamedTextColor.GOLD));
+            sender.sendMessage(Component.text("Filters: " + scope.pageSelector(), NamedTextColor.GRAY));
+        } else {
+            sender.sendMessage(messageRegistry.getMessage(
                 Message.ADMIN_AUDIT_HEADER,
                 new Replacement(Placeholder.PAGE, page.page()),
                 new Replacement(Placeholder.PAGES, page.pageCount()),
@@ -902,7 +992,8 @@ class ShopCommandExecutor implements CommandExecutor {
                         Message.ADMIN_AUDIT_SCOPE_PLAYER,
                         new Replacement(
                                 Placeholder.PLAYER,
-                                sanitizeAuditValue(scope.displayName(), 36))));
+                                scope.ownerUuid().toString())));
+        }
         if (Config.removeShopOnError) {
             sender.sendMessage(messageRegistry.getMessage(
                     Message.ADMIN_AUDIT_REMOVE_ON_ERROR_WARNING));
@@ -946,7 +1037,9 @@ class ShopCommandExecutor implements CommandExecutor {
                     new Replacement(
                             Placeholder.SHOP_ID,
                             sanitizeAuditValue(record.rawId(), 24)),
-                    new Replacement(Placeholder.VALUE, auditReasonList(finding)),
+                    new Replacement(Placeholder.VALUE, auditReasonList(finding)
+                            + (scope.reviewOnly() ? "" : " • " + (finding.material() == null ? "unknown product" : finding.material())
+                            + " • age " + (finding.ageDays() == null ? "unknown" : finding.ageDays() + "d"))),
                     new Replacement(
                             Placeholder.PLAYER,
                             sanitizeAuditValue(record.vendor(), 36)),
@@ -987,7 +1080,7 @@ class ShopCommandExecutor implements CommandExecutor {
             reasons.add(messageRegistry.getMessage(
                     Message.ADMIN_AUDIT_REASON_UNCHECKED));
         }
-        return String.join(", ", reasons);
+        return finding.healthy() ? "Ready" : String.join(", ", reasons);
     }
 
     private Message auditReasonMessage(ShopAuditIssue issue) {
@@ -1011,7 +1104,7 @@ class ShopCommandExecutor implements CommandExecutor {
 
     private void sendAdminAuditNavigation(
             CommandSender sender,
-            AuditScope scope,
+            ShopAuditFilter scope,
             PageSlice<?> page
     ) {
         if (page.pageCount() <= 1) {
@@ -1056,7 +1149,7 @@ class ShopCommandExecutor implements CommandExecutor {
         sender.sendMessage(navigation);
     }
 
-    private String adminAuditPageCommand(AuditScope scope, int page) {
+    private String adminAuditPageCommand(ShopAuditFilter scope, int page) {
         return "/" + Config.mainCommandName + " admin audit "
                 + scope.pageSelector() + " " + page;
     }
@@ -1113,6 +1206,7 @@ class ShopCommandExecutor implements CommandExecutor {
             DatabaseDiagnostics databaseDiagnostics,
             boolean databaseQueryFailed
     ) {
+        if (!sender.hasPermission(Permissions.ADMIN_DEBUG) || sender instanceof Player p && !p.isOnline()) return;
         final ShopChestSupportReport report = ShopChestSupportReport.create(
                 plugin, databaseDiagnostics, databaseQueryFailed);
         if (!(sender instanceof Player)) {
@@ -1148,6 +1242,8 @@ class ShopCommandExecutor implements CommandExecutor {
                 || line.startsWith("Dependencies:")
                 || line.startsWith("Economy:")
                 || line.startsWith("Active hooks:")
+                || line.startsWith("Public catalogue:")
+                || line.startsWith("Discovery scope:")
                 || line.startsWith("Database:")
                 || line.startsWith("Registered shops:")
                 || line.startsWith("Loaded shops:")
@@ -1330,6 +1426,15 @@ class ShopCommandExecutor implements CommandExecutor {
                     transactionAmount);
         }
 
+        // The owner query also returns saved records that are not active at this block.
+        if (shop.hasId()) {
+            Shop active = shopUtils.getShop(location);
+            if (active == null || !active.hasId() || plugin.getShopDatabase().isShopHeld(shop.getID())) {
+                return ShopListHealth.unavailable(shop.getBuyPrice(), adminShop, transactionAmount);
+            }
+            if (active.getID() != shop.getID()) return ShopListHealth.shadowed();
+        }
+
         final Block containerBlock = world.getBlockAt(
                 location.getBlockX(),
                 location.getBlockY(),
@@ -1361,15 +1466,10 @@ class ShopCommandExecutor implements CommandExecutor {
                     blocked);
         }
 
-        final InventoryHealth inventoryHealth = inspectInventory(
-                container.getInventory(),
-                shop.getProduct().getItemStack());
-        return ShopListHealth.checked(
+        return ShopListHealth.normal(
                 shop.getBuyPrice(),
                 shop.getSellPrice(),
-                false,
-                inventoryHealth.stock(),
-                inventoryHealth.freeSpace(),
+                Utils.inspectShopInventory(container.getInventory(), shop.getProduct().getItemStack()),
                 transactionAmount,
                 blocked);
     }
@@ -1402,28 +1502,6 @@ class ShopCommandExecutor implements CommandExecutor {
         return !(block.getBlockData() instanceof Chest chest)
                 || chest.getType() == Chest.Type.SINGLE
                 || container.getLocations().size() == 2;
-    }
-
-    private InventoryHealth inspectInventory(Inventory inventory, ItemStack product) {
-        int stock = 0;
-        int freeSpace = 0;
-        final int maxStackSize = Math.max(1, product.getMaxStackSize());
-
-        for (ItemStack current : inventory.getStorageContents()) {
-            if (current == null || current.getType().isAir()) {
-                freeSpace += maxStackSize;
-                continue;
-            }
-
-            // Utils.isItemSimilar normalizes written-book metadata. Compare
-            // clones so this read-only report cannot mutate a live inventory.
-            if (Utils.isItemSimilar(current.clone(), product.clone())) {
-                stock += Math.max(0, current.getAmount());
-                freeSpace += Math.max(0, maxStackSize - current.getAmount());
-            }
-        }
-
-        return new InventoryHealth(stock, freeSpace);
     }
 
     private String shopListHealthBadges(ShopListHealth health) {
@@ -1486,6 +1564,9 @@ class ShopCommandExecutor implements CommandExecutor {
                         shop.getShopType() == ShopType.ADMIN
                                 ? Message.SHOP_INFO_ADMIN
                                 : Message.SHOP_INFO_NORMAL)));
+        if (health.inspection() == ShopListHealth.Inspection.INCOMPATIBLE) {
+            lines.add(Utils.SHULKER_SHOP_HINT);
+        }
         if (canTeleport) {
             lines.add(messageRegistry.getMessage(Message.SHOP_LIST_CLICK_TELEPORT));
         }
@@ -1502,6 +1583,9 @@ class ShopCommandExecutor implements CommandExecutor {
 
     private String shopListStockText(ShopListHealth health, int transactionAmount) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+        if (health.inspection() == ShopListHealth.Inspection.SHADOWED) {
+            return messageRegistry.getMessage(Message.ADMIN_AUDIT_REASON_SHADOWED_RECORD);
+        }
         if (health.unavailable()) {
             return messageRegistry.getMessage(Message.SHOP_LIST_STOCK_UNAVAILABLE);
         }
@@ -1525,9 +1609,6 @@ class ShopCommandExecutor implements CommandExecutor {
             return "<unavailable>";
         }
         return location.getWorld().getName();
-    }
-
-    private record InventoryHealth(int stock, int freeSpace) {
     }
 
     private void sendShopListNavigation(
@@ -1628,6 +1709,8 @@ class ShopCommandExecutor implements CommandExecutor {
 
         plugin.debug(sender.getName() + " is reloading the shops");
 
+        // The reload event itself invalidates trades and creation confirmations.
+        if (savingConfig(sender)) return;
         ShopReloadEvent event = new ShopReloadEvent(sender);
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
@@ -1635,7 +1718,9 @@ class ShopCommandExecutor implements CommandExecutor {
             return;
         }
 
+        if (savingConfig(sender)) return;
         invalidateEphemeralState();
+        ClickType.clear();
 
         // Reload configurations
         plugin.getShopChestConfig().reload(false, true, true);
@@ -1791,24 +1876,10 @@ class ShopCommandExecutor implements CommandExecutor {
             }
         }
 
-        if (amount <= 0) {
-            p.sendMessage(messageRegistry.getMessage(Message.AMOUNT_IS_ZERO));
-            plugin.debug(p.getName() + " has entered an invalid amount");
-            return;
-        }
-
-        if (!Config.allowDecimalsInPrice && (buyPrice != (int) buyPrice || sellPrice != (int) sellPrice)) {
-            p.sendMessage(messageRegistry.getMessage(Message.PRICES_CONTAIN_DECIMALS));
-            plugin.debug(p.getName() + " has entered an invalid price");
-            return;
-        }
-
-        boolean buyEnabled = buyPrice > 0;
-        boolean sellEnabled = sellPrice > 0;
-
-        if (!buyEnabled && !sellEnabled) {
-            p.sendMessage(messageRegistry.getMessage(Message.BUY_SELL_DISABLED));
-            plugin.debug(p.getName() + " has disabled buying and selling");
+        ShopTerms terms = new ShopTerms(amount, buyPrice, sellPrice);
+        var failure = ShopTermsValidator.validate(terms, Config.allowDecimalsInPrice, Config.buyGreaterOrEqualSell);
+        if (failure.isPresent()) {
+            sendShopTermsFailure(p, terms, failure.get());
             return;
         }
 
@@ -1827,6 +1898,11 @@ class ShopCommandExecutor implements CommandExecutor {
                 // Don't set previous game mode to creative if player already has select click type
                 ClickType.setPlayerClickType(p, new SelectClickType(p.getGameMode(), amount, buyPrice, sellPrice, shopType));
                 p.setGameMode(GameMode.CREATIVE);
+                if (p.getGameMode() != GameMode.CREATIVE) {
+                    ClickType.removePlayerClickType(p);
+                    p.sendMessage(messageRegistry.getMessage(Message.CREATION_CANCELLED));
+                    return;
+                }
             }
 
             p.sendMessage(messageRegistry.getMessage(Message.SELECT_ITEM));
@@ -1857,9 +1933,18 @@ class ShopCommandExecutor implements CommandExecutor {
             return;
         }
 
-        double creationPrice = (shopType == Shop.ShopType.NORMAL) ?Config.shopCreationPriceNormal :Config.shopCreationPriceAdmin;
+        double creationPrice = CreateClickType.currentFee(shopType);
+        if (!Double.isFinite(creationPrice) || creationPrice < 0) {
+            p.sendMessage(messageRegistry.getMessage(Message.CREATION_CANCELLED));
+            return;
+        }
         if (creationPrice > 0) {
-            if (plugin.getEconomy().getBalance(p, p.getWorld().getName()) < creationPrice) {
+            double balance = plugin.getEconomy().getBalance(p, p.getWorld().getName());
+            if (!Double.isFinite(balance)) {
+                p.sendMessage(messageRegistry.getMessage(Message.BALANCE_UNAVAILABLE));
+                return;
+            }
+            if (balance < creationPrice) {
                 p.sendMessage(messageRegistry.getMessage(Message.SHOP_CREATE_NOT_ENOUGH_MONEY, new Replacement(Placeholder.CREATION_PRICE, String.valueOf(creationPrice))));
                 plugin.debug(p.getName() + " can not pay the creation price");
                 return;
@@ -1873,7 +1958,16 @@ class ShopCommandExecutor implements CommandExecutor {
         if (!event.isCancelled()) {
             plugin.getCmiWorthPriceAdvisor().advise(
                     p, product, buyPrice, sellPrice, shopType);
-            ClickType.setPlayerClickType(p, new CreateClickType(product, buyPrice, sellPrice, shopType));
+            var selection = new CreateClickType(product, buyPrice, sellPrice, shopType, creationPrice);
+            if (!selection.feeUnchanged() || !p.isOnline() || p.isDead()) {
+                p.sendMessage(messageRegistry.getMessage(Message.CREATION_CANCELLED));
+                return;
+            }
+            p.sendMessage(ShopMessages.terms(messageRegistry, new ShopTerms(amount, buyPrice, sellPrice), product.getLocalizedName()));
+            p.sendMessage(messageRegistry.getMessage(Message.SHOP_CREATION_FEE,
+                    new Replacement(Placeholder.CREATION_PRICE, creationPrice)));
+            ClickType.setPlayerClickType(p, selection);
+            if (ClickType.getPlayerClickType(p) != selection) return;
             plugin.debug(p.getName() + " can now click a chest");
             p.sendMessage(messageRegistry.getMessage(Message.CLICK_CHEST_CREATE));
         } else {
@@ -1882,24 +1976,38 @@ class ShopCommandExecutor implements CommandExecutor {
     }
 
     protected void edit2(Player player, Shop selectedShop, EditClickType clickType) {
+        edit2(player, selectedShop, clickType, () -> { });
+    }
+
+    void edit2(Player player, Shop selectedShop, EditClickType clickType, Runnable completion) {
         final MessageRegistry messages = plugin.getLanguageManager().getMessageRegistry();
 
         if (!player.getUniqueId().equals(selectedShop.getVendor().getUniqueId())) {
             player.sendMessage(messages.getMessage(Message.NO_PERMISSION_EDIT_OTHERS));
+            completion.run();
             return;
         }
         if (selectedShop.getShopType() == ShopType.ADMIN
                 && !player.hasPermission(Permissions.CREATE_ADMIN)) {
             player.sendMessage(messages.getMessage(Message.NO_PERMISSION_EDIT_ADMIN));
+            completion.run();
+            return;
+        }
+
+        if (!selectedShop.hasId() || plugin.isShopBusy(selectedShop)) {
+            player.sendMessage(messages.getMessage(Message.SHOP_EDIT_PENDING));
+            completion.run();
             return;
         }
 
         if (clickType.getOperation() instanceof ShopEditOperation.Holograms holograms) {
             editDisplayOrientation(player, selectedShop, holograms.orientation());
+            completion.run();
             return;
         }
         if (!(clickType.getOperation() instanceof ShopEditOperation.Terms terms)) {
             player.sendMessage(messages.getMessage(Message.SHOP_EDIT_FAILED));
+            completion.run();
             return;
         }
 
@@ -1910,12 +2018,14 @@ class ShopCommandExecutor implements CommandExecutor {
                 selectedShop.getProduct().getItemStack(),
                 proposedTerms,
                 Message.NO_PERMISSION_EDIT)) {
+            completion.run();
             return;
         }
 
         final int shopId = selectedShop.getID();
         if (!pendingShopEdits.add(shopId)) {
             player.sendMessage(messages.getMessage(Message.SHOP_EDIT_PENDING));
+            completion.run();
             return;
         }
 
@@ -1941,19 +2051,16 @@ class ShopCommandExecutor implements CommandExecutor {
                                     proposedTerms.buyPrice(),
                                     proposedTerms.sellPrice(),
                                     selectedShop.getShopType());
+                            String disabled = messages.getMessage(Message.SHOP_INFO_DISABLED);
                             player.sendMessage(messages.getMessage(
                                     Message.SHOP_EDITED,
                                     new Replacement(Placeholder.AMOUNT, proposedTerms.amount()),
-                                    new Replacement(
-                                            Placeholder.ITEM_NAME,
-                                            selectedShop.getProduct().getLocalizedName()),
-                                    new Replacement(
-                                            Placeholder.BUY_PRICE,
-                                            proposedTerms.buyPrice()),
-                                    new Replacement(
-                                            Placeholder.SELL_PRICE,
-                                            proposedTerms.sellPrice())));
+                                    new Replacement(Placeholder.BUY_PRICE, proposedTerms.buyPrice() > 0 ? proposedTerms.buyPrice() : disabled),
+                                    new Replacement(Placeholder.SELL_PRICE, proposedTerms.sellPrice() > 0 ? proposedTerms.sellPrice() : disabled),
+                                    new Replacement(Placeholder.ITEM_NAME, HologramTextFormatter.sanitizeItemName(
+                                            selectedShop.getProduct().getLocalizedName(), 48))));
                         }
+                        completion.run();
                     }
 
                     @Override
@@ -1965,6 +2072,7 @@ class ShopCommandExecutor implements CommandExecutor {
                         if (player.isOnline()) {
                             player.sendMessage(messages.getMessage(Message.SHOP_EDIT_FAILED));
                         }
+                        completion.run();
                     }
                 });
     }
@@ -2318,6 +2426,9 @@ class ShopCommandExecutor implements CommandExecutor {
         if (shop.getShopType() != ShopType.ADMIN && shop.getSellPrice() > 0) {
             executor.sendMessage(chestSpace);
         }
+        if (shop.getShopType() == ShopType.NORMAL && !Utils.acceptsProduct(inventory, itemStack)) {
+            executor.sendMessage(Utils.SHULKER_SHOP_HINT);
+        }
         executor.sendMessage(priceString);
         executor.sendMessage(shopType);
         executor.sendMessage(" ");
@@ -2344,55 +2455,55 @@ class ShopCommandExecutor implements CommandExecutor {
         ClickType.setPlayerClickType(p, new ClickType(ClickType.EnumClickType.OPEN));
     }
 
+    private boolean savingConfig(CommandSender sender) {
+        if (!plugin.getShopChestConfig().isSaving()) return false;
+        sender.sendMessage(Component.text("Wait for the setting to finish saving before reloading.", NamedTextColor.YELLOW));
+        return true;
+    }
+
     private boolean changeConfig(CommandSender sender, String[] args) {
-        final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+        if (args.length != 4) return false;
+        final String property = args[2];
+        final Message message = switch (args[1].toLowerCase(java.util.Locale.ROOT)) {
+            case "set" -> Message.CHANGED_CONFIG_SET;
+            case "add" -> Message.CHANGED_CONFIG_ADDED;
+            case "remove" -> Message.CHANGED_CONFIG_REMOVED;
+            default -> null;
+        };
+        if (message == null) return false;
 
-        plugin.debug(sender.getName() + " is changing the configuration");
-
-        String property = args[2];
-        String value = args[3];
-        boolean updateHologramLocations = isHologramLocationProperty(property);
-        boolean updateHologramDisplays = isHologramDisplayProperty(property);
-        boolean updateFloatingIconAnimation = isFloatingIconAnimationProperty(property);
-        boolean updateStorefrontDisplayEffects = property.regionMatches(
-                true,
-                0,
-                "storefront-display.",
-                0,
-                "storefront-display.".length());
-
-        if (args[1].equalsIgnoreCase("set")) {
-            plugin.getShopChestConfig().set(property, value);
-            sender.sendMessage(messageRegistry.getMessage(Message.CHANGED_CONFIG_SET, new Replacement(Placeholder.PROPERTY, property), new Replacement(Placeholder.VALUE, value)));
-        } else if (args[1].equalsIgnoreCase("add")) {
-            plugin.getShopChestConfig().add(property, value);
-            sender.sendMessage(messageRegistry.getMessage(Message.CHANGED_CONFIG_ADDED, new Replacement(Placeholder.PROPERTY, property), new Replacement(Placeholder.VALUE, value)));
-        } else if (args[1].equalsIgnoreCase("remove")) {
-            plugin.getShopChestConfig().remove(property, value);
-            sender.sendMessage(messageRegistry.getMessage(Message.CHANGED_CONFIG_REMOVED, new Replacement(Placeholder.PROPERTY, property), new Replacement(Placeholder.VALUE, value)));
-        } else {
-            return false;
-        }
-
-        if (updateHologramLocations) {
-            for (Shop shop : shopUtils.getShops()) {
-                shop.updateHologramLocation();
+        plugin.getShopChestConfig().edit(args[1], property, args[3], edit -> {
+            boolean locations = isHologramLocationProperty(property);
+            boolean displays = isHologramDisplayProperty(property);
+            if (locations || displays) {
+                for (Shop shop : shopUtils.getShops()) {
+                    if (locations) shop.updateHologramLocation();
+                    if (displays) shop.updateHologramText();
+                }
+                plugin.getStorefrontDisplayManager().refreshAll();
+            } else if (property.startsWith("storefront-display.")) {
+                plugin.getStorefrontDisplayManager().refreshEffects();
+            } else if (isFloatingIconAnimationProperty(property)) {
+                plugin.getShopItemAnimator().refresh();
+            } else if (property.equals("cmi-worth-price-warning.enabled")) {
+                plugin.getCmiWorthPriceAdvisor().refresh();
             }
-        }
-        if (updateHologramDisplays) {
-            for (Shop shop : shopUtils.getShops()) {
-                shop.updateHologramText();
-            }
-        }
-        if (updateStorefrontDisplayEffects) {
-            plugin.getStorefrontDisplayManager().refreshEffects();
-        } else if (updateHologramLocations || updateHologramDisplays) {
-            plugin.getStorefrontDisplayManager().refreshAll();
-        }
-        if (updateFloatingIconAnimation) {
-            plugin.getShopItemAnimator().refresh();
-        }
 
+            if (sender instanceof Player player && !player.isOnline()) return;
+            switch (edit.activation()) {
+                case LIVE -> sender.sendMessage(plugin.getLanguageManager().getMessageRegistry().getMessage(message,
+                        new Replacement(Placeholder.PROPERTY, property),
+                        new Replacement(Placeholder.VALUE, edit.displayValue())));
+                case RELOAD -> sender.sendMessage(Component.text("Saved " + property + " = " + edit.displayValue()
+                        + ". Run /" + Config.mainCommandName + " reload to apply.", NamedTextColor.YELLOW));
+                case RESTART -> sender.sendMessage(Component.text("Saved " + property + " = " + edit.displayValue()
+                        + ". Restart the server to apply.", NamedTextColor.YELLOW));
+            }
+        }, error -> {
+            if (!(sender instanceof Player player) || player.isOnline()) {
+                sender.sendMessage(Component.text("No change saved. " + error, NamedTextColor.RED));
+            }
+        });
         return true;
     }
 
@@ -2428,9 +2539,15 @@ class ShopCommandExecutor implements CommandExecutor {
     }
 
     private void removeAll(CommandSender sender, String[] args) {
-        OfflinePlayer vendor = Bukkit.getOfflinePlayer(args[1]);
-
-        plugin.debug(sender.getName() + " is removing all shops of " + vendor.getName());
+        OfflinePlayer vendor = findOfflinePlayer(args[1]);
+        final MessageRegistry messages = plugin.getLanguageManager().getMessageRegistry();
+        if (vendor == null) {
+            sender.sendMessage(messages.getMessage(Message.SHOP_LIST_PLAYER_NOT_FOUND,
+                    new Replacement(Placeholder.PLAYER, args[1])));
+            return;
+        }
+        String display = java.util.Objects.toString(vendor.getName(), vendor.getUniqueId().toString());
+        plugin.debug(sender.getName() + " is removing all shops of " + display);
 
         plugin.getShopUtils().getShops(vendor, new Callback<Collection<Shop>>(plugin) {
             @Override
@@ -2444,15 +2561,40 @@ class ShopCommandExecutor implements CommandExecutor {
                     return;
                 }
 
-                for (Shop shop : shops) {
-                    shopUtils.removeShop(shop, true);
+                if (!sender.hasPermission(Permissions.REMOVE_OTHER)
+                        || shops.stream().anyMatch(shop -> !vendor.getUniqueId().equals(shop.getVendor().getUniqueId())
+                                || !result.contains(shop))) {
+                    sender.sendMessage(messages.getMessage(Message.NO_PERMISSION_REMOVE_OTHERS));
+                    return;
                 }
+                List<Shop> approved = shops.stream().distinct().toList();
+                var completion = new Callback<Void>(plugin) {
+                    int remaining = approved.size();
+                    int failed;
 
-                final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+                    @Override public void onResult(Void ignored) {
+                        if (--remaining == 0) report();
+                    }
 
-                sender.sendMessage(messageRegistry.getMessage(Message.ALL_SHOPS_REMOVED,
-                        new Replacement(Placeholder.AMOUNT, String.valueOf(shops.size())),
-                        new Replacement(Placeholder.VENDOR, vendor.getName())));
+                    @Override public void onError(Throwable error) {
+                        failed++;
+                        onResult(null);
+                    }
+
+                    void report() {
+                        if (failed > 0) {
+                            sender.sendMessage(messages.getMessage(Message.ERROR_OCCURRED,
+                                    new Replacement(Placeholder.ERROR, (approved.size() - failed)
+                                            + " shops removed, " + failed + " held or failed")));
+                            return;
+                        }
+                        sender.sendMessage(messages.getMessage(Message.ALL_SHOPS_REMOVED,
+                                new Replacement(Placeholder.AMOUNT, approved.size()),
+                                new Replacement(Placeholder.VENDOR, display)));
+                    }
+                };
+                if (approved.isEmpty()) completion.report();
+                else approved.forEach(shop -> shopUtils.removeShop(shop, true, completion));
             }
 
             @Override
@@ -2467,32 +2609,13 @@ class ShopCommandExecutor implements CommandExecutor {
         
     }
 
-    private record AuditScope(
-            UUID ownerUuid,
-            String pageSelector,
-            String displayName
-    ) {
+    private record AuditCacheKey(String audience, ShopAuditFilter filter) {
 
-        private static AuditScope all() {
-            return new AuditScope(null, "all", "all registered shops");
-        }
-
-        private static AuditScope player(OfflinePlayer owner) {
-            final UUID ownerUuid = owner.getUniqueId();
-            final String displayName = owner.getName() == null
-                    ? ownerUuid.toString()
-                    : owner.getName();
-            return new AuditScope(ownerUuid, ownerUuid.toString(), displayName);
-        }
-    }
-
-    private record AuditCacheKey(String audience, UUID ownerUuid) {
-
-        private static AuditCacheKey of(CommandSender sender, AuditScope scope) {
+        private static AuditCacheKey of(CommandSender sender, ShopAuditFilter scope) {
             final String audience = sender instanceof Player player
                     ? "player:" + player.getUniqueId()
                     : sender.getClass().getName() + ":" + sender.getName();
-            return new AuditCacheKey(audience, scope.ownerUuid());
+            return new AuditCacheKey(audience, scope);
         }
     }
 

@@ -20,10 +20,11 @@ it automatically. Selling to shops remains available. See
 
 ## Compatibility and Administration
 
-This source targets Paper 26.3 STABLE build 263, with Java 25 plugin bytecode.
-Vault and a compatible economy provider are required. The `1.15.4-SNAPSHOT`
-documentation describes the prepared rollout; check the installed build before
-relying on newly introduced behavior.
+This source targets the latest Paper 26.4.1 build, with Java 25 plugin bytecode.
+Vault and a compatible economy provider are required. 1MoreBlock runs
+ShopChest 1.16.2 build 865. It checks both halves of a double chest before
+creating a shop. Older duplicate records require staff review. Use
+`/shops debug status` to confirm the installed build and schema 3.
 
 - [Installation and updates](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/installation/)
 - [Configuration](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/configuration/)

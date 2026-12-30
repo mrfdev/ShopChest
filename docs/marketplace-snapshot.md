@@ -13,6 +13,11 @@ Generating an export never publishes it. Staff must review the files and copy
 the approved snapshot into the documentation source before deploying the
 website.
 
+If a profile changes during capture, ShopChest cancels the export. Wait
+for the catalogue refresh and repeat the command. Confirm the new capture
+time on both files before reviewing them. Check for later moderation
+changes before publication.
+
 ## What the Snapshot Means
 
 The website shows the offers found at capture time. Keep the date, time
@@ -30,11 +35,25 @@ only buy items from customers, suspended storefronts, malformed records, and
 locations outside `/warp shops` are excluded. `GLOBAL` discovery mode does not
 broaden the public website export.
 
+Staff can leave `enable-worldguard-integration: false`. WorldGuard itself
+must be running. ShopChest reads the configured region at capture time,
+even with shop protection disabled. A missing world or region keeps both
+previous files intact. Check the capture timestamp before reviewing them.
+A verified region can still have no eligible offers. ShopChest checks
+candidate locations again after the last batch. If a location no longer
+belongs to that region, or the check runs past its time budget, both prior
+files stay in place. Retry when the region is stable and the server is quiet.
+
 The export records whether each listing was `IN_STOCK`, `OUT_OF_STOCK`, or
 `UNCHECKED` at capture time. An unloaded chunk is `UNCHECKED`; the export does
 not load it just to obtain a more favorable answer.
 
 ## Public Data Boundary
+
+The optional `variantSummary` uses up to three vanilla enchantment or effect
+labels with numeric levels and potion durations, plus an overflow count.
+It never reads lore, PDC, nested items or a custom potion name. Validate both
+files together with the site importer before reviewing a replacement.
 
 The JSON and CSV contain only the website allowlist:
 
@@ -64,9 +83,10 @@ its capture details and zero-listing outcome are still reviewable.
 2. Open both generated files and confirm the banner, timestamp, listing count,
    owner names, directions, prices, and availability labels are suitable for
    public release.
-3. Investigate unexpected omissions before replacing the previous pair.
-   An empty file can mean that the marketplace region could not be resolved.
-   Do not change an `UNCHECKED` row to `IN_STOCK` by hand.
+3. Investigate unexpected omissions in game. Check that the timestamps
+   advanced before accepting a zero-listing snapshot. In 1.16.2, a failed
+   region check leaves the previous pair in place. Never change an
+   `UNCHECKED` row to `IN_STOCK` by hand.
 4. Replace `docs/catalogue/marketplace-snapshot.json` and
    `docs/catalogue/marketplace-snapshot.csv` with the reviewed pair.
 5. Run the documentation repository's validation and build tasks.
@@ -78,8 +98,9 @@ side of the pair or combine files captured at different times.
 
 ## Read-only capture on 29 December 2026
 
-The standard command found no candidates because WorldGuard integration
-was disabled. The reviewed capture used the configured marketplace world
+The reviewed files date from 07:21 CET and identify ShopChest
+`1.15.4-SNAPSHOT` as their source. That version's export found no candidates
+with WorldGuard integration disabled. The capture used the configured marketplace world
 and cuboid region to select persisted customer-buy offers in one read-only
 transaction. It excluded admin shops, suspended owners and hidden text.
 All 30 public owner names matched the server's saved player records and

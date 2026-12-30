@@ -17,6 +17,10 @@ public final class AdvertisingLifecyclePolicy {
         return new AdvertisingLifecyclePolicy(AdvertisingPassTerms.STANDARD);
     }
 
+    public AdvertisingPassTerms terms() {
+        return terms;
+    }
+
     public AdvertisingPass issuePass(UUID passId, UUID ownerId, Instant startsAt) {
         Objects.requireNonNull(startsAt, "startsAt");
         return new AdvertisingPass(
@@ -91,6 +95,10 @@ public final class AdvertisingLifecyclePolicy {
     ) {
         verifyOpenRequest(pass, request);
         Objects.requireNonNull(broadcastAt, "broadcastAt");
+        if (!pass.isActiveAt(broadcastAt)) {
+            throw rejected(AdvertisingPolicyException.Reason.PASS_NOT_ACTIVE,
+                    "The Advertising Pass window has ended; unused allowance becomes credits");
+        }
         if (broadcastAt.isBefore(request.eligibleAt())) {
             throw rejected(AdvertisingPolicyException.Reason.OWNER_COOLDOWN,
                     "Owner broadcast cooldown has not elapsed");

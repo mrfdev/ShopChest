@@ -84,7 +84,7 @@ public class LocalizedItemNameManager implements ItemNameManager {
         final String fallback = ownerName == null
                 ? getReadableName(stack.getType(), translationKey)
                 : ownerName + "'s Head";
-        TranslatableComponent translated = Component.translatable(stack).fallback(fallback);
+        TranslatableComponent translated = Component.translatable(translationKey).fallback(fallback);
         if (ownerName != null) {
             translated = translated.arguments(Component.text(ownerName));
         }
@@ -190,9 +190,15 @@ public class LocalizedItemNameManager implements ItemNameManager {
 
     @NotNull
     static String getTranslationKey(@NotNull ItemStack stack) {
-        final String translationKey = stack.translationKey();
-        if (translationKey != null && !translationKey.isBlank()) {
-            return translationKey;
+        try {
+            final String translationKey = stack.translationKey();
+            if (translationKey != null && !translationKey.isBlank()) {
+                return translationKey;
+            }
+        } catch (NullPointerException missingDelegate) {
+            // Some ItemStack wrappers expose a material but inherit Paper's
+            // delegate-backed translationKey(). Keep real stacks' variant keys.
+            return stack.getType().translationKey();
         }
         final Material type = stack.getType();
         final NamespacedKey key = type.getKey();

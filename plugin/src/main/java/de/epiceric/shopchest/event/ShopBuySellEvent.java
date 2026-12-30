@@ -6,7 +6,10 @@ import org.bukkit.event.Cancellable;
 import de.epiceric.shopchest.shop.Shop;
 
 /**
- * Called when a player buys or sells something from or to a shop
+ * Cancellable proposal on the server thread after reserving a trade and before
+ * moving money or items. Cancellation has no financial effect. This event does
+ * not guarantee settlement. Completed sales are recorded in the economy log
+ * when that feature is enabled.
  */
 public class ShopBuySellEvent extends ShopEvent implements Cancellable {
     private Type type;

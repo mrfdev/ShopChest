@@ -74,6 +74,13 @@ public final class JdbcStorefrontRepository {
         });
     }
 
+    public void replaceFeaturedIfCurrent(UUID owner, List<Integer> expected, List<Integer> updated,
+                                         Integer checkShop, Callback<Boolean> callback) {
+        var prefix = Config.databaseTablePrefix;
+        var replacement = List.copyOf(updated);
+        runAsync(callback, con -> replaceFeaturedIfCurrent(con, prefix, owner, expected, replacement, checkShop));
+    }
+
     public void findDisplays(Callback<List<StorefrontDisplay>> callback) {
         runAsync(callback, connection -> findDisplays(
                 connection, Config.databaseTablePrefix));
@@ -364,8 +371,13 @@ public final class JdbcStorefrontRepository {
             String tablePrefix,
             UUID ownerId
     ) throws SQLException {
+        return findFeatured(connection, tablePrefix, ownerId, false);
+    }
+
+    private static List<Integer> findFeatured(Connection connection, String tablePrefix, UUID ownerId, boolean lock)
+            throws SQLException {
         final String query = "SELECT shop_id FROM " + table(tablePrefix, FEATURED_SUFFIX)
-                + " WHERE owner_uuid=? ORDER BY position";
+                + " WHERE owner_uuid=? ORDER BY position" + (lock ? " FOR UPDATE" : "");
         final List<Integer> featured = new ArrayList<>(3);
         try (PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setString(1, ownerId.toString());
@@ -384,11 +396,39 @@ public final class JdbcStorefrontRepository {
             UUID ownerId,
             List<Integer> shopIds
     ) throws SQLException {
+        replaceFeaturedIfCurrent(connection, tablePrefix, ownerId, null, shopIds, null);
+    }
+
+    static boolean replaceFeaturedIfCurrent(Connection connection, String tablePrefix, UUID ownerId,
+                                             List<Integer> expected, List<Integer> shopIds, Integer checkShop)
+            throws SQLException {
         validateFeatured(shopIds);
         final String table = table(tablePrefix, FEATURED_SUFFIX);
         final boolean previousAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
+            boolean lock = !connection.getMetaData().getDatabaseProductName().equalsIgnoreCase("SQLite");
+            if (expected != null && !expected.equals(findFeatured(connection, tablePrefix, ownerId, lock))) {
+                connection.rollback();
+                return false;
+            }
+            if (checkShop != null) {
+                String query = "SELECT id FROM " + table(tablePrefix, "shops")
+                        + " WHERE id=? AND vendor=? AND shoptype='NORMAL' AND amount>0 AND buyprice>0"
+                        + " AND NOT EXISTS (SELECT 1 FROM " + table(tablePrefix, PROFILES_SUFFIX)
+                        + " WHERE owner_uuid=? AND suspended<>0)" + (lock ? " FOR UPDATE" : "");
+                try (var ps = connection.prepareStatement(query)) {
+                    ps.setInt(1, checkShop);
+                    ps.setString(2, ownerId.toString());
+                    ps.setString(3, ownerId.toString());
+                    try (var rows = ps.executeQuery()) {
+                        if (!rows.next()) {
+                            connection.rollback();
+                            return false;
+                        }
+                    }
+                }
+            }
             try (PreparedStatement delete = connection.prepareStatement(
                     "DELETE FROM " + table + " WHERE owner_uuid=?")) {
                 delete.setString(1, ownerId.toString());
@@ -406,6 +446,7 @@ public final class JdbcStorefrontRepository {
                 insert.executeBatch();
             }
             connection.commit();
+            return true;
         } catch (SQLException | RuntimeException exception) {
             connection.rollback();
             throw exception;

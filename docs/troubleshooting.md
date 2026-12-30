@@ -7,9 +7,49 @@ Check the first ShopChest error in `logs/latest.log`.
 - `Could not find plugin "Vault"`: install a compatible Vault jar.
 - `Could not find any Vault economy dependency`: install and enable an economy provider; Vault by itself does not hold balances.
 - Database connection failure: verify SQLite file access or MySQL host, port, database, credentials, and network access.
-- Unsupported server/platform: use the maintained jar on Paper 26.3.
+- Unsupported server/platform: verify the isolated candidate on Paper 26.4.1.
 - `UnsupportedClassVersionError`: check the Java executable used by the launcher.
   ShopChest bytecode requires Java 25 or newer; this project's test runtime is Oracle JDK 27.
+
+## Shop creation stops at the review screen
+
+Hold the original item and check the bundle amount, the two offers and the
+available shop slots. At least one price must be greater than zero. If the
+creation fee changes, review the new amount before choosing a container.
+A draft does not charge you. Wait for the saved-shop message before stocking it.
+
+To sell or buy shulker boxes through a normal shop, use a chest or barrel.
+A shulker box cannot hold another shulker box, even when both are empty.
+For an older incompatible shop, keep the product and move to a supported
+container by removing and recreating the shop. Check the fee and refund
+policy first.
+
+## A staff setting did not change
+
+Wait for the save confirmation and follow the reload or restart instruction
+in chat. If an external edit was detected, review `config.yml` and reload
+before retrying. For a rejected value, check the
+[editable settings and ranges](configuration.md#editing-settings-in-game).
+Database connection settings require a clean restart.
+
+## Trade in Progress or Under Review
+
+A confirmed trade waits for its database reservation. Rapid duplicate clicks cannot
+queue a second payment. If a pending-trade warning persists after restart, preserve
+the transaction UUID and contact staff. Keep the shop closed until staff compare
+the exact item, stock, both balances and any provider logs. Do not pay again,
+reissue stock, delete holds or downgrade the plugin to clear the warning.
+
+The same safeguard applies to paid creation and refunds. If the owner saw a
+debit without a saved shop, or a shop disappeared without its expected refund,
+keep the receipt UUID. Staff should compare the exact location, ownership,
+stored row and provider records before taking any corrective action.
+Use the Trade recovery procedure in the private ShopChest release guide.
+
+ShopChest rechecks whether the viewer owns the shop or has `shopchest.openOther`
+on every click and drag. A newly registered shop, a pending transaction or
+a permission change can block access even with the inventory open. Close the
+view, check the permission and any unresolved transaction, then reopen the shop.
 
 ## Shop Creation Does Not Finish
 
@@ -22,12 +62,22 @@ After `/shops create`, the player must click a supported container within 15 sec
 - The player has available shop slots and enough money for the creation fee.
 - Every block occupied by the container has air directly above it and is not already a shop.
 - A protection integration did not deny the location.
+- If Bolt reports a magical spell, check the [private stock requirements](integrations.md#trading-through-a-private-bolt-lock).
+  Check both halves, the vendor UUID, any pending lock command and the
+  ShopChest startup message for Bolt 1.2.37. Keep the lock in place.
 
 Start with `/shops debug` and copy its support report. This snapshot does
 not require verbose logging and excludes credentials, filesystem paths, player
 names, world names, and individual shop locations. Enable `enable-debug-log`
 and restart only when the snapshot is insufficient; `debug.txt` can grow
 quickly.
+
+If the optional Creative item selector closes but a game mode plugin vetoes
+restoration, ShopChest keeps the interaction guard and retries on the next
+tick. A continuing veto can disconnect the player. Resolve the game mode
+conflict before asking the player to reconnect. ShopChest checks its own
+`shopchest:selector_origin` marker on join and removes it after restoration.
+Avoid manually deleting the marker while a player remains in temporary Creative.
 
 ## Hologram or Product Name Is Wrong
 
@@ -84,10 +134,11 @@ switch. See [the integration reference](https://docs.1moreblock.com/staff-refere
 
 ## Search or a Storefront Is Missing a Shop
 
-Start with `/shops list` and `/shops inspect` to confirm the registered shop and
-its trade direction. Public item search includes only a normal shop with a
-positive customer-buy price. It intentionally excludes admin shops and shops
-that only buy items from customers.
+Open the individual shop from **My shops** to read its discovery status.
+Check the direction and prices with `/shops inspect`. A plain search finds
+normal shops selling to customers. Use `/shops search sell diamond` to
+find shops paying customers for diamonds. Check for at least one full
+bundle of stock or matching room. Admin shops stay out of public search.
 
 With the default `MARKETPLACE` scope, confirm that the shop is in the exact
 configured world and inside the exact WorldGuard region ID. The default is
@@ -96,20 +147,80 @@ or the lookup fails. A staff-suspended storefront is excluded from profiles,
 search, advertising, and export; hiding only its text should leave eligible
 listings visible.
 
-`/shops search` takes an exact base material, not a fuzzy name. Use a key such
-as `stone_bricks` or `minecraft:stone_bricks`. A loaded matching shop is
-verified against its exact configured ItemStack variant and full bundle amount.
-A matching database-known shop in an unloaded chunk remains visible with
-`STOCK UNCHECKED`; its row confirms that the offer exists but does not claim
-that its unseen chest currently has stock. Visit the location to load the chunk
-and search again for a verified count. Confirmed out-of-stock shops are counted
-below the results, unavailable records are omitted, and no discovery command
-force-loads a chunk.
+Material keys such as `stone_bricks` or `minecraft:stone_bricks` include
+variants. Try `/shops search held` for the exact sample in your hand.
+Loaded shops check the configured variant and full bundle amount.
+`STOCK UNCHECKED` and `CAPACITY UNCHECKED` mean that a chunk needed
+for inspection is unloaded. Visit the location, then repeat the search
+for fresh totals. The original totals stay fixed while paging. A row can
+change when a container loads or become unavailable and disappear.
 
 The public catalogue warms up in bounded batches after startup or reload. If
 the command says it is warming, wait briefly and retry. Shop create/remove and
 profile moderation request a refresh; the periodic refresh also reconciles
-persisted changes.
+persisted changes. Check `/shops debug status` for readiness, last refresh,
+WorldGuard availability and truncation. The catalogue processes the first
+20,000 stored shops in ID order. A refresh alone cannot include a shop
+beyond that limit. Review the dry-run audit before planning maintenance.
+
+## Statistics or Reminders Are Missing
+
+Check `shopchest.recent` for financial access and `enable-economy-log`
+for new history. Earlier gaps cannot be reconstructed by enabling logging.
+The owner view includes only recorded customer trades at normal shops.
+Compare a single shop's history for the same dates in server time. Staff
+can use `/shops admin recent <player|uuid>` for personal purchases too.
+For a disputed payment, use `/shops admin trade <reference>` and keep
+the receipt and holds private. Follow the recovery procedure before
+taking any action.
+
+## Reviewing Two Shop IDs on One Container
+
+One double chest normally has one saved ID. Both halves open the same
+shop. Two shops can sell the same item from separate adjacent containers.
+Identical products or adjacent coordinates alone are insufficient evidence
+for removal.
+
+1. Leave both blocks, the lock and the stock in place. Compare `/shops inspect`
+   on both sides with `/shops admin audit state:stale` while nearby. Record
+   the IDs and owner UUID privately. Unloaded locations remain unchecked.
+2. Avoid `/shops remove` or recreating a listing to clear a conflict.
+   Removal can target the trading shop and may trigger a fee refund.
+   Even the active ID can change on restart.
+3. Before any authorized repair, stop the server cleanly. Preserve matching
+   database, plugin, world and protection backups. Check the current owner,
+   exact product, terms, transactions, featured listings and holds for both
+   IDs. Pause for review if ownership, references or terms disagree.
+4. Rehearse any approved record retirement on a copy. Require exactly one
+   intended change, an unchanged survivor and intact history. Check both
+   halves, stock, owner dashboard and protections after restart. Keep the
+   rollback copy until verification is complete.
+
+From build 865, free and paid creation check the saved location before
+a fee, including both halves during chunk loading. Existing rows remain
+available for staff review.
+
+## An Owner Gets One Reminder or Sees Different Stock Counts
+
+1. Compare the shop ID in the notice or menu with `/shops inspect` at the
+   container. Two saved IDs can point to the same block. A paper icon
+   marked **Record conflict** identifies the inactive row. The menu shows
+   the active ID only when both belong to the same owner. Staff can check
+   `/shops admin audit state:stale` while the area is loaded. The active ID
+   can change after a restart. Preserve both records until staff have
+   [reviewed ownership, history and any holds](#reviewing-two-shop-ids-on-one-container).
+2. Open `/shops menu attention` and use **Refresh** near the shops.
+   Unloaded chunks are unchecked. A partial bundle can look stocked
+   while holding too few matching items for one purchase. For example,
+   63 matching blocks cannot fill an order for 64.
+3. Check `enable-vendor-messages`, `owner-dashboard.low-stock-reminders`
+   and the per-owner cooldown (60 minutes by default). A reminder
+   identifies one shop and links to the list. Reconnecting during the
+   cooldown does not produce a message for each remaining shop.
+4. After login, allow about five seconds for the initial check. If no
+   notice was sent, a later natural shop load can trigger another check
+   while the owner is online. Silence tells you nothing about unloaded
+   shops. Blocked, held and inactive shops cannot trigger the reminder.
 
 ## Storefront Profile Text Is Rejected
 
@@ -196,17 +307,43 @@ lookalikes should be rejected. If the token format intentionally changed, run
 The clickable purchase confirmation expires after 60 seconds and executes at
 most once. Preview `/shops advertise pass` again after expiry. Passes do not
 stack; `/shops advertise status` reports the current pass, unreserved uses,
-owner cooldown, and open request.
+saved credits, offline preference, owner cooldown, and open request.
 
 An advertisement needs at least one Featured Listing. Find an owned shop ID in
 `/shops list`, then use `/shops profile featured add <shop-id>`. The first
 featured shop must be a normal customer-buy offer and have one complete exact
 bundle in stock both at preview and dispatch. A later stock problem parks the
 request; the owner cooldown, global cooldown, and older eligible requests can
-also delay it. The default six-player audience minimum can also hold an eligible
-request without spending it; `/shops advertise status` shows the current
-audience count. Use `/shops advertise cancel` to close a waiting request and
-return its reserved use.
+also delay it. With defaults, dispatch needs at least 16 players online and at
+least half confirmed non-AFK by CMI, rounded up: 8 active at 16 online, 9 at 17.
+An unavailable CMI provider or unknown AFK state postpones dispatch. Status
+shows the current audience and active-player requirement. The owner must also
+be online unless they enable **Allow ads while offline** in the menu or run
+`/shops advertise offline on`. This saved preference never bypasses audience,
+stock, or cooldown checks; `offline off` restores the owner-online requirement.
+Use `/shops advertise cancel` to close a waiting request and return its reserved
+use.
+
+The default seven-day pass deadline also applies to queued requests. At expiry,
+unused broadcasts become saved credits exactly once and the queue reservation
+is released. A pass with one of three broadcasts used returns two credits.
+Credits do not expire while saved. `/shops advertise credits` previews a new
+seven-day window using up to three saved credits with default terms; it spends
+only that allowance, keeps extra credits saved, and charges no tokens. The
+confirmation rejects a changed credit balance, so open a fresh preview if
+another settlement or action changed it. Renewal preserves the owner cooldown.
+
+If a claim is withheld before sending because eligibility changed, its use is
+returned as one credit. An interrupted delivery left in `CLAIMED` for at least
+five minutes is also credited once and closed as `UNDELIVERED`; it is never
+automatically broadcast again. A crash after players saw the message but before
+the database acknowledged it can therefore grant one courtesy credit. Check the
+saved balance and request state before considering manual compensation.
+
+Existing configurations retain an explicit audience minimum, including the old
+value `6`. The new default does not overwrite it. For the eventual live upgrade,
+staff must deliberately set `advertising.minimum-online-players: 16`; perform
+that change only during the separately authorized live rollout.
 
 If pass persistence fails after tokens are removed, ShopChest attempts to
 restore the exact removed stacks before unlocking the inventory. A warning that
@@ -222,6 +359,13 @@ Players should use `/shops search` for a fresher in-game check.
 
 Staff can generate a new review pair with
 `/shops admin export marketplace`. The command does not publish anything.
+If you see `Cannot verify /warp shops`, check that WorldGuard is running,
+`storefront-discovery.marketplace-world` is loaded and
+`storefront-discovery.marketplace-region` names a region in that world.
+From build 857, you can leave `enable-worldguard-integration: false`.
+The previous files stay in place after a failed lookup. Confirm that the
+capture time changed after retrying.
+
 Review both files in `plugins/ShopChest/exports/marketplace/`, then replace the JSON and CSV
 sources together and run the docs validation/build. See
 [Marketplace Snapshot Export](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/marketplace-snapshot/) for the full public-data

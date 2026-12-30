@@ -6,6 +6,8 @@ import de.epiceric.shopchest.advertising.AdvertisementQueueFullException;
 import de.epiceric.shopchest.advertising.AdvertisementRequestStatus;
 import de.epiceric.shopchest.advertising.AdvertisementTransition;
 import de.epiceric.shopchest.advertising.AdvertisingPass;
+import de.epiceric.shopchest.advertising.AdvertisingAccount;
+import de.epiceric.shopchest.advertising.AdvertisingPassTerms;
 import de.epiceric.shopchest.advertising.AdvertisingPassPurchase;
 import de.epiceric.shopchest.advertising.AdvertisingPurchaseDeliveryRejectedException;
 import de.epiceric.shopchest.advertising.AdvertisingPurchaseStatus;
@@ -32,6 +34,7 @@ public final class JdbcAdvertisingRepository {
     private static final String QUEUE_SUFFIX = "advertising_queue_state";
     private static final String PURCHASES_SUFFIX = "advertising_pass_purchases";
     public static final int DEFAULT_QUEUE_CAPACITY = 100;
+    public static final Duration INTERRUPTED_BROADCAST_TIMEOUT = Duration.ofMinutes(5);
 
     private final ShopChest plugin;
     private final Database database;
@@ -112,6 +115,7 @@ public final class JdbcAdvertisingRepository {
             }
         }
         initializeQueueState(connection, requests, queue);
+        JdbcAdvertisingCredits.initialize(connection, prefix);
     }
 
     public static Optional<AdvertisingPass> findPass(
@@ -135,9 +139,10 @@ public final class JdbcAdvertisingRepository {
     public static AdvertisingPass issuePass(
             Connection connection,
             String prefix,
-            AdvertisingPass pass,
+            AdvertisingPass proposed,
             String purchaseNonce
     ) throws SQLException {
+        final AdvertisingPass pass = persistedPass(proposed);
         if (purchaseNonce == null || purchaseNonce.isBlank() || purchaseNonce.length() > 128) {
             throw new IllegalArgumentException("Invalid purchase nonce");
         }
@@ -145,6 +150,7 @@ public final class JdbcAdvertisingRepository {
         final boolean oldAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
+            JdbcAdvertisingCredits.lockAccount(connection, prefix, pass.ownerId());
             try (PreparedStatement byNonce = connection.prepareStatement(
                     "SELECT owner_uuid,pass_id,starts_at,expires_at,broadcast_limit,"
                             + "broadcasts_used,owner_cooldown_ms,last_broadcast_at,"
@@ -164,7 +170,9 @@ public final class JdbcAdvertisingRepository {
                 }
             }
 
+            JdbcAdvertisingCredits.settleLocked(connection, prefix, pass.ownerId(), pass.startsAt());
             final Optional<AdvertisingPass> existing = findPass(connection, prefix, pass.ownerId());
+            final AdvertisingPass issued = existing.map(previous -> inheritOwnerHistory(pass, previous)).orElse(pass);
             if (existing.isPresent()) {
                 final AdvertisingPass current = existing.orElseThrow();
                 if (current.isActiveAt(pass.startsAt()) || current.openRequestId() != null) {
@@ -182,11 +190,11 @@ public final class JdbcAdvertisingRepository {
                             + " (owner_uuid,pass_id,purchase_nonce,starts_at,expires_at,"
                             + "broadcast_limit,broadcasts_used,owner_cooldown_ms,"
                             + "last_broadcast_at,open_request_id) VALUES(?,?,?,?,?,?,?,?,?,?)")) {
-                bindPass(insert, pass, purchaseNonce);
+                bindPass(insert, issued, purchaseNonce);
                 insert.executeUpdate();
             }
             connection.commit();
-            return pass;
+            return issued;
         } catch (SQLException | RuntimeException exception) {
             connection.rollback();
             throw exception;
@@ -238,14 +246,18 @@ public final class JdbcAdvertisingRepository {
     public static AdvertisingPassPurchase preparePurchase(
             Connection connection,
             String prefix,
-            AdvertisingPassPurchase purchase
+            AdvertisingPassPurchase proposed
     ) throws SQLException {
+        final AdvertisingPassPurchase purchase = new AdvertisingPassPurchase(proposed.nonce(), proposed.ownerId(),
+                persistedPass(proposed.pass()), proposed.status(), proposed.escrowPayload(),
+                persistedInstant(proposed.createdAt()), persistedInstant(proposed.updatedAt()), proposed.failure());
         if (purchase.status() != AdvertisingPurchaseStatus.PREPARED) {
             throw new IllegalArgumentException("Only PREPARED purchases may be inserted");
         }
         final boolean oldAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
+            JdbcAdvertisingCredits.lockAccount(connection, prefix, purchase.ownerId());
             final Optional<AdvertisingPassPurchase> found =
                     findPurchase(connection, prefix, purchase.nonce());
             if (found.isPresent()) {
@@ -255,6 +267,7 @@ public final class JdbcAdvertisingRepository {
                 return existing;
             }
 
+            JdbcAdvertisingCredits.settleLocked(connection, prefix, purchase.ownerId(), purchase.pass().startsAt());
             final Optional<AdvertisingPass> current =
                     findPass(connection, prefix, purchase.ownerId());
             if (current.isPresent()
@@ -263,6 +276,11 @@ public final class JdbcAdvertisingRepository {
                 throw new AdvertisingPurchaseDeliveryRejectedException(
                         "Owner already has an overlapping Advertising Pass");
             }
+            final AdvertisingPass preparedPass = current
+                    .map(previous -> inheritOwnerHistory(purchase.pass(), previous)).orElse(purchase.pass());
+            final AdvertisingPassPurchase prepared = new AdvertisingPassPurchase(purchase.nonce(), purchase.ownerId(),
+                    preparedPass, purchase.status(), purchase.escrowPayload(), purchase.createdAt(),
+                    purchase.updatedAt(), purchase.failure());
 
             try (PreparedStatement insert = connection.prepareStatement(
                     "INSERT INTO " + table(prefix, PURCHASES_SUFFIX)
@@ -272,11 +290,11 @@ public final class JdbcAdvertisingRepository {
                             + "pass_last_broadcast_at,pass_open_request_id,status,"
                             + "escrow_payload,created_at,updated_at,failure)"
                             + " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
-                bindPurchase(insert, purchase);
+                bindPurchase(insert, prepared);
                 insert.executeUpdate();
             }
             connection.commit();
-            return purchase;
+            return prepared;
         } catch (SQLException exception) {
             connection.rollback();
             final Optional<AdvertisingPassPurchase> raced =
@@ -299,20 +317,22 @@ public final class JdbcAdvertisingRepository {
             String prefix,
             String nonce
     ) throws SQLException {
+        final UUID purchaseOwner = findPurchase(connection, prefix, nonce)
+                .orElseThrow(() -> new AdvertisingPurchaseDeliveryRejectedException(
+                        "Prepared advertising purchase does not exist")).ownerId();
         final boolean oldAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
+            JdbcAdvertisingCredits.lockAccount(connection, prefix, purchaseOwner);
             final AdvertisingPassPurchase purchase = findPurchase(connection, prefix, nonce)
                     .orElseThrow(() -> new AdvertisingPurchaseDeliveryRejectedException(
                             "Prepared advertising purchase does not exist"));
             final Optional<AdvertisingPass> byNonce =
                     findPassByPurchaseNonce(connection, prefix, nonce);
             if (purchase.status() == AdvertisingPurchaseStatus.DELIVERED) {
-                final AdvertisingPass delivered = byNonce.orElseThrow(
-                        () -> new IllegalStateException(
-                                "Delivered purchase is missing its Advertising Pass"));
                 connection.commit();
-                return delivered;
+                // The current pass may have been used or replaced since this receipt was issued.
+                return purchase.pass();
             }
             if (purchase.status() != AdvertisingPurchaseStatus.PREPARED) {
                 throw new AdvertisingPurchaseDeliveryRejectedException(
@@ -325,13 +345,18 @@ public final class JdbcAdvertisingRepository {
                     throw new AdvertisingPurchaseDeliveryRejectedException(
                             "Purchase nonce belongs to another Advertising Pass");
                 }
-                markDelivered(connection, prefix, nonce, Instant.now());
+                final AdvertisingPass issued = inheritOwnerHistory(purchase.pass(), delivered);
+                markDelivered(connection, prefix, nonce, issued, Instant.now());
                 connection.commit();
-                return delivered;
+                return issued;
             }
 
+            JdbcAdvertisingCredits.settleLocked(connection, prefix, purchase.ownerId(), purchase.pass().startsAt());
             final Optional<AdvertisingPass> current =
                     findPass(connection, prefix, purchase.ownerId());
+            // Also handles PREPARED rows written before owner history was inherited at preparation.
+            final AdvertisingPass issued = current
+                    .map(previous -> inheritOwnerHistory(purchase.pass(), previous)).orElse(purchase.pass());
             if (current.isPresent()) {
                 final AdvertisingPass existing = current.orElseThrow();
                 if (passesOverlap(existing, purchase.pass()) || existing.openRequestId() != null) {
@@ -352,23 +377,20 @@ public final class JdbcAdvertisingRepository {
                             + " (owner_uuid,pass_id,purchase_nonce,starts_at,expires_at,"
                             + "broadcast_limit,broadcasts_used,owner_cooldown_ms,"
                             + "last_broadcast_at,open_request_id) VALUES(?,?,?,?,?,?,?,?,?,?)")) {
-                bindPass(insert, purchase.pass(), nonce);
+                bindPass(insert, issued, nonce);
                 insert.executeUpdate();
             }
-            markDelivered(connection, prefix, nonce, Instant.now());
+            markDelivered(connection, prefix, nonce, issued, Instant.now());
             connection.commit();
-            return purchase.pass();
+            return issued;
         } catch (SQLException exception) {
             connection.rollback();
             try {
                 final Optional<AdvertisingPassPurchase> raced =
                         findPurchase(connection, prefix, nonce);
-                final Optional<AdvertisingPass> delivered =
-                        findPassByPurchaseNonce(connection, prefix, nonce);
                 if (raced.isPresent()
-                        && raced.orElseThrow().status() == AdvertisingPurchaseStatus.DELIVERED
-                        && delivered.isPresent()) {
-                    return delivered.orElseThrow();
+                        && raced.orElseThrow().status() == AdvertisingPurchaseStatus.DELIVERED) {
+                    return raced.orElseThrow().pass();
                 }
             } catch (SQLException recoveryFailure) {
                 exception.addSuppressed(recoveryFailure);
@@ -455,7 +477,7 @@ public final class JdbcAdvertisingRepository {
     ) throws SQLException {
         final String query = "SELECT request_id,owner_uuid,pass_id,status,submitted_at,"
                 + "eligible_at,closed_at FROM " + table(prefix, REQUESTS_SUFFIX)
-                + " WHERE status=? AND eligible_at<=? ORDER BY submitted_at,request_id";
+                + " WHERE status=? AND eligible_at<=? ORDER BY eligible_at,submitted_at,request_id";
         try (PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setString(1, AdvertisementRequestStatus.QUEUED.name());
             statement.setLong(2, now.toEpochMilli());
@@ -493,6 +515,7 @@ public final class JdbcAdvertisingRepository {
         final boolean oldAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
+            JdbcAdvertisingCredits.lockAccount(connection, prefix, transition.pass().ownerId());
             if (transition.request().status() == AdvertisementRequestStatus.QUEUED) {
                 admitQueuedTransition(connection, prefix, transition, queueCapacity);
             } else {
@@ -542,9 +565,8 @@ public final class JdbcAdvertisingRepository {
     }
 
     /**
-     * Claims one public broadcast at most once. The request and allowance become terminal before
-     * callers emit chat/title/sound side effects. A true result must never be publicly retried;
-     * this deliberately prefers a rare missed ad after a crash over a duplicated global ad.
+     * Claims one public broadcast at most once before public effects. Callers acknowledge
+     * delivery separately; interrupted claims return a credit and are never publicly replayed.
      */
     public static boolean commitBroadcast(
             Connection connection,
@@ -558,6 +580,7 @@ public final class JdbcAdvertisingRepository {
         final boolean oldAutoCommit = connection.getAutoCommit();
         connection.setAutoCommit(false);
         try {
+            JdbcAdvertisingCredits.lockAccount(connection, prefix, before.ownerId());
             try (PreparedStatement dispatch = connection.prepareStatement(
                     "UPDATE " + table(prefix, DISPATCH_SUFFIX)
                             + " SET next_broadcast_at=? WHERE singleton_id=1"
@@ -573,13 +596,17 @@ public final class JdbcAdvertisingRepository {
                     "UPDATE " + table(prefix, PASSES_SUFFIX)
                             + " SET broadcasts_used=?,last_broadcast_at=?,open_request_id=NULL"
                             + " WHERE owner_uuid=? AND pass_id=? AND open_request_id=?"
-                            + " AND broadcasts_used=?")) {
+                            + " AND broadcasts_used=? AND expires_at>?"
+                            + " AND NOT EXISTS (SELECT 1 FROM " + table(prefix, "advertising_credit_settlements")
+                            + " WHERE pass_id=?)")) {
                 passUpdate.setInt(1, transition.pass().broadcastsUsed());
                 passUpdate.setLong(2, broadcastAt.toEpochMilli());
                 passUpdate.setString(3, before.ownerId().toString());
                 passUpdate.setString(4, before.id().toString());
                 passUpdate.setString(5, request.id().toString());
                 passUpdate.setInt(6, before.broadcastsUsed());
+                passUpdate.setLong(7, broadcastAt.toEpochMilli());
+                passUpdate.setString(8, before.id().toString());
                 if (passUpdate.executeUpdate() != 1) {
                     connection.rollback();
                     return false;
@@ -588,7 +615,7 @@ public final class JdbcAdvertisingRepository {
             try (PreparedStatement requestUpdate = connection.prepareStatement(
                     "UPDATE " + table(prefix, REQUESTS_SUFFIX)
                             + " SET status=?,closed_at=? WHERE request_id=? AND status=?")) {
-                requestUpdate.setString(1, AdvertisementRequestStatus.BROADCAST.name());
+                requestUpdate.setString(1, AdvertisementRequestStatus.CLAIMED.name());
                 requestUpdate.setLong(2, broadcastAt.toEpochMilli());
                 requestUpdate.setString(3, request.id().toString());
                 requestUpdate.setString(4, AdvertisementRequestStatus.QUEUED.name());
@@ -610,6 +637,76 @@ public final class JdbcAdvertisingRepository {
 
     public void findPass(UUID ownerId, Callback<Optional<AdvertisingPass>> callback) {
         runAsync(callback, connection -> findPass(connection, Config.databaseTablePrefix, ownerId));
+    }
+
+    public static AdvertisingAccount findAccount(Connection connection, String prefix, UUID ownerId, Instant now) throws SQLException {
+        return JdbcAdvertisingCredits.findAccount(connection, prefix, ownerId, now);
+    }
+
+    public void findAccount(UUID ownerId, Callback<AdvertisingAccount> callback) {
+        runAsync(callback, connection -> findAccount(connection, Config.databaseTablePrefix, ownerId, Instant.now()));
+    }
+
+    public static void setAllowOffline(Connection connection, String prefix, UUID ownerId, boolean allowed) throws SQLException {
+        JdbcAdvertisingCredits.setAllowOffline(connection, prefix, ownerId, allowed);
+    }
+
+    public void setAllowOffline(UUID ownerId, boolean allowed, Callback<Void> callback) {
+        runAsync(callback, connection -> {
+            setAllowOffline(connection, Config.databaseTablePrefix, ownerId, allowed);
+            return null;
+        });
+    }
+
+    public static int settleExpiredPasses(Connection connection, String prefix, Instant now) throws SQLException {
+        return JdbcAdvertisingCredits.settleExpiredPasses(connection, prefix, now);
+    }
+
+    public void settleExpiredPasses(Instant now, Callback<Integer> callback) {
+        runAsync(callback, connection -> settleExpiredPasses(connection, Config.databaseTablePrefix, now));
+    }
+
+    public static AdvertisingPass redeemCredits(Connection connection, String prefix, UUID ownerId,
+                                                UUID nonce, int expectedCredits, Instant startsAt,
+                                                AdvertisingPassTerms terms) throws SQLException {
+        return JdbcAdvertisingCredits.redeemCredits(connection, prefix, ownerId, nonce, expectedCredits, startsAt, terms);
+    }
+
+    public void redeemCredits(UUID ownerId, UUID nonce, int expectedCredits, Instant startsAt,
+                              AdvertisingPassTerms terms, Callback<AdvertisingPass> callback) {
+        runAsync(callback, connection -> redeemCredits(connection, Config.databaseTablePrefix,
+                ownerId, nonce, expectedCredits, startsAt, terms));
+    }
+
+    public static void creditUndeliveredBroadcast(Connection connection, String prefix, UUID requestId) throws SQLException {
+        JdbcAdvertisingCredits.creditUndeliveredBroadcast(connection, prefix, requestId);
+    }
+
+    public void creditUndeliveredBroadcast(UUID requestId, Callback<Void> callback) {
+        runAsync(callback, connection -> {
+            creditUndeliveredBroadcast(connection, Config.databaseTablePrefix, requestId);
+            return null;
+        });
+    }
+
+    public void findRequest(UUID requestId, Callback<Optional<AdvertisementRequest>> callback) {
+        runAsync(callback, connection -> findRequestById(connection, Config.databaseTablePrefix, requestId));
+    }
+
+    public static boolean completeBroadcast(Connection connection, String prefix, UUID requestId) throws SQLException {
+        return JdbcAdvertisingCredits.completeBroadcast(connection, prefix, requestId);
+    }
+
+    public void completeBroadcast(UUID requestId, Callback<Boolean> callback) {
+        runAsync(callback, connection -> completeBroadcast(connection, Config.databaseTablePrefix, requestId));
+    }
+
+    public static int recoverInterruptedBroadcasts(Connection connection, String prefix, Instant now) throws SQLException {
+        return JdbcAdvertisingCredits.recoverInterruptedBroadcasts(connection, prefix, now);
+    }
+
+    public void recoverInterruptedBroadcasts(Instant now, Callback<Integer> callback) {
+        runAsync(callback, connection -> recoverInterruptedBroadcasts(connection, Config.databaseTablePrefix, now));
     }
 
     public void issuePass(
@@ -754,7 +851,7 @@ public final class JdbcAdvertisingRepository {
         }.runTaskAsynchronously(plugin);
     }
 
-    private static void bindPass(
+    static void bindPass(
             PreparedStatement statement,
             AdvertisingPass pass,
             String nonce
@@ -847,8 +944,17 @@ public final class JdbcAdvertisingRepository {
             Connection connection,
             String prefix,
             String nonce,
+            AdvertisingPass issued,
             Instant updatedAt
     ) throws SQLException {
+        try (PreparedStatement update = connection.prepareStatement("UPDATE " + table(prefix, PURCHASES_SUFFIX)
+                + " SET pass_owner_cooldown_ms=?,pass_last_broadcast_at=? WHERE purchase_nonce=? AND status=?")) {
+            update.setLong(1, issued.ownerCooldown().toMillis());
+            setNullableInstant(update, 2, issued.lastBroadcastAt());
+            update.setString(3, nonce);
+            update.setString(4, AdvertisingPurchaseStatus.PREPARED.name());
+            if (update.executeUpdate() != 1) throw new SQLException("Advertising purchase changed before delivery");
+        }
         transitionPurchase(
                 connection,
                 prefix,
@@ -911,11 +1017,38 @@ public final class JdbcAdvertisingRepository {
             AdvertisingPassPurchase expected
     ) {
         if (!existing.ownerId().equals(expected.ownerId())
-                || !existing.pass().equals(expected.pass())
+                // Storage may have inherited stricter owner history than the original intent.
+                || !existing.pass().equals(inheritOwnerHistory(expected.pass(), existing.pass()))
                 || !existing.escrowPayload().equals(expected.escrowPayload())) {
             throw new AdvertisingPurchaseDeliveryRejectedException(
                     "Purchase nonce belongs to different escrow evidence");
         }
+    }
+
+    static AdvertisingPass inheritOwnerHistory(AdvertisingPass proposed, AdvertisingPass previous) {
+        if (!proposed.ownerId().equals(previous.ownerId())) {
+            throw new IllegalArgumentException("Advertising history belongs to another owner");
+        }
+        Duration cooldown = proposed.ownerCooldown().compareTo(previous.ownerCooldown()) >= 0
+                ? proposed.ownerCooldown() : previous.ownerCooldown();
+        Instant last = proposed.lastBroadcastAt();
+        if (previous.lastBroadcastAt() != null && (last == null || previous.lastBroadcastAt().isAfter(last))) {
+            last = previous.lastBroadcastAt();
+        }
+        return new AdvertisingPass(proposed.id(), proposed.ownerId(), proposed.startsAt(), proposed.expiresAt(),
+                proposed.broadcastLimit(), proposed.broadcastsUsed(), cooldown, last, proposed.openRequestId());
+    }
+
+    /** Match JDBC's millisecond representation before returning or comparing a durable snapshot. */
+    static AdvertisingPass persistedPass(AdvertisingPass pass) {
+        return new AdvertisingPass(pass.id(), pass.ownerId(), persistedInstant(pass.startsAt()),
+                persistedInstant(pass.expiresAt()), pass.broadcastLimit(), pass.broadcastsUsed(),
+                Duration.ofMillis(pass.ownerCooldown().toMillis()),
+                pass.lastBroadcastAt() == null ? null : persistedInstant(pass.lastBroadcastAt()), pass.openRequestId());
+    }
+
+    static Instant persistedInstant(Instant instant) {
+        return Instant.ofEpochMilli(instant.toEpochMilli());
     }
 
     private static boolean passesOverlap(AdvertisingPass first, AdvertisingPass second) {
@@ -967,6 +1100,8 @@ public final class JdbcAdvertisingRepository {
                         + " SET open_request_id=?"
                         + " WHERE owner_uuid=? AND pass_id=? AND open_request_id IS NULL"
                         + " AND broadcasts_used=? AND starts_at<=? AND expires_at>?"
+                        + " AND NOT EXISTS (SELECT 1 FROM " + table(prefix, "advertising_credit_settlements")
+                        + " WHERE pass_id=?)"
                         + " AND broadcast_limit>broadcasts_used")) {
             statement.setString(1, request.id().toString());
             statement.setString(2, pass.ownerId().toString());
@@ -974,6 +1109,7 @@ public final class JdbcAdvertisingRepository {
             statement.setInt(4, pass.broadcastsUsed());
             statement.setLong(5, request.submittedAt().toEpochMilli());
             statement.setLong(6, request.submittedAt().toEpochMilli());
+            statement.setString(7, pass.id().toString());
             if (statement.executeUpdate() != 1) {
                 throw new IllegalStateException(
                         "Advertising Pass changed before queue admission");
@@ -1054,7 +1190,7 @@ public final class JdbcAdvertisingRepository {
         }
     }
 
-    private static Optional<AdvertisementRequest> findRequestById(
+    static Optional<AdvertisementRequest> findRequestById(
             Connection connection,
             String prefix,
             UUID requestId
@@ -1072,7 +1208,7 @@ public final class JdbcAdvertisingRepository {
         }
     }
 
-    private static void decrementQueueCount(
+    static void decrementQueueCount(
             Connection connection,
             String prefix
     ) throws SQLException {
@@ -1125,7 +1261,7 @@ public final class JdbcAdvertisingRepository {
         }
     }
 
-    private static AdvertisingPass readPass(ResultSet resultSet, UUID ownerId) throws SQLException {
+    static AdvertisingPass readPass(ResultSet resultSet, UUID ownerId) throws SQLException {
         final long last = resultSet.getLong("last_broadcast_at");
         final boolean lastWasNull = resultSet.wasNull();
         final String open = resultSet.getString("open_request_id");

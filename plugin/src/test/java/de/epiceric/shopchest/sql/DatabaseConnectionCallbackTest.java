@@ -38,10 +38,13 @@ class DatabaseConnectionCallbackTest {
                 return mock(BukkitTask.class);
             });
             Config.databaseTablePrefix = "shopchest_";
-            SQLite database = spy(new SQLite(plugin));
             IllegalStateException failure = new IllegalStateException("Unavailable fixture database");
-            if (throwsException) doThrow(failure).when(database).getDataSource();
-            else doReturn(null).when(database).getDataSource();
+            SQLite database = new SQLite(plugin) {
+                @Override com.zaxxer.hikari.HikariDataSource getDataSource() {
+                    if (throwsException) throw failure;
+                    return null;
+                }
+            };
             database.connect(new Callback<>(plugin) {
                 @Override public void onError(Throwable error) { delivered.set(error); }
                 @Override public void onResult(Integer ignored) { fail("Failed connection reported success"); }

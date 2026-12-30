@@ -3,7 +3,10 @@ package de.epiceric.shopchest.listeners;
 import de.epiceric.shopchest.ShopChest;
 import de.epiceric.shopchest.config.Placeholder;
 import de.epiceric.shopchest.language.*;
-import de.epiceric.shopchest.language.item.ItemNameManager;
+import de.epiceric.shopchest.config.Config;
+import de.epiceric.shopchest.shop.Shop;
+import de.epiceric.shopchest.utils.Permissions;
+import de.epiceric.shopchest.utils.Utils;
 import de.epiceric.shopchest.utils.ClickType;
 import de.epiceric.shopchest.utils.ClickType.SelectClickType;
 import org.bukkit.Material;
@@ -40,24 +43,59 @@ public class CreativeModeListener implements Listener {
         Player p = (Player) entity;
 
         ClickType clickType = ClickType.getPlayerClickType(p);
-        if (clickType instanceof SelectClickType) {
-            e.setCancelled(true);
-
-            if (e.getCursor() == null || e.getCursor().getType() == Material.AIR)
-                return;
-
-            ClickType.removePlayerClickType(p);
-            ((SelectClickType) clickType).setItem(e.getCursor());
-            p.closeInventory();
-
-            final LanguageManager languageManager = plugin.getLanguageManager();
-            final MessageRegistry messageRegistry = languageManager.getMessageRegistry();
-            final ItemNameManager itemNameManager = languageManager.getItemNameManager();
-            p.sendMessage(messageRegistry.getMessage(Message.ITEM_SELECTED,
-                    new Replacement(Placeholder.ITEM_NAME, itemNameManager.getItemName(e.getCursor()))
-            ));
-            plugin.getShopCommand().createShopAfterSelected(p, (SelectClickType) clickType);
+        if (!(clickType instanceof SelectClickType selection)) return;
+        boolean denied = e.isCancelled();
+        e.setCancelled(true);
+        if (selection.isEnding() || denied || e.getCursor() == null || e.getCursor().getType() == Material.AIR) return;
+        switch (e.getClick()) {
+            case LEFT, RIGHT, CREATIVE -> { }
+            default -> { return; }
         }
+        var view = e.getView();
+        var item = e.getCursor().clone();
+        var world = p.getWorld();
+        // Closing the view or changing mode during InventoryClickEvent is unsafe on Paper.
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            if (ClickType.getPlayerClickType(p) != selection || selection.isEnding()) return;
+            boolean valid = p.isOnline() && !p.isDead() && p.getWorld() == world && p.getOpenInventory() == view
+                    && p.getGameMode() == org.bukkit.GameMode.CREATIVE && Config.creativeSelectItem
+                    && Utils.hasPermissionToCreateShop(p, item, selection.getBuyPrice() > 0, selection.getSellPrice() > 0)
+                    && (selection.getShopType() != Shop.ShopType.ADMIN || p.hasPermission(Permissions.CREATE_ADMIN));
+            ClickType.removePlayerClickType(p);
+            if (!valid || ClickType.getPlayerClickType(p) != null || p.getGameMode() != selection.getGameMode()
+                    || !p.isOnline() || p.getWorld() != world || p.isDead()) return;
+            selection.setItem(item);
+            p.closeInventory();
+            final LanguageManager languageManager = plugin.getLanguageManager();
+            p.sendMessage(languageManager.getMessageRegistry().getMessage(Message.ITEM_SELECTED,
+                    new Replacement(Placeholder.ITEM_NAME, languageManager.getItemNameManager().getItemName(item))));
+            plugin.getShopCommand().createShopAfterSelected(p, selection);
+        });
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onJoin(PlayerJoinEvent event) {
+        ClickType.restoreOnJoin(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onChangedWorld(PlayerChangedWorldEvent event) {
+        ClickType.removePlayerClickType(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+        ClickType.removePlayerClickType(event.getEntity());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onDrop(PlayerDropItemEvent event) {
+        if (ClickType.getPlayerClickType(event.getPlayer()) instanceof SelectClickType) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onSwap(PlayerSwapHandItemsEvent event) {
+        if (ClickType.getPlayerClickType(event.getPlayer()) instanceof SelectClickType) event.setCancelled(true);
     }
 
     @EventHandler
@@ -99,8 +137,7 @@ public class CreativeModeListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInventoryMove(InventoryMoveItemEvent e) {
         // Cancel any inventory movement if SelectClickType is set
-        if (e.getSource().getHolder() instanceof Player) {
-            Player p = (Player) e.getSource().getHolder();
+        if (e.getSource().getHolder(false) instanceof Player p) {
 
             ClickType clickType = ClickType.getPlayerClickType(p);
             if (clickType instanceof SelectClickType)
@@ -150,6 +187,11 @@ public class CreativeModeListener implements Listener {
         ClickType clickType = ClickType.getPlayerClickType(e.getPlayer());
         if (clickType instanceof SelectClickType)
             e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onPlayerInteractEntity(PlayerInteractEntityEvent e) {
+        if (ClickType.getPlayerClickType(e.getPlayer()) instanceof SelectClickType) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

@@ -38,7 +38,8 @@ public class MessageRegistry {
             final Placeholder placeholder = replacement.getPlaceholder();
             String toReplace = replacement.getReplacement();
 
-            if ((placeholder == Placeholder.BUY_PRICE || placeholder == Placeholder.SELL_PRICE || placeholder == Placeholder.MIN_PRICE || placeholder == Placeholder.CREATION_PRICE || placeholder == Placeholder.REVENUE)
+            if ((placeholder == Placeholder.BUY_PRICE || placeholder == Placeholder.SELL_PRICE || placeholder == Placeholder.MIN_PRICE
+                    || placeholder == Placeholder.SHORTFALL || placeholder == Placeholder.CREATION_PRICE || placeholder == Placeholder.REVENUE)
                     && !toReplace.equals(getMessage(Message.SHOP_INFO_DISABLED))
             ) {
                 double price = Double.parseDouble(toReplace);

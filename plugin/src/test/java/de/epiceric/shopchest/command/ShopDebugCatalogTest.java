@@ -11,6 +11,7 @@ class ShopDebugCatalogTest {
     void commandsUseTheConfiguredRootAndDocumentEveryDebugSection() {
         final var commands = ShopDebugCatalog.commands("market");
 
+        assertTrue(commands.stream().anyMatch(entry -> entry.usage().equals("/market create")));
         assertTrue(commands.stream().allMatch(entry -> entry.usage().startsWith("/market")));
         assertTrue(commands.stream().anyMatch(entry ->
                 entry.usage().equals(

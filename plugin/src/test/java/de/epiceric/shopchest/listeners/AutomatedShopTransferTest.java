@@ -6,6 +6,9 @@ import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.ShopContainer;
 import de.epiceric.shopchest.utils.ShopUtils;
 import de.epiceric.shopchest.sql.Database;
+import de.epiceric.shopchest.sql.TradeReceipt;
+import de.epiceric.shopchest.utils.Callback;
+import org.bukkit.OfflinePlayer;
 import io.papermc.paper.registry.RegistryAccess;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -15,6 +18,9 @@ import org.bukkit.Chunk;
 import org.bukkit.Material;
 import org.bukkit.block.Container;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import de.epiceric.shopchest.utils.Permissions;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.entity.minecart.HopperMinecart;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -254,6 +260,47 @@ class AutomatedShopTransferTest {
     }
 
     @Test
+    void recheckStaffAccessOnEveryClickAndDragInAnExistingStockView() {
+        ShopInteractListener listener = new ShopInteractListener(plugin);
+        Player viewer = mock(Player.class);
+        when(viewer.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(viewer.hasPermission(Permissions.OPEN_OTHER)).thenReturn(true);
+        var owner = mock(OfflinePlayer.class);
+        when(owner.getUniqueId()).thenReturn(UUID.randomUUID());
+        Inventory stock = inventory(0, InventoryType.CHEST);
+        Shop shop = register(stock.getLocation());
+        when(shop.getVendor()).thenReturn(owner);
+        when(shop.hasId()).thenReturn(true);
+        InventoryView view = mock(InventoryView.class);
+        when(view.getTopInventory()).thenReturn(stock);
+        when(view.getPlayer()).thenReturn(viewer);
+        var open = new InventoryOpenEvent(view);
+        listener.guardOpen(open);
+        assertFalse(open.isCancelled());
+
+        when(viewer.hasPermission(Permissions.OPEN_OTHER)).thenReturn(false);
+        var click = mock(InventoryClickEvent.class);
+        var drag = mock(InventoryDragEvent.class);
+        when(click.getView()).thenReturn(view);
+        when(drag.getView()).thenReturn(view);
+        when(click.getWhoClicked()).thenReturn(viewer);
+        when(drag.getWhoClicked()).thenReturn(viewer);
+        listener.guardStock(click);
+        listener.guardStock(drag);
+        verify(click).setCancelled(true);
+        verify(drag).setCancelled(true);
+
+        when(viewer.hasPermission(Permissions.OPEN_OTHER)).thenReturn(true);
+        when(database.isShopHeld(shop.getID())).thenReturn(true);
+        listener.guardOpen(open);
+        listener.guardStock(click);
+        listener.guardStock(drag);
+        assertTrue(open.isCancelled());
+        verify(click, times(2)).setCancelled(true);
+        verify(drag, times(2)).setCancelled(true);
+    }
+
+    @Test
     void manualClicksDragsAndClosingStillScheduleTheRealShopRefresh() throws Exception {
         listeners = List.of(new ShopInteractListener(plugin));
         Inventory inventory = inventory(0, InventoryType.BARREL);
@@ -266,11 +313,19 @@ class AutomatedShopTransferTest {
         when(click.getView()).thenReturn(view);
         when(drag.getView()).thenReturn(view);
         when(close.getView()).thenReturn(view);
+        var owner = mock(Player.class);
+        when(owner.getUniqueId()).thenReturn(UUID.randomUUID());
+        when(shop.getVendor()).thenReturn(owner);
+        when(shop.hasId()).thenReturn(true);
+        when(click.getWhoClicked()).thenReturn(owner);
+        when(drag.getWhoClicked()).thenReturn(owner);
         doAnswer(invocation -> { invocation.<Runnable>getArgument(1).run(); return null; })
                 .when(scheduler).runTask(eq(plugin), any(Runnable.class));
         dispatch(click);
         dispatch(drag);
         dispatch(close);
+        verify(click, never()).setCancelled(true);
+        verify(drag, never()).setCancelled(true);
         verify(shop, times(3)).updateHologramText();
     }
 
@@ -305,13 +360,59 @@ class AutomatedShopTransferTest {
         assertNull(shops.getShopByInventory(right));
     }
 
+    @Test
+    void pendingOwnerRemovalProtectsStockAndCannotIssueAnEarlyOrDuplicateRefund() throws Exception {
+        var location = new Location(world, 0, 64, 0);
+        Shop shop = register(location);
+        var owner = mock(OfflinePlayer.class);
+        UUID id = UUID.randomUUID();
+        when(owner.getUniqueId()).thenReturn(id);
+        when(shop.getID()).thenReturn(123);
+        when(shop.hasId()).thenReturn(true);
+        when(shop.getVendor()).thenReturn(owner);
+        var refund = new TradeReceipt(UUID.randomUUID(), 123, id, "owner", id, "owner",
+                false, "world", 0, 64, 0, TradeReceipt.Action.REFUND, 1, 5, "", "product", false);
+        var reservations = new ArrayList<Callback<Boolean>>();
+        doAnswer(call -> { reservations.add(call.getArgument(1)); return null; })
+                .when(database).reserveTrade(eq(refund), any());
+        var completed = new ArrayList<String>();
+        Callback<Void> result = new Callback<>(plugin) {
+            @Override public void onResult(Void ignored) { completed.add("refund"); }
+            @Override public void onError(Throwable error) { completed.add("failed"); }
+        };
+
+        shops.retireShop(shop, refund, result);
+        assertTrue(shops.isRemoving(shop));
+        assertSame(shop, shops.getShop(location));
+        assertBlocked(inventory(0, InventoryType.CHEST), inventory(2, InventoryType.HOPPER), true);
+        assertTrue(completed.isEmpty());
+        reservations.getFirst().onError(new IllegalStateException("database rejected delete"));
+        assertFalse(shops.isRemoving(shop));
+        assertSame(shop, shops.getShop(location));
+        verify(shop, never()).removeItem();
+        assertEquals(List.of("failed"), completed);
+
+        shops.retireShop(shop, refund, result);
+        shops.retireShop(shop, refund, result);
+        assertEquals(2, reservations.size());
+        reservations.getFirst().onResult(true);
+        assertSame(shop, shops.getShop(location));
+        reservations.getLast().onResult(true);
+        reservations.getLast().onResult(true);
+        assertFalse(shops.isRemoving(shop));
+        assertNull(shops.getShop(location));
+        verify(shop).removeItem();
+        assertEquals(List.of("failed", "failed", "refund"), completed);
+    }
+
     private void assertBlocked(Inventory source, Inventory destination, boolean sourceInitiates) throws Exception {
         ItemStack item = mock(ItemStack.class);
-        InventoryMoveItemEvent event = spy(new InventoryMoveItemEvent(source, item, destination, sourceInitiates));
+        var event = new InventoryMoveItemEvent(source, item, destination, sourceInitiates) {
+            @Override public ItemStack getItem() { throw new AssertionError("Do not read a protected transfer"); }
+            @Override public void setItem(ItemStack changed) { throw new AssertionError("Do not alter a protected transfer"); }
+        };
         dispatch(event);
         assertTrue(event.isCancelled());
-        verify(event, never()).getItem();
-        verify(event, never()).setItem(any());
         verifyNoInteractions(item);
         for (Inventory inventory : List.of(source, destination)) {
             verify(inventory, never()).getContents();

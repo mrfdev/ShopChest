@@ -1,0 +1,8 @@
+name: AdvertisingFairnessSmoke
+version: '1'
+main: AdvertisingFairnessSmoke
+api-version: '${paperVersion}'
+depend: [ShopChest, CMI]
+commands:
+  adfairnesssmoke:
+    description: Disposable advertising fairness seed and persisted-state verification, console only

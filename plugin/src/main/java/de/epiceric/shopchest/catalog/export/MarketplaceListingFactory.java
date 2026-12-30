@@ -1,5 +1,6 @@
 package de.epiceric.shopchest.catalog.export;
 
+import de.epiceric.shopchest.catalog.ProductVariant;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.util.Optional;
@@ -33,6 +34,15 @@ final class MarketplaceListingFactory {
             de.epiceric.shopchest.catalog.ListingAvailability availability,
             String locationLabel
     ) {
+        return create(ownerName, storefrontName, directions, material, itemName, bundleAmount, customerBuyPrice,
+                availability, locationLabel, ProductVariant.NONE);
+    }
+
+    static Optional<MarketplaceListing> create(
+            String ownerName, String storefrontName, String directions, String material, String itemName,
+            int bundleAmount, double customerBuyPrice, de.epiceric.shopchest.catalog.ListingAvailability availability,
+            String locationLabel, ProductVariant variant
+    ) {
         final String safeOwnerName = requiredText(ownerName, OWNER_NAME_LENGTH);
         final String safeMaterial = requiredText(material, 64);
         final String safeItemName = requiredText(itemName, ITEM_NAME_LENGTH);
@@ -64,7 +74,7 @@ final class MarketplaceListingFactory {
                     optionalText(directions, DIRECTIONS_LENGTH),
                     safeMaterial,
                     safeItemName,
-                    null,
+                    optionalText(variant.summary(), 120),
                     bundleAmount,
                     bundlePrice,
                     unitPrice,

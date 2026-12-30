@@ -6,9 +6,11 @@ import de.epiceric.shopchest.catalog.RuntimeCatalogueEntry;
 import de.epiceric.shopchest.catalog.RuntimeCatalogueListing;
 import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.display.HologramTextFormatter;
+import de.epiceric.shopchest.external.cmi.CmiAdvertisementAudience;
 import de.epiceric.shopchest.sql.JdbcAdvertisingRepository;
 import de.epiceric.shopchest.storefront.StorefrontProfile;
 import de.epiceric.shopchest.utils.Callback;
+import de.epiceric.shopchest.utils.LocalOwnerNames;
 import de.epiceric.shopchest.utils.Permissions;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -40,11 +42,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-/** Lifecycle aggregate for captured currency, durable passes, and FIFO broadcasts. */
+/** Lifecycle aggregate for captured currency, durable passes, and ready-time ordered broadcasts. */
 public final class AdvertisingFeature {
 
     private final ShopChest plugin;
     private final AdvertisingCurrencyTemplateStore currencyStore;
+    private final LocalOwnerNames ownerNames;
     private final AtomicBoolean dispatching = new AtomicBoolean();
     private final AtomicLong lifecycleGeneration = new AtomicLong();
     private final Set<UUID> purchaseLocks = ConcurrentHashMap.newKeySet();
@@ -58,6 +61,7 @@ public final class AdvertisingFeature {
     public AdvertisingFeature(ShopChest plugin) {
         this.plugin = plugin;
         this.currencyStore = new AdvertisingCurrencyTemplateStore(plugin);
+        this.ownerNames = new LocalOwnerNames(plugin);
         reloadPolicy();
     }
 
@@ -108,6 +112,14 @@ public final class AdvertisingFeature {
 
     public JdbcAdvertisingRepository repository() {
         return plugin.getAdvertisingRepository();
+    }
+
+    public AdvertisementAudienceSnapshot audienceSnapshot() {
+        return CmiAdvertisementAudience.capture(plugin);
+    }
+
+    public boolean canBroadcastAudience(AdvertisementAudienceSnapshot audience) {
+        return audiencePolicy.canBroadcastTo(audience);
     }
 
     /**
@@ -459,7 +471,7 @@ public final class AdvertisingFeature {
 
     private void pollQueue() {
         final long generation = lifecycleGeneration.get();
-        if (!Config.advertisingEnabled || !isReady() || !dispatching.compareAndSet(false, true)) {
+        if (!isReady() || !dispatching.compareAndSet(false, true)) {
             return;
         }
         if (!isActiveGeneration(generation)) {
@@ -467,6 +479,30 @@ public final class AdvertisingFeature {
             return;
         }
         final Instant now = Instant.now();
+        // Recovery and expiry also run while broadcasts are disabled or the audience is small.
+        repository().recoverInterruptedBroadcasts(now, new Callback<Integer>(plugin) {
+            @Override public void onResult(Integer recovered) {
+                if (isActiveGeneration(generation)) settleExpiredPasses(now, generation);
+            }
+            @Override public void onError(Throwable throwable) { failDispatch(generation, throwable); }
+        });
+    }
+
+    private void settleExpiredPasses(Instant now, long generation) {
+        repository().settleExpiredPasses(now, new Callback<Integer>(plugin) {
+            @Override public void onResult(Integer settled) {
+                if (!isActiveGeneration(generation)) return;
+                if (!Config.advertisingEnabled || !canBroadcastAudience(audienceSnapshot())) {
+                    releaseDispatch(generation);
+                    return;
+                }
+                pollEligibleQueue(now, generation);
+            }
+            @Override public void onError(Throwable throwable) { failDispatch(generation, throwable); }
+        });
+    }
+
+    private void pollEligibleQueue(Instant now, long generation) {
         repository().globalNextBroadcastAt(new Callback<Instant>(plugin) {
             @Override
             public void onResult(Instant globalNext) {
@@ -522,86 +558,174 @@ public final class AdvertisingFeature {
                     return;
                 }
                 final AdvertisingPass pass = result.orElseThrow();
-                if (now.isAfter(request.submittedAt().plus(
+                if (!pass.isActiveAt(Instant.now()) || now.isAfter(request.submittedAt().plus(
                         Duration.ofHours(Config.advertisingRequestTtlHours)))) {
                     closeInvalid(pass, request, now, generation);
                     return;
                 }
                 final Player owner = Bukkit.getPlayer(request.ownerId());
-                if (owner == null) {
-                    parkRequest(request, now, generation);
-                    return;
-                }
-                if (!owner.hasPermission(Permissions.ADVERTISE)) {
+                if (owner != null && !owner.hasPermission(Permissions.ADVERTISE)) {
                     closeInvalid(pass, request, now, generation);
                     return;
                 }
-                if (!hasMinimumAudience()) {
-                    releaseDispatch(generation);
-                    return;
-                }
-                buildPresentation(request.ownerId(), presentation -> {
-                    if (!isActiveGeneration(generation)) {
-                        return;
+                repository().findAccount(request.ownerId(), new Callback<AdvertisingAccount>(plugin) {
+                    @Override public void onResult(AdvertisingAccount account) {
+                        if (!isActiveGeneration(generation)) return;
+                        if (!account.allowOffline() && Bukkit.getPlayer(request.ownerId()) == null) {
+                            parkRequest(request, Instant.now(), generation);
+                            return;
+                        }
+                        prepareBroadcast(pass, request, account, generation);
                     }
-                    if (presentation.isEmpty()) {
-                        closeInvalid(pass, request, now, generation);
-                        return;
-                    }
-                    final AdvertisementPresentation rendered = presentation.orElseThrow();
-                    if (!rendered.ready()) {
-                        parkRequest(request, now, generation);
-                        return;
-                    }
-                    if (!hasMinimumAudience()) {
-                        releaseDispatch(generation);
-                        return;
-                    }
-                    final AdvertisementTransition transition;
-                    try {
-                        transition = policy.broadcast(pass, request, now);
-                    } catch (RuntimeException exception) {
-                        failDispatch(generation, exception);
-                        return;
-                    }
-                    if (!isActiveGeneration(generation)) {
-                        return;
-                    }
-                    repository().commitBroadcast(
-                            pass,
-                            request,
-                            transition,
-                            now,
-                            now.plus(Duration.ofMinutes(
-                                    Config.advertisingGlobalCooldownMinutes)),
-                            new Callback<Boolean>(plugin) {
-                                @Override
-                                public void onResult(Boolean committed) {
-                                    if (!isActiveGeneration(generation)) {
-                                        return;
-                                    }
-                                    try {
-                                        if (Boolean.TRUE.equals(committed)) {
-                                            // Durable terminal claim precedes best-effort external effects.
-                                            // Never retry this request after this point: public ads are at-most-once.
-                                            broadcast(rendered);
-                                        }
-                                    } finally {
-                                        releaseDispatch(generation);
-                                    }
-                                }
-
-                                @Override
-                                public void onError(Throwable throwable) {
-                                    failDispatch(generation, throwable);
-                                }
-                            });
-                }, throwable -> failDispatch(generation, throwable));
+                    @Override public void onError(Throwable throwable) { failDispatch(generation, throwable); }
+                });
             }
 
-            @Override
-            public void onError(Throwable throwable) {
-                failDispatch(generation, throwable);
+            @Override public void onError(Throwable throwable) { failDispatch(generation, throwable); }
+        });
+    }
+
+    private void prepareBroadcast(AdvertisingPass pass, AdvertisementRequest request,
+                                  AdvertisingAccount account, long generation) {
+        if (!canBroadcastAudience(audienceSnapshot())) {
+            releaseDispatch(generation);
+            return;
+        }
+        buildPresentation(request.ownerId(), presentation -> {
+            if (!isActiveGeneration(generation)) {
+                return;
+            }
+            if (presentation.isEmpty()) {
+                closeInvalid(pass, request, Instant.now(), generation);
+                return;
+            }
+            final AdvertisementPresentation rendered = presentation.orElseThrow();
+            if (!rendered.ready()) {
+                parkRequest(request, Instant.now(), generation);
+                return;
+            }
+            final Instant now = Instant.now();
+            if (!dispatchEligible(pass, now, account, audienceSnapshot())) {
+                releaseDispatch(generation);
+                return;
+            }
+            final AdvertisementTransition transition;
+            try {
+                transition = policy.broadcast(pass, request, now);
+            } catch (RuntimeException exception) {
+                failDispatch(generation, exception);
+                return;
+            }
+            if (!isActiveGeneration(generation)) {
+                return;
+            }
+            repository().commitBroadcast(
+                    pass,
+                    request,
+                    transition,
+                    now,
+                    now.plus(Duration.ofMinutes(
+                            Config.advertisingGlobalCooldownMinutes)),
+                    new Callback<Boolean>(plugin) {
+                        @Override
+                        public void onResult(Boolean committed) {
+                            if (!Boolean.TRUE.equals(committed)) {
+                                releaseDispatch(generation);
+                                return;
+                            }
+                            finishBroadcast(pass, request, rendered, generation);
+                        }
+
+                        @Override
+                        public void onError(Throwable throwable) {
+                            failDispatch(generation, throwable);
+                        }
+                    });
+        }, throwable -> failDispatch(generation, throwable));
+    }
+
+    private boolean dispatchEligible(AdvertisingPass pass, Instant now, AdvertisingAccount account,
+                                     AdvertisementAudienceSnapshot audience) {
+        Player owner = Bukkit.getPlayer(pass.ownerId());
+        return Config.advertisingEnabled && pass.isActiveAt(now)
+                && audiencePolicy.canBroadcastFor(pass.ownerId(), account.allowOffline(), audience)
+                && (owner == null || owner.hasPermission(Permissions.ADVERTISE));
+    }
+
+    private void finishBroadcast(AdvertisingPass pass, AdvertisementRequest request,
+                                 AdvertisementPresentation rendered, long generation) {
+        // Database work can outlast a logout or an AFK change. Observe both again
+        // immediately before any public effects, returning known undelivered value.
+        repository().findAccount(request.ownerId(), new Callback<AdvertisingAccount>(plugin) {
+            @Override public void onResult(AdvertisingAccount account) {
+                repository().findRequest(request.id(), new Callback<Optional<AdvertisementRequest>>(plugin) {
+                    @Override public void onResult(Optional<AdvertisementRequest> stored) {
+                        final Instant now = Instant.now();
+                        if (stored.isEmpty() || stored.orElseThrow().status() != AdvertisementRequestStatus.CLAIMED) {
+                            releaseDispatch(generation);
+                            return;
+                        }
+                        AdvertisementRequest claimed = stored.orElseThrow();
+                        if (!isActiveGeneration(generation) || claimed.closedAt() == null
+                                || !now.isBefore(claimed.closedAt().plus(
+                                        JdbcAdvertisingRepository.INTERRUPTED_BROADCAST_TIMEOUT))
+                                || !dispatchEligible(pass, now, account, audienceSnapshot())) {
+                            returnUndelivered(request, generation);
+                            return;
+                        }
+                        try {
+                            // A claimed request is never publicly retried, even after a partial delivery.
+                            broadcast(rendered);
+                        } catch (RuntimeException exception) {
+                            plugin.getLogger().warning("Advertisement " + request.id()
+                                    + " was interrupted during public delivery; returning one credit.");
+                            plugin.debug(exception);
+                            returnUndelivered(request, generation);
+                            return;
+                        }
+                        acknowledgeBroadcast(request, generation);
+                    }
+                    @Override public void onError(Throwable throwable) {
+                        plugin.debug(throwable);
+                        returnUndelivered(request, generation);
+                    }
+                });
+            }
+            @Override public void onError(Throwable throwable) {
+                plugin.debug(throwable);
+                returnUndelivered(request, generation);
+            }
+        });
+    }
+
+    private void acknowledgeBroadcast(AdvertisementRequest request, long generation) {
+        repository().completeBroadcast(request.id(), new Callback<Boolean>(plugin) {
+            @Override public void onResult(Boolean completed) { releaseDispatch(generation); }
+            @Override public void onError(Throwable throwable) {
+                plugin.debug(throwable);
+                plugin.getLogger().warning("Retrying delivery acknowledgement for advertisement " + request.id());
+                if (isActiveGeneration(generation)) {
+                    plugin.getServer().getScheduler().runTaskLater(plugin,
+                            () -> acknowledgeBroadcast(request, generation), 100L);
+                } else {
+                    releaseDispatch(generation);
+                }
+            }
+        });
+    }
+
+    private void returnUndelivered(AdvertisementRequest request, long generation) {
+        repository().creditUndeliveredBroadcast(request.id(), new Callback<Void>(plugin) {
+            @Override public void onResult(Void ignored) { releaseDispatch(generation); }
+            @Override public void onError(Throwable throwable) {
+                plugin.debug(throwable);
+                plugin.getLogger().warning("Retrying credit for undelivered advertisement " + request.id());
+                if (isActiveGeneration(generation)) {
+                    plugin.getServer().getScheduler().runTaskLater(plugin,
+                            () -> returnUndelivered(request, generation), 100L);
+                } else {
+                    releaseDispatch(generation);
+                }
             }
         });
     }
@@ -612,7 +736,7 @@ public final class AdvertisingFeature {
         }
         repository().parkRequest(
                 request,
-                now.plus(Duration.ofMinutes(15)),
+                now.plusSeconds(Config.advertisingPollSeconds),
                 new Callback<Void>(plugin) {
                     @Override
                     public void onResult(Void ignored) {
@@ -660,7 +784,7 @@ public final class AdvertisingFeature {
 
     private void broadcast(AdvertisementPresentation presentation) {
         final String ownerName = Optional.ofNullable(
-                Bukkit.getOfflinePlayer(presentation.ownerId()).getName())
+                ownerNames.apply(presentation.ownerId()))
                 .orElse("A marketplace seller");
         final String customName = !presentation.profile().textHidden()
                 ? presentation.profile().name() : null;
@@ -743,10 +867,6 @@ public final class AdvertisingFeature {
                 Duration.ofHours(Config.advertisingOwnerCooldownHours)));
         audiencePolicy = AdvertisementAudiencePolicy.requiring(
                 Config.advertisingMinimumOnlinePlayers);
-    }
-
-    private boolean hasMinimumAudience() {
-        return audiencePolicy.canBroadcastTo(Bukkit.getOnlinePlayers().size());
     }
 
     private boolean isActiveGeneration(long generation) {

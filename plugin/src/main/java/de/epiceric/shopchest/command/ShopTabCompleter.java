@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -16,8 +15,10 @@ import org.bukkit.entity.Player;
 
 import de.epiceric.shopchest.ShopChest;
 import de.epiceric.shopchest.catalog.PublicShopCandidate;
+import de.epiceric.shopchest.catalog.ShopSearchRequest;
 import de.epiceric.shopchest.catalog.RuntimeCatalogueEntry;
 import de.epiceric.shopchest.config.Config;
+import de.epiceric.shopchest.config.ConfigEdit;
 import de.epiceric.shopchest.storefront.FeaturedListingChoices;
 import de.epiceric.shopchest.utils.Permissions;
 
@@ -43,17 +44,63 @@ class ShopTabCompleter implements TabCompleter {
                     Arrays.asList("status", "commands", "permissions", "placeholders");
             List<String> configSubCommands = Arrays.asList("add", "remove", "set");
             List<String> infoSubCommands = Arrays.asList("shop");
-            List<String> areaShopRemoveEvents = Arrays.asList("DELETE", "RESELL", "SELL", "UNRENT");
-            List<String> townyShopPlots = Arrays.asList("ARENA", "COMMERCIAL", "EMBASSY", "FARM", "INN", "JAIL", "RESIDENTIAL", "SPLEEF", "WILDS");
-
-            Set<String> configValues = plugin.getConfig().getKeys(true);
+            if (args.length >= 2 && args[0].equalsIgnoreCase("search")) {
+                if (!sender.hasPermission(Permissions.SEARCH)) return List.of();
+                var options = new ArrayList<>(searchOptions(args));
+                String input = args[args.length - 1];
+                boolean selling = args[1].equalsIgnoreCase("sell");
+                if (!input.isBlank() && !input.contains(":") && plugin.getPublicCatalogue().isReady()
+                        && (args.length == 2 || args.length == 3 && (selling || args[1].equalsIgnoreCase("buy")))) {
+                    plugin.getPublicCatalogue().suggestMaterials(input, 6, selling)
+                            .forEach(material -> options.add(material.canonicalKey()));
+                }
+                return options;
+            }
+            if (args.length >= 2 && args[0].equalsIgnoreCase("config")) {
+                if (!sender.hasPermission(Permissions.CONFIG)) return List.of();
+                if (args.length == 2) return filterCompletions(configSubCommands, args[1]);
+                List<String> keys = ConfigEdit.properties(plugin.getConfig(), args[1]);
+                if (args.length == 3) return filterCompletions(keys, args[2]);
+                if (args.length != 4 || !keys.contains(args[2])) return List.of();
+                if (args[1].equalsIgnoreCase("remove")) {
+                    return filterCompletions(plugin.getConfig().getStringList(args[2]), args[3]);
+                }
+                if (args[2].startsWith("towny-shop-plots.")) return filterCompletions(ConfigEdit.TOWNY_PLOTS, args[3]);
+                if (args[2].equals("areashop-remove-shops")) return filterCompletions(ConfigEdit.AREA_EVENTS, args[3]);
+                if (args[2].equals("hologram-text-alignment")) {
+                    return filterCompletions(List.of("LEFT", "CENTER", "RIGHT"), args[3]);
+                }
+                if (args[2].equals("storefront-discovery.location-scope")) {
+                    return filterCompletions(List.of("MARKETPLACE", "GLOBAL"), args[3]);
+                }
+                if (plugin.getConfig().isBoolean(args[2])) return filterCompletions(List.of("true", "false"), args[3]);
+                return List.of();
+            }
             List<String> playerNames = Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList());
+
+            if (args.length >= 3 && args[0].equalsIgnoreCase("admin") && args[1].equalsIgnoreCase("audit")) {
+                if (!sender.hasPermission(Permissions.ADMIN_AUDIT) || args.length > 9) return List.of();
+                var options = new ArrayList<>(List.of("world:", "owner:", "product:stone", "age:7d", "age:newer-7d",
+                        "age:unknown", "state:ready", "state:review", "state:attention", "state:unchecked",
+                        "state:unavailable", "state:stale", "state:blocked", "state:missing", "state:invalid"));
+                if (args.length == 3) {
+                    options.add("all");
+                    options.addAll(playerNames);
+                }
+                playerNames.forEach(name -> options.add("owner:" + name));
+                return filterCompletions(options, args[args.length - 1]);
+            }
 
             ArrayList<String> returnCompletions = new ArrayList<>();
 
             if (args.length == 2) {
+                if (args[0].equalsIgnoreCase("menu")) {
+                    return filterCompletions(List.of("dashboard", "attention"), args[1]);
+                }
                 if (args[0].equalsIgnoreCase("admin")) {
                     final List<String> adminCommands = new ArrayList<>();
+                    if (sender.hasPermission(Permissions.ADMIN_RECENT)) adminCommands.add("recent");
+                    if (sender.hasPermission(Permissions.ADMIN_TRADE)) adminCommands.add("trade");
                     if (sender.hasPermission(Permissions.ADMIN_LIST)) {
                         adminCommands.add("list");
                     }
@@ -77,24 +124,12 @@ class ShopTabCompleter implements TabCompleter {
                     return profileSubcommandCompletions(args[1]);
                 } else if (args[0].equalsIgnoreCase("advertise")) {
                     return filterCompletions(
-                            Arrays.asList("pass", "status", "cancel"), args[1]);
+                            Arrays.asList("pass", "credits", "status", "cancel", "offline"), args[1]);
                 } else if (args[0].equalsIgnoreCase("edit")) {
                     return filterCompletions(editFields, args[1]);
                 } else if (args[0].equalsIgnoreCase("debug")
                         && sender.hasPermission(Permissions.ADMIN_DEBUG)) {
                     return filterCompletions(debugSections, args[1]);
-                } else if (args[0].equals("config")) {
-                    if (!args[1].equals("")) {
-                        for (String s : configSubCommands) {
-                            if (s.startsWith(args[1])) {
-                                returnCompletions.add(s);
-                            }
-                        }
-
-                        return returnCompletions;
-                    } else {
-                        return configSubCommands;
-                    }
                 } else if (args[0].equals("info")) {
                     if (!args[1].equals("")) {
                         for (String s : infoSubCommands) {
@@ -124,17 +159,14 @@ class ShopTabCompleter implements TabCompleter {
                 if (args[0].equalsIgnoreCase("edit")
                         && args[1].equalsIgnoreCase("holograms")) {
                     return filterCompletions(editHologramOrientations, args[2]);
+                } else if (args[0].equalsIgnoreCase("advertise")
+                        && args[1].equalsIgnoreCase("offline")
+                        && sender.hasPermission(Permissions.ADVERTISE)) {
+                    return filterCompletions(List.of("on", "off"), args[2]);
                 } else if (args[0].equalsIgnoreCase("admin")
-                        && args[1].equalsIgnoreCase("list")
-                        && sender.hasPermission(Permissions.ADMIN_LIST)) {
+                        && (args[1].equalsIgnoreCase("list") && sender.hasPermission(Permissions.ADMIN_LIST)
+                        || args[1].equalsIgnoreCase("recent") && sender.hasPermission(Permissions.ADMIN_RECENT))) {
                     return filterCompletions(playerNames, args[2]);
-                } else if (args[0].equalsIgnoreCase("admin")
-                        && args[1].equalsIgnoreCase("audit")
-                        && sender.hasPermission(Permissions.ADMIN_AUDIT)) {
-                    final List<String> auditScopes = new ArrayList<>();
-                    auditScopes.add("all");
-                    auditScopes.addAll(playerNames);
-                    return filterCompletions(auditScopes, args[2]);
                 } else if (args[0].equalsIgnoreCase("admin")
                         && args[1].equalsIgnoreCase("advertise")
                         && sender.hasPermission(Permissions.ADMIN_ADVERTISE)) {
@@ -158,7 +190,7 @@ class ShopTabCompleter implements TabCompleter {
                             args[2]);
                 } else if (args[0].equalsIgnoreCase("profile")
                         && args[1].equalsIgnoreCase("featured")) {
-                    return filterCompletions(Arrays.asList("add", "remove", "clear"), args[2]);
+                    return filterCompletions(Arrays.asList("add", "remove", "primary", "clear"), args[2]);
                 } else if (args[0].equalsIgnoreCase("profile")
                         && args[1].equalsIgnoreCase("display")) {
                     return filterCompletions(
@@ -166,18 +198,6 @@ class ShopTabCompleter implements TabCompleter {
                 } else if (args[0].equalsIgnoreCase("profile")
                         && !args[1].equalsIgnoreCase("shops")) {
                     return filterCompletions(List.of("shops"), args[2]);
-                } else if (args[0].equals("config")) {
-                    if (!args[2].equals("")) {
-                        for (String s : configValues) {
-                            if (s.startsWith(args[2])) {
-                                returnCompletions.add(s);
-                            }
-                        }
-
-                        return returnCompletions;
-                    } else {
-                        return new ArrayList<>(configValues);
-                    }
                 }
             } else if (args.length == 4) {
                 if (args[0].equalsIgnoreCase("profile")
@@ -207,39 +227,6 @@ class ShopTabCompleter implements TabCompleter {
                             Arrays.asList(
                                     "hide", "show", "suspend", "unsuspend", "clear", "display"),
                             args[3]);
-                } else if (args[0].equals("config")) {
-                    if (args[1].equalsIgnoreCase("set")
-                            && args[2].equalsIgnoreCase("hologram-text-alignment")) {
-                        return filterCompletions(
-                                Arrays.asList("LEFT", "CENTER", "RIGHT"), args[3]);
-                    } else if (args[1].equalsIgnoreCase("set")
-                            && plugin.getConfig().isBoolean(args[2])) {
-                        return filterCompletions(Arrays.asList("true", "false"), args[3]);
-                    } else if (args[2].equals("towny-shop-plots")) {
-                        if (!args[3].equals("")) {
-                            for (String s : townyShopPlots) {
-                                if (s.startsWith(args[3])) {
-                                    returnCompletions.add(s);
-                                }
-                            }
-
-                            return returnCompletions;
-                        } else {
-                            return townyShopPlots;
-                        }
-                    } else if (args[2].equals("areashop-remove-shops")) {
-                        if (!args[3].equals("")) {
-                            for (String s : areaShopRemoveEvents) {
-                                if (s.startsWith(args[3])) {
-                                    returnCompletions.add(s);
-                                }
-                            }
-
-                            return returnCompletions;
-                        } else {
-                            return areaShopRemoveEvents;
-                        }
-                    }
                 }
             } else if (args.length == 5) {
                 if (args[0].equalsIgnoreCase("admin")
@@ -288,6 +275,23 @@ class ShopTabCompleter implements TabCompleter {
             String input
     ) {
         return filterCompletions(playerNames, input);
+    }
+
+    static List<String> searchOptions(String[] args) {
+        int start = args[1].equalsIgnoreCase("sell") || args[1].equalsIgnoreCase("buy") ? 2 : 1;
+        var options = new ArrayList<String>();
+        if (args.length <= start + 1) {
+            if (args.length == 2) options.addAll(List.of("buy", "sell"));
+            options.add("held");
+            for (var category : ShopSearchRequest.Category.values()) options.add(category.key());
+        } else if (!args[start].equalsIgnoreCase("held")) {
+            var filters = Arrays.stream(args, start + 1, args.length - 1)
+                    .map(s -> s.toLowerCase(Locale.ROOT)).toList();
+            if (filters.stream().noneMatch(s -> s.startsWith("enchant:"))) options.add("enchant:mending");
+            if (filters.stream().noneMatch(s -> s.startsWith("effect:"))) options.add("effect:speed");
+            else if (filters.stream().noneMatch(s -> s.startsWith("duration:"))) options.add("duration:60");
+        }
+        return filterCompletions(options, args[args.length - 1]);
     }
 
     private static List<String> filterCompletions(List<String> candidates, String input) {

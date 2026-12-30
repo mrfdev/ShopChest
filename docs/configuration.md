@@ -2,6 +2,40 @@
 
 ShopChest creates `config.yml`, `hologram-format.yml`, and a `lang/` directory under `plugins/ShopChest/`. Keep backups before changing database settings or updating the plugin.
 
+## Editing settings in game
+
+Staff with `shopchest.config` can use tab completion to find editable settings.
+Use `set` for one value and `add` or `remove` for one entry in a list.
+
+```text
+/shops config set hologram-text-scale 0.80
+/shops config add blacklist DIAMOND
+/shops config remove blacklist DIAMOND
+```
+
+Wait for the save confirmation before making another edit or reloading. The
+command rejects unknown settings, invalid types, unsupported values, and
+numbers outside the documented bounds. For example, a text scale of `2`
+leaves the previous scale in place and shows the allowed range. The clamping
+rules below apply when loading YAML directly. List removal matches the value,
+including a numeric entry. Duplicate additions and missing removals leave the
+file unchanged. Price limits and blacklist additions match material and damage
+as they do when creating a shop. For example, `DIAMOND` and `minecraft:diamond`
+refer to the same item. Use the existing key when updating a price limit.
+
+The command writes a temporary copy and replaces `config.yml` atomically before
+applying the edit. If the file changed on disk, review those edits and reload
+before trying again. Keep all `database.*` settings in the private file and
+change them with the server stopped. Never enter credentials in commands,
+which can appear in server logs.
+
+The confirmation tells you when a change needs another step.
+
+- Restart for the command name, debug file, integration switches or WorldGuard flag defaults.
+- Use `/shops reload` for language, economy log cleanup, storefront discovery
+  and advertising terms, sound or polling. The advertising on/off switch applies immediately.
+- Reopen existing menus to see tooltip wrapping changes. Display settings update loaded shops after saving.
+
 ## General and Trading
 
 | Key | Default | Behavior |
@@ -9,10 +43,11 @@ ShopChest creates `config.yml`, `hologram-format.yml`, and a `lang/` directory u
 | `main-command-name` | `shops` | Dynamic root command. Requires a restart to re-register after changing. |
 | `language-file` | `en_US` | Selects `messages-<locale>.lang` and `items-<locale>.lang`. |
 | `shop-info-item` | `STICK` | Clicking a shop with this item shows details; an empty value disables it. |
+| `gui.auto-wrap-tooltips` | `false` | Keeps authored lore lines in ShopChest menus. Set `true` for automatic Minecraft 26.4.1 tooltip wrapping. Reload ShopChest and reopen the menu to apply. |
 | `confirm-shopping` | `false` | Requires a matching second click within 60 seconds. Direction, product, amount, price, and normal-versus-stack mode must remain unchanged. |
 | `trade-interaction-cooldown-milliseconds` | `250` | Silently limits each player to one shop trade attempt per interval before permission, inventory, economy, or database work. Values are clamped from `0` (disabled) through `5000`. |
 | `offline-revenue-notification-delay-seconds` | `3` | Waits after loading a joining player's offline shop revenue before showing the summary, leaving room for welcome/MOTD messages. Values are clamped from `0` (immediate) through `30`. |
-| `creative-select-item` | `true` | Lets a creator select a product from the creative inventory when no item is held. |
+| `creative-select-item` | `true` | Lets a creator with an empty hand select a product for up to 15 seconds. Closing the selector or leaving the world restores the previous game mode. |
 | `refund-shop-creation` | `false` | Refunds the current creation price when the creator removes their own shop. |
 | `auto-calculate-item-amount` | `false` | Reduces a trade and price when money, stock, items, or space are insufficient. Active only when decimal prices are allowed. |
 | `allow-decimals-in-price` | `true` | Accepts decimal command prices. |
@@ -23,6 +58,11 @@ ShopChest creates `config.yml`, `hologram-format.yml`, and a `lang/` directory u
 | `blacklist` | Empty | Bukkit materials that cannot become shop products. |
 
 `shop-creation-price.normal` defaults to `5`; `shop-creation-price.admin` defaults to `0`. `shop-limits.default` defaults to `5`, and `-1` disables the default limit. Permission limits override it.
+
+ShopChest confirms a paid creation after saving the shop. With owner refunds
+enabled, the database must first delete that owner's shop and record the
+obligation. Review the current price before enabling refunds or increasing it.
+The refund uses the configured price at removal, even for an older shop.
 
 ### CMI Worth Price Warnings
 
@@ -58,7 +98,7 @@ never changes a shop and never force-loads a chunk.
 | `storefront-discovery.location-scope` | `MARKETPLACE` | `MARKETPLACE` includes only the named world and WorldGuard region. `GLOBAL` includes eligible normal shops in every loaded world. Any other value is treated conservatively as marketplace-only. |
 | `storefront-discovery.marketplace-world` | `general` | Exact world name for `/warp shops` marketplace discovery. |
 | `storefront-discovery.marketplace-region` | `shops` | Exact WorldGuard region ID for the marketplace. |
-| `storefront-discovery.search-cooldown-milliseconds` | `1500` | Minimum interval before one sender starts a new material search. Clamped from `0` through `10000`. Paging through a still-valid result does not rebuild it. |
+| `storefront-discovery.search-cooldown-milliseconds` | `1500` | Minimum interval before one sender starts a new search. Clamped from `0` through `10000`. Paging through a still-valid result does not rebuild it. |
 | `storefront-discovery.snapshot-seconds` | `30` | Time one viewer's immutable search result remains available for stable pagination. Clamped from `5` through `300`. |
 
 `MARKETPLACE` is the recommended public default. It fails closed if WorldGuard
@@ -68,16 +108,48 @@ not clickable for ordinary players. A trusted player with
 `shopchest.admin.list` receives a separate, revalidated teleport action.
 
 `GLOBAL` intentionally discloses eligible shop coordinates from every included
-world. It still excludes admin shops, suspended storefronts, and customer-sell-only
-shops from item search. The manually reviewed website export remains limited to
+world. It excludes admin shops and suspended storefronts. Each search only
+includes offers in the chosen direction. The manually reviewed website export remains limited to
 the configured marketplace even when in-game discovery is global.
 
 The catalogue refreshes in bounded batches at startup, every 15 minutes as a
 safety sweep, and after shop create/remove or profile moderation changes.
 Unchanged refreshes stay silent in the console; startup and eligible-listing
-count changes are announced. Search performs a bounded live stock inspection
+count changes are announced. Search performs a bounded live stock and capacity inspection
 of already-loaded containers. A result can therefore be `UNCHECKED` when its
 chunk or the other half of a double chest is unloaded.
+
+### Owner dashboard
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| `owner-dashboard.statistics-days` | `7` | Initially selected period, 1 to 30 calendar days including today. Today, 7 and 30 days remain available. |
+| `owner-dashboard.low-stock-reminders` | `true` | Remind online owners after login, a later shop load or a finalized customer purchase. Requires `enable-vendor-messages`. |
+| `owner-dashboard.low-stock-bundles` | `2` | Flag normal shops at or below this many complete bundles, 0 to 64. Zero means out of stock. |
+| `owner-dashboard.cooldown-minutes` | `60` | Per-owner reminder cooldown, 1 to 1440 minutes. Reconnecting preserves the cooldown during the server run. |
+
+These settings apply to new requests after a successful configuration edit.
+Reports use `enable-economy-log` and the retained history. A shorter
+`cleanup-economy-log-days` period limits the records that remain available.
+Each report scans at most the newest 100,000 eligible records from the
+last 30 calendar days and flags truncation or invalid rows. The best
+seller groups sales by recorded product name and counts units. Customer
+activity at other shops, owner self-trades and admin shops are excluded.
+
+ShopChest starts checking loaded shops about five seconds after a
+request at normal tick speed. If no shop qualifies after login, it
+checks again when the owner's shops load naturally during that session.
+The check never loads chunks. Held, blocked, unloaded, missing and
+conflicting records cannot trigger a reminder.
+
+One message names a shop by product and ID and links to `/shops menu attention`.
+A shop that cannot fill one bundle takes priority over a shop with a
+few bundles left. A partial bundle shows the number of matching items
+and the number needed. The check verifies the stock again before using
+a low-stock result from an earlier tick. Only a delivered reminder starts
+the owner cooldown, which lasts across reconnects and resets on restart.
+A failed attempt to buy a full stack gives the owner a separate shortage
+warning only if the shop cannot fill its ordinary bundle.
 
 ### Storefront Advertising
 
@@ -90,11 +162,11 @@ complete genuine AFK Shrine Token ItemStack separately in
 | --- | --- | --- |
 | `advertising.enabled` | `true` | Enables pass purchase, preview, queue processing, and broadcast. Currency capture/status remain staff setup actions. |
 | `advertising.token-cost` | `5` | Exact matching AFK Shrine Tokens consumed for one pass. Clamped from `1` through `64`. |
-| `advertising.pass-days` | `7` | Pass lifetime from successful issuance. Clamped from `1` through `90`. Passes do not stack. |
+| `advertising.pass-days` | `7` | Firm pass window from issuance or credit activation. Clamped from `1` through `90`. Unused broadcasts become saved credits at expiry; passes do not stack. |
 | `advertising.broadcasts-per-pass` | `3` | Successful broadcasts included in one pass. Clamped from `1` through `30`. A queued request reserves one until it broadcasts or closes. |
 | `advertising.owner-cooldown-hours` | `24` | Minimum delay after one owner's successful broadcast. Clamped from `1` through `168`. |
 | `advertising.global-cooldown-minutes` | `30` | Minimum interval between any two successful ShopChest advertisements. Clamped from `1` through `1440`. |
-| `advertising.minimum-online-players` | `6` | Minimum number of logged-in players required at dispatch. A valid request stays queued without spending its reserved broadcast while fewer players are online. Clamped from `1` through `1000`. |
+| `advertising.minimum-online-players` | `16` | Minimum online audience. At least 50% must also be confirmed non-AFK through CMI, rounded up. Unknown AFK information postpones dispatch. Clamped from `1` through `1000`. |
 | `advertising.request-ttl-hours` | `48` | Maximum age of a queued request before it is closed and its reservation returned. Clamped from `1` through `168`. |
 | `advertising.poll-seconds` | `15` | How often the durable queue checks for the next globally and owner-eligible request. Clamped from `5` through `300`. |
 | `advertising.sound` | `minecraft:block.amethyst_block.chime` | Namespaced sound played locally to each online recipient. An invalid or unavailable key disables only the sound for that broadcast. |
@@ -103,14 +175,19 @@ The queue is first-in, first-out among eligible requests, stores at most one
 open request per owner, has a fixed safety cap of 100 open requests, and
 persists pass/request/global cooldown state. The
 primary Featured Listing must be in stock when queued and is rechecked before
-broadcast. At least the configured number of players must still be online
-immediately before dispatch. A small audience leaves the request queued; a
-temporary stock failure parks it for a later poll. Neither condition spends a
-use. Title, subtitle, chat, profile link, `/warp shops` link, and sound are sent
-only after the database transaction commits the broadcast.
-This at-most-once ordering prevents duplicate advertisements and double use
-consumption. A server crash in the narrow gap after that durable commit but
-before the public effects can consume one use without displaying its message.
+broadcast. At least the configured number of players must still be online,
+with at least half confirmed non-AFK through CMI, rounded up. The owner must be
+online unless their saved offline preference is enabled. These conditions are
+checked immediately before dispatch. An insufficient or unknown audience and
+temporary stock failure leave the request queued without spending a use.
+
+Title, subtitle, chat, profile link, `/warp shops` link, and sound are sent after
+the database commits a `CLAIMED` request; emission is then acknowledged as
+`BROADCAST`. A claim withheld before emission is credited once. An unacknowledged
+claim at least five minutes old becomes `UNDELIVERED` with one saved credit and
+is never publicly replayed. A crash after sending but before acknowledgment can
+grant a courtesy credit even though players saw the message. Recovery preserves
+the conservative owner and global cooldowns.
 
 Before enabling purchases on a new or restored server, hold one token obtained
 from the real `/afkshrine` trade and run:
@@ -184,9 +261,9 @@ by the built-in config migration are added to existing files automatically.
 | `floating-icon-bob-period-seconds` | `3.14` | Seconds per complete bob cycle, clamped from `0.50` through `60`. Larger values move more slowly. |
 | `floating-icon-rotation-enabled` | `true` | Enables rotation around the vertical axis. |
 | `floating-icon-rotation-period-seconds` | `6.28` | Seconds per complete rotation, clamped from `0.50` through `120`. Larger values rotate more slowly. |
-| `maximal-distance` | `2` | Hologram visibility radius in blocks. |
+| `maximal-distance` | `2` | Hologram visibility radius in blocks. YAML values are clamped to 0 through 256 to bound per-player sight checks. Non-finite values fall back to 2. |
 | `maximal-item-distance` | `40` | Floating product visibility radius in blocks. |
-| `append-potion-level-to-item-name` | `false` | Adds a Roman-numeral potion level when the product has no custom name. |
+| `append-potion-level-to-item-name` | `false` | Legacy key retained for existing files. It has no effect and is unavailable in the editor. |
 | `enable-vendor-messages` | `true` | Notifies online vendors about trades and empty stock. |
 | `enable-vendor-bungee-messages` | `false` | Publishes vendor notifications through the BungeeCord plugin channel. |
 
@@ -280,6 +357,16 @@ count.
 | `enable-debug-log` | `false` | Writes verbose diagnostics to `plugins/ShopChest/debug.txt`; restart after changing. |
 | `remove-shop-on-error` | `false` | Deletes a database record when its world, container, or display space cannot be loaded. Keep disabled while diagnosing recoverable world-loading issues. |
 
+ShopChest records a trade reservation even with `enable-economy-log: false`.
+The prefixed `trade_receipts` and `trade_holds` tables protect against duplicate
+execution while a payment or item delivery is unresolved. Each finished receipt
+retains a transaction UUID, outcome, stage and timestamps. Its account, product,
+location and price fields are cleared. Economy history cleanup does not delete
+these safeguards. Include both tables in backups. Unresolved trades hold the
+affected shop and accounts across restarts until staff verify the outcome.
+Unresolved creation charges use the site and owner. Refunds use the shop and
+owner. These holds apply even when `enable-economy-log` is false.
+
 The former `enable-update-checker` key is obsolete. Existing configuration
 files may retain it harmlessly, but new files omit it and ShopChest never makes
 remote update requests.
@@ -300,9 +387,13 @@ Each optional protection hook has an explicit startup setting:
 - `enable-areashop-integration`
 
 Integrations and custom flags are registered during startup, so restart after
-changing these values or the installed plugin set. Marketplace-scoped public
-discovery additionally requires the WorldGuard hook to be active and the
-configured region to exist.
+changing these values or the installed plugin set.
+
+From build 857, `enable-worldguard-integration: false` keeps the protection
+hook off while allowing read-only marketplace checks. Both `MARKETPLACE`
+discovery and the website export require a running WorldGuard plugin, a loaded
+marketplace world and the named region in that world. The export keeps the
+previous files if it cannot verify the region.
 
 `worldguard-default-flag-values.create-shop`,
 `worldguard-default-flag-values.use-shop`, and
@@ -315,6 +406,9 @@ protection hook uses its own switch for shop creation and extension.
 shops; valid values are `DELETE`, `UNRENT`, `RESELL`, and `SELL`.
 
 ## Database
+
+Database settings take effect only at startup. Reloading reconnects to the
+existing database with the original table prefix.
 
 `database.type` accepts exactly `SQLite` or `MySQL`.
 `database.table-prefix` defaults to `shopchest_` and may contain only letters,

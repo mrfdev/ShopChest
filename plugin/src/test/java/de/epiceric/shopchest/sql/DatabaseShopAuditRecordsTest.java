@@ -19,6 +19,28 @@ class DatabaseShopAuditRecordsTest {
     Path temporaryDirectory;
 
     @Test
+    void additiveAgeMigrationLeavesLegacyDatesUnknownAndPreservesNewShopDatesOnEdits() throws Exception {
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite::memory:");
+                var stmt = db.createStatement()) {
+            stmt.execute("CREATE TABLE shops(id INTEGER PRIMARY KEY AUTOINCREMENT,vendor TEXT,product TEXT,amount INT,"
+                    + "world TEXT,x INT,y INT,z INT,buyprice REAL,sellprice REAL,shoptype TEXT)");
+            stmt.execute("INSERT INTO shops VALUES(1,'old','item',1,'world',1,2,3,4,0,'NORMAL')");
+            Database.ensureShopCreationTime(db, "shops");
+            Database.ensureShopCreationTime(db, "shops");
+            int id = Database.saveShop(db, "shops", new Database.PersistedShopRow(
+                    -1,"new","item",1,"world",2,2,3,4,0,"NORMAL"), true);
+            var records = Database.queryShopAuditRecords(db, "shops");
+            assertEquals(null, records.getFirst().createdMillis());
+            org.junit.jupiter.api.Assertions.assertTrue(records.getLast().createdMillis() > 0);
+            stmt.execute("UPDATE shops SET created_ms=1234 WHERE id=" + id);
+            Database.saveShop(db, "shops", new Database.PersistedShopRow(
+                    id,"new","item",2,"world",2,2,3,6,0,"NORMAL"), true);
+            stmt.execute("PRAGMA query_only=ON");
+            assertEquals(1234L, Database.queryShopAuditRecords(db, "shops").getLast().createdMillis());
+        }
+    }
+
+    @Test
     void readsMalformedRowsWithoutParsingOrChangingThem() throws Exception {
         final HikariConfig config = new HikariConfig();
         config.setJdbcUrl("jdbc:sqlite:"
@@ -29,6 +51,7 @@ class DatabaseShopAuditRecordsTest {
 
             final List<ShopAuditRecord> records;
             try (Connection connection = source.getConnection()) {
+                Database.ensureShopCreationTime(connection, "shops");
                 records = Database.queryShopAuditRecords(connection, "shops");
             }
 

@@ -1,13 +1,18 @@
 # Set the message when a shop is created at the clicked chest.
 # Usable Placeholders: %CREATION-PRICE%
-message.shop-created=&6You were withdrawn &c%CREATION-PRICE% &6to create this shop.
+message.shop-created=&aShop saved. &7Creation fee &f%CREATION-PRICE%
 
 # Set the message when an admin shop is created at the clicked chest.
 # Usable Placeholders: %CREATION-PRICE%
-message.admin-shop-created=&6You were withdrawn &c%CREATION-PRICE% &6to create this admin shop.
+message.admin-shop-created=&aAdmin shop saved. &7Creation fee &f%CREATION-PRICE%
+message.shop-creation-fee=&7Creation fee &f%CREATION-PRICE%
+message.shop-terms=&f%AMOUNT%x %ITEMNAME% &8| &7Customer pays &f%BUY-PRICE% &8| &7Customer receives &f%SELL-PRICE%
+message.shop-restock=&7Keep at least one full bundle of matching items in the container for customers to buy.
+message.shop-leave-room=&7Leave room in the container and keep enough money to pay customers who sell to you.
+message.shop-stock-and-room=&7Keep matching stock for buyers. Leave room and keep enough money to pay sellers.
 
 # Shop terms are persisted before this confirmation is shown.
-message.shop-edited=&aShop updated: &f%AMOUNT%x %ITEMNAME% &8| &7Buy &f%BUY-PRICE% &8| &7Sell &f%SELL-PRICE%
+message.shop-edited=&aShop updated. &f%AMOUNT%x %ITEMNAME% &8| &7Customer pays &f%BUY-PRICE% &8| &7Customer receives &f%SELL-PRICE%
 message.shop-edit-pending=&eThat shop is already being updated. Try again in a moment.
 message.shop-edit-failed=&cThe shop could not be updated. Its previous settings are still active.
 message.shop-display-orientation-updated=&aThe shop hologram and icon now face &f%VALUE%&a.
@@ -69,7 +74,7 @@ message.shopInfo.chest-space=&6Space in shop: &e%CHEST-SPACE%
 
 # Set the price message the player gets after entering '/shops info'.
 # Usable Placeholders: %BUY-PRICE%, %SELL-PRICE%
-message.shopInfo.price=&6Price: Buy: &e%BUY-PRICE%&6 Sell: &e%SELL-PRICE%
+message.shopInfo.price=&7Customer pays &f%BUY-PRICE% &8| &7Customer receives &f%SELL-PRICE%
 
 # If the sell price or buy price is disabled, this message will be displayed instead of the price in the message above.
 message.shopInfo.disabled=&7Disabled
@@ -115,26 +120,28 @@ message.revenue-while-offline.action=&b&n[View recent trades]
 # Usable Placeholders: %COMMAND%
 message.revenue-while-offline.hover=&7Click to run &f/%COMMAND% recent &7and review the transactions behind this total.
 
-# Set the message when the inventory is full when the player is buying something.
-message.not-enough-inventory-space=&cNot enough space in inventory.
+# Space and stock denials use %AMOUNT% for the minimum quantity and %VALUE% for the shortfall.
+# %CHEST-SPACE% is the available capacity, %STOCK% the matching item count.
+message.not-enough-inventory-space=&cTo buy &f%AMOUNT%x %ITEMNAME%&c, make room for &f%VALUE% &cmore. You have space for &f%CHEST-SPACE%&c.
 
-# Set the message when the shop's inventory is full when the player is selling something.
-message.chest-not-enough-inventory-space=&cShop is full.
+# Available capacity in the receiving shop.
+message.chest-not-enough-inventory-space=&cYou tried to sell &f%AMOUNT%x %ITEMNAME%&c. This shop has room for &f%CHEST-SPACE%&c. Try another shop.
 
 # Set the message when the player doesn't have enough money to buy something.
-message.not-enough-money=&cNot enough money.
+message.not-enough-money=&cYou need &f%BUY-PRICE% &cto buy. You are short by &f%SHORTFALL%&c.
+message.balance-unavailable=&cThe balance check failed. No payment was made. Try again later.
 message.autosell-buy-blocked=&cYou cannot buy this while AutoSell is on. Run &e/autosell toggle &cto turn it off first.
 message.autosell-buy-busy=&cAutoSell is finishing a change. Please wait and try buying again. Nothing was spent.
 message.autosell-buy-unavailable=&cAutoSell safety could not be checked. Please contact staff before buying. Nothing was spent.
 
 # Set the message when the player doesn't have enough items to sell.
-message.not-enough-items=&cNot enough items.
+message.not-enough-items=&cTo sell &f%AMOUNT%x %ITEMNAME%&c, bring &f%VALUE% &cmore. You have &f%STOCK% &cmatching.
 
 # Set the message when the vendor doesn't have enough money to buy something from the player
-message.vendor-not-enough-money=&cVendor has not enough money.
+message.vendor-not-enough-money=&cThis shop cannot pay for your items right now. Try another shop.
 
 # Set the message when the shop is out of stock.
-message.out-of-stock=&cShop out of stock.
+message.out-of-stock=&cYou tried to buy &f%AMOUNT%x %ITEMNAME%&c. Only &f%STOCK% &cin stock. Try another shop or check back later.
 
 # Set the compact status shown instead of the buy price on an empty shop.
 message.hologram-out-of-stock=[Out of stock]
@@ -162,10 +169,10 @@ message.edit-unknown-hologram-orientation=&cChoose a hologram orientation: reset
 message.prices-contain-decimals=&cPrices must not contain decimals.
 
 # Set the message when the player doesn't hold an item in the hand.
-message.no-item-in-hand=&cNo item in hand
+message.no-item-in-hand=&cHold the exact item you want to trade, then try again.
 
 # Set the message when the player must click a chest to create a shop.
-message.click-chest-to-create-shop=&aClick a supported container within 15 seconds to create a shop.
+message.click-chest-to-create-shop=&aRight-click a supported container within 15 seconds. Wait for the save confirmation before adding stock.
 message.click-shop-to-edit=&aClick one of your shops within 15 seconds to apply the change.
 
 # Set the message when the player must click a shop to remove it.
@@ -177,8 +184,14 @@ message.click-chest-for-info=&aNo shop in sight. Click a shop within 15 seconds 
 # Set the message when the player must click a shop to open it.
 message.click-chest-to-open-shop=&aClick a shop within 15 seconds to open it.
 
-# Set the message when the player must click the shop again to confirm the buy/sell.
-message.click-to-confirm=&aClick again to confirm.
+# The quote uses the final amount and total. %VALUE% is the configured action, %TIME% the timeout in seconds.
+message.click-to-confirm=&a%VALUE% again within %TIME% seconds to confirm.
+message.confirm-buy=&eBuy &f%AMOUNT%x %ITEMNAME% &efor &f%BUY-PRICE%&e?
+message.confirm-sell=&eSell &f%AMOUNT%x %ITEMNAME% &efor &f%SELL-PRICE%&e?
+message.left-click=Left-click
+message.right-click=Right-click
+message.sneak-left-click=Sneak and left-click
+message.sneak-right-click=Sneak and right-click
 
 # Set the message when the player opened a shop.
 # Usable Placeholders: %VENDOR%
@@ -353,8 +366,8 @@ message.help.player-header=&ePlayer commands
 message.help.staff-header=&cStaff commands
 message.help.footer=&7Need setup help? Use &b/%COMMAND% info&7.
 message.help.command.help=&a/%COMMAND% help &7- Show commands available to you.
-message.help.command.create=&a/%COMMAND% create <amount> <buy-price> <sell-price> &7- Create a shop using your held item.
-message.help.command.create-admin=&a/%COMMAND% create <amount> <buy-price> <sell-price> [normal|admin] &7- Create a player or admin shop.
+message.help.command.create=&a/%COMMAND% create &7- Guided setup. Shortcut &a/%COMMAND% create <amount> <buy-price> <sell-price>
+message.help.command.create-admin=&a/%COMMAND% create &7- Guided setup. Direct setup &a/%COMMAND% create <amount> <buy-price> <sell-price> [normal|admin]
 message.help.command.edit=&a/%COMMAND% edit <amount|buy|sell|holograms> <value> &7- Change one setting, then click one of your shops.
 message.help.command.remove=&a/%COMMAND% remove &7- Click one of your shops to remove it.
 message.help.command.info=&a/%COMMAND% info &7- Learn how ShopChest works and open the player guide.
@@ -370,9 +383,9 @@ message.info.header=&6ShopChest &7v%VERSION%
 message.info.build=&8Build %BUILD% &7| Java %JAVA-TARGET% &7| Paper API %PAPER-API%
 message.info.intro=&fCreate persistent container shops where players can buy from you or sell items to you.
 message.info.step-place=&e1. &fPlace a chest, barrel, shulker box, or copper chest and hold the exact item you want to trade.
-message.info.step-create=&e2. &fRun &a/%COMMAND% create <amount> <buy-price> <sell-price>&f.
-message.info.step-chest=&e3. &fClick the container within 15 seconds, then add sale stock or leave room for purchases.
-message.info.price-hint=&7Set either price to &f0 &7to disable that trade direction. Use &f/%COMMAND% help &7for every available command.
+message.info.step-create=&e2. &fRun &a/%COMMAND% create &ffor guided setup or &a/%COMMAND% create <amount> <buy-price> <sell-price>&f.
+message.info.step-chest=&e3. &fRight-click the container within 15 seconds. Wait for the save confirmation before stocking it.
+message.info.price-hint=&7Customers pay the buy price and receive the sell price per bundle. Use &f0 &7to disable either direction. See &f/%COMMAND% help&7.
 message.info.shop-health=&b&nView your shop health with /%COMMAND% list
 message.info.guide=&b&nOpen the ShopChest player guide
 
@@ -401,7 +414,7 @@ message.shopList.unavailable= &c[Unavailable]
 message.shopList.blocked= &c[Blocked]
 message.shopList.hover.header=&6Shop #%SHOP-ID%
 message.shopList.hover.item=&7Item: &f%AMOUNT%x %ITEMNAME%
-message.shopList.hover.prices=&7Prices: &fBuy %BUY-PRICE% &8| &fSell %SELL-PRICE%
+message.shopList.hover.prices=&7Customer pays &f%BUY-PRICE% &8| &7Customer receives &f%SELL-PRICE%
 message.shopList.hover.stock=&7Stock: %STOCK%
 message.shopList.hover.location=&7Location: &f%WORLD% %X%, %Y%, %Z%
 message.shopList.stock.available=&a%STOCK% available
