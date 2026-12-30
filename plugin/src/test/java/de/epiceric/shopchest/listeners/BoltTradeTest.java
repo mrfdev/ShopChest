@@ -157,6 +157,7 @@ class BoltTradeTest {
         when(shop.getInventory()).thenReturn(stock);
         when(player.getInventory()).thenReturn(bag);
         var utils = stub(Utils.class);
+        utils.when(() -> Utils.acceptsProduct(stock, item)).thenReturn(true);
         utils.when(() -> Utils.getAmount(any(Inventory.class), eq(item))).thenReturn(8);
         utils.when(() -> Utils.getFreeSpaceForItem(any(Inventory.class), any())).thenReturn(8);
         when(economy.getBalance(player, "test")).thenReturn(20.0);

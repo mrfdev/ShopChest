@@ -9,7 +9,6 @@ import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.storefront.MarketplaceScopeResolver;
 import de.epiceric.shopchest.storefront.StorefrontProfile;
 import de.epiceric.shopchest.utils.LocalOwnerNames;
-import org.bukkit.Location;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 
@@ -28,7 +27,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 
 /**
  * Builds a reviewable website snapshot from the same marketplace projection
@@ -71,12 +69,12 @@ public final class MarketplaceSnapshotExportService {
 
         try {
             final long revision = catalogue.profileRevision();
-            final var boundary = new MarketplaceScopeResolver(plugin).marketplaceBoundary();
-            if (boundary.isEmpty()) {
+            final var scope = new MarketplaceScopeResolver(plugin);
+            if (scope.marketplaceBoundary().isEmpty()) {
                 exporting.set(false);
                 return StartResult.MARKETPLACE_UNAVAILABLE;
             }
-            assemble(catalogue, revision, catalogue.entries(), boundary.get(), completion, failure);
+            assemble(catalogue, revision, catalogue.entries(), scope, completion, failure);
             return StartResult.STARTED;
         } catch (RuntimeException exception) {
             exporting.set(false);
@@ -92,7 +90,7 @@ public final class MarketplaceSnapshotExportService {
             RuntimePublicCatalogueService catalogue,
             long revision,
             List<RuntimeCatalogueEntry> entries,
-            Predicate<Location> boundary,
+            MarketplaceScopeResolver scope,
             Consumer<ExportResult> completion,
             Consumer<Throwable> failure
     ) {
@@ -113,6 +111,15 @@ public final class MarketplaceSnapshotExportService {
                         cancel();
                         return;
                     }
+                    // The region can be removed between scheduled batches. Never
+                    // replace a previously verified snapshot with a partial one.
+                    var boundary = scope.marketplaceBoundary();
+                    if (boundary.isEmpty()) {
+                        cancel();
+                        failOnPrimaryThread(failure, new IllegalStateException(
+                                "Marketplace region unavailable during capture. Previous exports were kept."));
+                        return;
+                    }
                     int processed = 0;
                     final long deadline = System.nanoTime() + MAX_NANOS_PER_TICK;
                     while (index < entries.size()
@@ -120,7 +127,7 @@ public final class MarketplaceSnapshotExportService {
                             && (processed == 0 || System.nanoTime() < deadline)) {
                         final RuntimeCatalogueEntry entry = entries.get(index++);
                         processed++;
-                        if (!boundary.test(entry.location())
+                        if (!boundary.get().test(entry.location())
                                 || !PublicCatalogueEligibility.isEligible(entry.candidate())) continue;
                         candidateCount++;
                         final RuntimeCatalogueListing listing = catalogue.inspect(entry);

@@ -15,7 +15,7 @@ class MarketplaceScopeResolverTest {
         var world = mock(World.class);
         when(world.getName()).thenReturn("private_world");
         var location = new Location(world, 32, 80, 90);
-        ShopChest plugin = mock(ShopChest.class);
+        ShopChest plugin = mock(ShopChest.class, withSettings().mockMaker(org.mockito.MockMakers.INLINE));
         var server = mock(org.bukkit.Server.class);
         var plugins = mock(org.bukkit.plugin.PluginManager.class);
         when(plugin.getServer()).thenReturn(server);

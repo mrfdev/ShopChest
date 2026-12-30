@@ -2,7 +2,7 @@
 
 ## 1.16.1-SNAPSHOT · Owner dashboard and staff support · local candidate
 
-### Build 860
+### Build 861
 
 - Restore customer trades at vendor-owned private Bolt 1.2.37 locks. Keep
   inventory access blocked and recheck the original lock before settlement.
