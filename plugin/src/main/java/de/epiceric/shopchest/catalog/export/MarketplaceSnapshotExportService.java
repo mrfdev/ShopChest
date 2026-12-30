@@ -145,8 +145,10 @@ public final class MarketplaceSnapshotExportService {
                     }
 
                     if (index >= entries.size()) {
-                        cancel();
-                        if (!stillCurrent(catalogue, revision, failure)) return;
+                        if (!stillCurrent(catalogue, revision, failure)) {
+                            cancel();
+                            return;
+                        }
                         // A region can be redefined under the same ID between ticks.
                         // Recheck only coordinates, against one current shape. No chunk
                         // or inventory reads here. Never send locations to the writer.
@@ -168,6 +170,7 @@ public final class MarketplaceSnapshotExportService {
                                 publicListings,
                                 completion,
                                 failure);
+                        cancel();
                     }
                 } catch (RuntimeException exception) {
                     cancel();

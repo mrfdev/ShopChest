@@ -14,7 +14,7 @@ these changes. Use Survival, an ordinary customer with `shopchest.buy` and
 `shopchest.sell`, and a separate vendor. Give the customer no stock access,
 operator status, or bypass. Leave AutoSell off for the first trade.
 
-- [ ] Check `/shops debug status` for 1.16.2, build 862, schema 3, the
+- [ ] Check `/shops debug status` for 1.16.2, build 863, schema 3, the
   expected Paper API and a valid economy. Existing shops and profiles
   should still be there. Older shops should have unknown creation dates.
 - [ ] Stock a vendor-owned normal chest with 32 diamonds. Set the bundle
