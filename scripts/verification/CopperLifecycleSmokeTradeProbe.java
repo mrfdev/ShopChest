@@ -7,6 +7,7 @@ import de.epiceric.shopchest.language.Message;
 import de.epiceric.shopchest.language.ShopMessages;
 import de.epiceric.shopchest.listeners.ShopInteractListener;
 import de.epiceric.shopchest.shop.Shop;
+import de.epiceric.shopchest.shop.ShopProduct;
 import de.epiceric.shopchest.utils.Permissions;
 import de.epiceric.shopchest.utils.Utils;
 import net.milkbowl.vault.economy.Economy;
@@ -15,7 +16,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Chest;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
@@ -157,6 +160,19 @@ public final class CopperLifecycleSmokeTradeProbe {
         double buyerBefore = economy.getBalance(player, world);
         double ownerBefore = economy.getBalance(shop.getVendor(), world);
 
+        if (extended && bolt != null) {
+            Config.confirmShopping = true;
+            try {
+                privateStockQuotes(plugin, shop, Material.CHEST, false);
+                privateStockQuotes(plugin, shop, Material.BARREL, false);
+                privateStockQuotes(plugin, shop, Material.CHEST, true);
+            } finally {
+                Config.confirmShopping = false;
+            }
+            balance(economy, player, world, buyerBefore, "Quotes never debit the customer");
+            balance(economy, shop.getVendor(), world, ownerBefore, "Quotes never credit the vendor");
+            fixture.getLogger().info("BOLT_CONTAINER_PASS chest,barrel,both-halves buy,sell quotes");
+        }
         interact(handler, player, shop, true);
         interact(handler, player, shop, true); // Rapid duplicate cannot queue a second settlement.
         settled(() -> {
@@ -344,6 +360,68 @@ public final class CopperLifecycleSmokeTradeProbe {
         require(user.getUniqueId().equals(uuid) && user.getName(false).equals(name)
                 && user.isFakeAccount(), "The real CMI cache contains the expected synthetic UUID account");
         require(manager.getAllUsers().get(uuid) == user, "CMI account is cached before Vault access");
+    }
+
+    /** Extra quote-only shops in two empty blocks of the loaded disposable fixture chunk. */
+    private void privateStockQuotes(ShopChest plugin, Shop original, Material material, boolean paired) {
+        Block first = original.getLocation().clone().add(2, 0, 3).getBlock();
+        Block second = first.getRelative(BlockFace.EAST);
+        var index = plugin.getShopUtils();
+        for (Block block : List.of(first, second)) {
+            require(block.getType() == Material.AIR && index.getShop(block.getLocation()) == null,
+                    "Quote fixture uses only empty blocks");
+        }
+        var shop = new Shop(Integer.MAX_VALUE, plugin, original.getVendor(),
+                new ShopProduct(ItemStack.of(Material.DIAMOND), 1), first.getLocation(), 5, 2, Shop.ShopType.NORMAL);
+        var inventory = playerInventory(Bukkit.createInventory(null, 45));
+        inventory.setItem(0, ItemStack.of(Material.DIAMOND, 2));
+        var player = player(shop, inventory);
+        try {
+            if (paired) {
+                half(first, Chest.Type.LEFT);
+                half(second, Chest.Type.RIGHT);
+            } else {
+                first.setType(material, false);
+            }
+            var stock = Objects.requireNonNull(shop.getInventory());
+            require(stock.getSize() == (paired ? 54 : 27), "Expected actual container size");
+            stock.setItem(0, ItemStack.of(Material.DIAMOND, 3));
+            index.addShop(shop, false);
+            var privateLock = new CopperLifecycleSmokeBolt(shop, handler);
+            try {
+                var before = snapshot(stock);
+                var bag = snapshot(inventory);
+                for (Block clicked : paired ? List.of(first, second) : List.of(first)) {
+                    require(index.getShop(clicked.getLocation()) == shop, "Both halves identify the same shop");
+                    for (Action action : List.of(Action.RIGHT_CLICK_BLOCK, Action.LEFT_CLICK_BLOCK)) {
+                        messages.clear();
+                        privateLock.click(new PlayerInteractEvent(player, action, null, clicked, BlockFace.UP,
+                                EquipmentSlot.HAND));
+                        String control = action == Action.RIGHT_CLICK_BLOCK ? "right-click" : "left-click";
+                        require(messages.size() == 1 && messages.get(0).toLowerCase(java.util.Locale.ROOT).contains(control)
+                                && messages.get(0).contains("60"), "Expected one private " + material + " quote " + control);
+                        require(!handler.hasPendingTrade(BUYER) && events.isEmpty()
+                                && Arrays.equals(before, snapshot(stock)) && Arrays.equals(bag, snapshot(inventory)),
+                                "Quotes cannot initiate delivery or move stock");
+                    }
+                }
+            } finally {
+                privateLock.close();
+                stock.clear();
+            }
+        } finally {
+            index.removeShop(shop, false);
+            first.setType(Material.AIR, false);
+            if (paired) second.setType(Material.AIR, false);
+            messages.clear();
+        }
+    }
+
+    private void half(Block block, Chest.Type type) {
+        Chest data = (Chest) Material.CHEST.createBlockData();
+        data.setFacing(BlockFace.NORTH);
+        data.setType(type);
+        block.setBlockData(data, false);
     }
 
     private ShopInteractListener registeredHandler(ShopChest plugin) {

@@ -25,6 +25,9 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.ServicesManager;
+import org.codemc.worldguardwrapper.WorldGuardWrapper;
+import org.codemc.worldguardwrapper.flag.IWrappedFlag;
+import org.codemc.worldguardwrapper.flag.WrappedState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +47,7 @@ import org.popcraft.bolt.util.Protections;
 import org.popcraft.bolt.util.SchedulerUtil;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
@@ -268,6 +272,32 @@ class BoltTradeTest {
         click(right());
         assertTrue(locked);
         verifyNoInteractions(economy);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Action.class, names = {"LEFT_CLICK_BLOCK", "RIGHT_CLICK_BLOCK"})
+    @SuppressWarnings("unchecked")
+    void boltNeverOverridesAnEnabledWorldGuardShopVeto(Action action) throws Exception {
+        boolean enabled = Config.enableWorldGuardIntegration;
+        try {
+            Config.enableWorldGuardIntegration = true;
+            when(shopsPlugin.hasWorldGuard()).thenReturn(true);
+            var wrapper = mock(WorldGuardWrapper.class);
+            IWrappedFlag<WrappedState> useShop = mock(IWrappedFlag.class);
+            stub(WorldGuardWrapper.class).when(WorldGuardWrapper::getInstance).thenReturn(wrapper);
+            when(wrapper.getFlag("use-shop", WrappedState.class)).thenReturn(Optional.of(useShop));
+            var location = block.getLocation();
+            when(wrapper.queryFlag(player, location, useShop)).thenReturn(Optional.of(WrappedState.DENY));
+            click(new PlayerInteractEvent(player, action, null, block, BlockFace.UP, EquipmentSlot.HAND));
+            verify(wrapper).queryFlag(player, location, useShop);
+            verify(player).sendMessage(messages.getMessage(action == Action.RIGHT_CLICK_BLOCK
+                    ? Message.NO_PERMISSION_BUY_HERE : Message.NO_PERMISSION_SELL_HERE));
+            verifyNoInteractions(economy);
+            verify(bolt, never()).removeProtection(any());
+            verify(bolt, never()).saveProtection(any());
+        } finally {
+            Config.enableWorldGuardIntegration = enabled;
+        }
     }
 
     @Test void tradePermissionStillRequired() throws Exception {

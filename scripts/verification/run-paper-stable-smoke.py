@@ -207,7 +207,18 @@ def main():
     parser.add_argument('--protection-hooks', type=Path, metavar='PRIVATE_CACHE',
                         help='Check PlotSquared/BentoBox hooks enabled and disabled using a frozen local JAR cache')
     upgrades = parser.add_mutually_exclusive_group()
-    baselines = (820, 828, 831, 840, 857, 858, 859)
+    # Build numbers cross release branches. Store the schema per baseline.
+    archives = {
+        828: ('1.15.5', 2, 'e7a0348f2ade1b2e666f6d3e8817d6a3d57d981b62c52c34cb2f87c62e75b607'),
+        831: ('1.15.6', 2, '74eed54ff91ef34609ff839e5f006942a7a982302fb0cf6af63f736b4ec1001a'),
+        840: ('1.16.0', 2, '13e30c0e281f7fcd6219d2271fd74c96d1504baf641a030994e77851eee29e55'),
+        856: ('1.16.1', 3, '0926072c77e0f7aea43881a17becfb950412ece22567b04c3c155172a8d450cd'),
+        857: ('1.15.5', 2, '2f00676e89eb645fa4ff91fb6c6740cd2a7c0d58ceaefc7603549d8dfa6cb470'),
+        858: ('1.15.5', 2, 'abd233e6b94dc3041e44bc62164988ac95863c4af24362bb998892769f85302a'),
+        859: ('1.15.5', 2, 'ae6c553c6d475c18f4eb5163edb2d69f6f7d68879e37d62ca144695a64fe267d'),
+        861: ('1.16.1', 3, '8f4a6d3e9dca23eeae9117241d7059e5ab793d8b762e732343bea775cb0451b2'),
+    }
+    baselines = (820, *archives)
     for build in baselines:
         upgrades.add_argument(f'--upgrade-from-{build}', type=Path, metavar='PRIVATE_BUILD_DIRECTORY',
                               help=f'Seed with archived build {build}, upgrade, restart and restore the backup')
@@ -309,27 +320,14 @@ def main():
         require(extras <= dependencies.keys() and hook_libraries, 'Missing protection test dependencies')
     if upgrade:
         require(not args.copper_lifecycle, 'Use separate fresh worlds for copper and upgrade cases')
-        if baseline != 820:
-            if baseline in (857, 858, 859):
-                previous = upgrade / f'libs/1MB-ShopChest-v1.15.5-SNAPSHOT-{baseline}-j25-26.4.1.jar'
-                plugin_hash = {
-                    857: '2f00676e89eb645fa4ff91fb6c6740cd2a7c0d58ceaefc7603549d8dfa6cb470',
-                    858: 'abd233e6b94dc3041e44bc62164988ac95863c4af24362bb998892769f85302a',
-                    859: 'ae6c553c6d475c18f4eb5163edb2d69f6f7d68879e37d62ca144695a64fe267d',
-                }[baseline]
-            elif baseline == 840:
-                previous = upgrade / 'libs/1MB-ShopChest-v1.16.0-SNAPSHOT-840-j25-26.4.1.jar'
-                plugin_hash = '13e30c0e281f7fcd6219d2271fd74c96d1504baf641a030994e77851eee29e55'
-            elif baseline == 831:
-                previous = upgrade / 'libs/1MB-ShopChest-v1.15.6-SNAPSHOT-831-j25-26.4.1.jar'
-                plugin_hash = '74eed54ff91ef34609ff839e5f006942a7a982302fb0cf6af63f736b4ec1001a'
-            else:
-                previous = upgrade / 'libs/1MB-ShopChest-v1.15.5-SNAPSHOT-828-j25-26.4.1.jar'
-                plugin_hash = 'e7a0348f2ade1b2e666f6d3e8817d6a3d57d981b62c52c34cb2f87c62e75b607'
+        if baseline in archives:
+            version, baseline_schema, plugin_hash = archives[baseline]
+            previous = upgrade / f'libs/1MB-ShopChest-v{version}-SNAPSHOT-{baseline}-j25-26.4.1.jar'
             digests = (plugin_hash,
                        '04801f986cccf4f9548f16e23f11b901f5b759d8fa17fa8e39356a77d0e064f4',
                        '096f76629cb209371ee6dc70c06503584c6b9a55e6bccbd8d4a327f9029608b9')
         else:
+            baseline_schema = 2
             previous = upgrade / 'libs/1MB-ShopChest-v1.15.4-SNAPSHOT-820-j25-26.4.jar'
             digests = ('6d5d99c59a5fd10092df27b4daf781703882aee64c75f71dc023e84bf70fe27f',
                        'edee26e6c2a0496afababd2dc5a909e5c001644148a44077869bc74866bf2462',
@@ -531,7 +529,7 @@ def main():
                     expected_build = str(baseline) if old else properties['shopchestBuild']
                     expected_api = legacy_api if old else runtime['api']
                     for value in (f"build {expected_build} | target Java 25", expected_api, "Economy: CMIEconomy",
-                                  f"initialized yes | connection valid | schema {2 if old else 3}"):
+                                  f"initialized yes | connection valid | schema {baseline_schema if old else 3}"):
                         require(value in status, f'{label}: missing {value}')
                     if not old:
                         require('Public catalogue:' in status and 'last refresh' in status and 'Discovery scope:' in status,
@@ -597,8 +595,9 @@ def main():
                     audit = command('shops admin audit all', 'Dry run only:')
                     require('Ready: 2' in audit and 'Known issues: 0' in audit, f'{label}: audit failed')
                     if upgrade and not old:
-                        unknown = command('shops admin audit age:unknown state:ready', 'Dry run only:')
-                        require('Ready: 2' in unknown and 'age unknown' in unknown, 'Legacy age must remain unknown')
+                        age_filter, expected_age = ('unknown', 'age unknown') if baseline_schema == 2 else ('newer-7d', 'age 0d')
+                        age = command(f'shops admin audit age:{age_filter} state:ready', 'Dry run only:')
+                        require('Ready: 2' in age and expected_age in age, 'Original creation dates changed')
                         history = command('shops admin recent 00000000-0000-0000-0009-01faeaf01111', 'No recorded trades')
                         require('logging is disabled' in history and 'Private history for' in history,
                                 'Missing disabled logging notice or staff target')
@@ -639,6 +638,7 @@ def main():
                     if args.copper_lifecycle:
                         copper = command(f'coppersmoke {action}', 'COPPER_SMOKE_PASS', timeout=300)
                         if args.bolt:
+                            require('BOLT_CONTAINER_PASS' in copper, 'Single, barrel or paired stock quotes missing')
                             require('BOLT_TRADE_PASS' in copper, 'Private shop trade and changed-lock checks missing')
                         require('TRADE_PROTECTION_PASS' in copper and 'PARTIAL_TRADE_PASS' in copper
                                 and 'RESTOCK_DISPLAY_PASS' in copper, 'Trade safety, partial-stack or restock checks missing')
@@ -727,13 +727,14 @@ def main():
                 require(db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok', 'SQLite integrity failed')
                 columns = [row[1] for row in db.execute('PRAGMA table_info(shopchest_shops)')]
                 rows = db.execute('SELECT * FROM shopchest_shops ORDER BY id').fetchall()
-                old_schema = upgrade and label in (f'baseline-{baseline}', f'rollback-{baseline}')
+                migrating = bool(upgrade) and baseline_schema == 2
+                old_schema = migrating and label in (f'baseline-{baseline}', f'rollback-{baseline}')
                 require(('created_ms' in columns) != bool(old_schema), f'{label}: unexpected shop schema')
                 if not old_schema:
                     require(columns[-1] == 'created_ms', 'Unexpected creation column order')
-                    require(all(row[-1] is None if upgrade else isinstance(row[-1], int) and row[-1] > 0
+                    require(all(row[-1] is None if migrating else isinstance(row[-1], int) and row[-1] > 0
                                 for row in rows), 'Invalid shop creation timestamp')
-                    if upgrade:
+                    if migrating:
                         # Compare every original field after separately asserting the new column remains null.
                         rows = [row[:-1] for row in rows]
                     indexes = {r[1] for r in db.execute('PRAGMA index_list(shopchest_economy_logs)')}

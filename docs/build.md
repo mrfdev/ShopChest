@@ -164,7 +164,9 @@ major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
 though those test classes were compiled with JDK 25. Inspect project classes
 separately from bundled third-party dependencies, whose bytecode may be older.
 
-See the [1.16.1 verification record](verification/shopchest-1161-2026-12-29.md),
+See the [1.16.2 candidate verification](verification/shopchest-1162-863-2026-12-30.md),
+[1.16.1 build 861 verification](verification/shopchest-1161-861-2026-12-30.md),
+[1.16.1 verification record](verification/shopchest-1161-2026-12-29.md),
 [1.16.0 marketplace verification](verification/shopchest-1160-2026-12-29.md),
 [1.15.6 verification record](verification/shopchest-1156-2026-12-28.md)
 and [26.4.1 migration record](verification/paper-2641-2026-12-27.md) for the
@@ -188,6 +190,13 @@ python3 -B scripts/verification/run-paper-stable-smoke.py \
   --autosell-dependencies "$LIBRARY" --bolt "$BOLT_JAR"
 ```
 
+The Bolt run checks buy and sell quotes on a private single chest, a barrel
+and each side of a double chest. It uses real registered Bolt and ShopChest
+listeners with synthetic customers. Physical access must remain denied. It
+also verifies settlement, lock replacement and restart on copper stock.
+Use the [connected-client checklist](storefront-beta-test.md#private-stock-and-upgrade-playtest)
+to check client behavior and interactions with the full plugin stack.
+
 By default, the runner uses the server in `.gradle/shopchest-paper/`.
 An explicit `--paper-jar` path must match the candidate's server digest.
 Repeat in separate fresh fixtures with the following options as needed.
@@ -198,6 +207,8 @@ Repeat in separate fresh fixtures with the following options as needed.
 - For an upgrade, omit `--bolt` and its path, `--placeholderapi` and `--autosell-dependencies` and
   replace `--copper-lifecycle` with one of these baseline options. Run each
   applicable baseline separately against the candidate's exact Paper runtime.
+  - `--upgrade-from-861 "$PRIVATE_861_BUILD"` for the 1.16.1 Bolt checkpoint
+  - `--upgrade-from-856 "$PRIVATE_856_BUILD"` for the earlier 1.16.1 playtest
   - `--upgrade-from-857 "$PRIVATE_857_BUILD"` for the earlier 1.15.5 marketplace build
   - `--upgrade-from-858 "$PRIVATE_858_BUILD"` for the first Bolt fix
   - `--upgrade-from-859 "$PRIVATE_859_BUILD"` for the hardened Bolt fix
@@ -217,8 +228,10 @@ Repeat in separate fresh fixtures with the following options as needed.
   opt-in choices, requests, passes, credit history and operator settings.
   All baselines from 828 onward include the journal. Check the journal tables
   across upgrade and rollback. The candidate must report schema 3 and
-  `age:unknown` for pre-existing shops, even after a second start. The
-  restored baseline must report schema 2. Use only disposable data.
+  `age:unknown` for shops from schema 2, even after a second start. The
+  restored baseline must report its original schema. The two 1.16.1
+  baselines already use schema 3. Preserve their exact existing timestamps
+  through the upgrade and rollback. Use only disposable data.
 - For supplemental integration checks, omit `--bolt` and replace `--copper-lifecycle` with
   `--protection-hooks "$PRIVATE_HOOKS"`. The private cache contains `plugins/` with matching PlotSquared, Multiverse-Core and BentoBox plugins, a
   `libraries/` tree of BentoBox dependencies, and a `sha256.json` object mapping

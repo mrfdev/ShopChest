@@ -40,6 +40,11 @@ Bolt cannot finish. Its 16 Bolt tests include a paired chest, conflicting
 owners and replacement of either lock. No lock or access list was changed by
 the integration.
 
+Two additional tests passed against the same compiled 859 classes, bringing
+the suite to 458 tests. With the WorldGuard hook enabled, a denied `use-shop`
+flag blocks both buying and selling through a private Bolt lock. Neither
+operation changes balances or the lock.
+
 ## Local verification
 
 The [normal build](../build.md) used installed Oracle Corporation JDK

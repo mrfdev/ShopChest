@@ -14,24 +14,39 @@ these changes. Use Survival, an ordinary customer with `shopchest.buy` and
 `shopchest.sell`, and a separate vendor. Give the customer no stock access,
 operator status, or bypass. Leave AutoSell off for the first trade.
 
-- [ ] Check `/shops debug status` for 1.16.2, build 863, schema 3, the
+- [ ] On the disposable server only, set `confirm-shopping: true` and
+  `enable-economy-log: true` in the test config before startup. Both
+  default to false. Keep `invert-mouse-buttons: false`. Use an empty
+  main hand and stand normally for single-bundle trades.
+- [ ] If WorldGuard and the shop hook are active, allow `create-shop`
+  for the vendor and `use-shop` for the customer in the disposable test
+  region. These flags default to deny. Leave unrelated regions alone.
+- [ ] As staff, check `/shops debug status` for 1.16.2, build 863, schema 3, the
   expected Paper API and a valid economy. Existing shops and profiles
-  should still be there. Older shops should have unknown creation dates.
+  should still be there. Shops upgraded from schema 2 should show an
+  unknown creation date. Existing schema 3 dates should be unchanged.
 - [ ] Stock a vendor-owned normal chest with 32 diamonds. Set the bundle
   to eight, buy to 40 and sell to 20. The vendor should own its private
-  lock. Keep default mouse controls, confirmation on, and test fees off.
+  lock. Keep test fees off and fund both accounts.
 - [ ] As the customer, right-click. Expect a quote without an inventory
   window or a magical-spell warning. Confirm after one second. Check for
   exactly eight diamonds, 40 debited, 24 stock left and one history row.
 - [ ] Left-click and confirm. Expect eight returned to stock and 20 credited.
   Check both balances and `/shops recent`. The customer spent 20 in total.
   Rapid extra clicks must never deliver a second copy for one payment.
-- [ ] Repeat on each side of a double chest. Verify that an unrelated
+- [ ] Repeat on a barrel and each side of a double chest. Verify that an unrelated
   locked chest stays protected, a conflicting owner cannot trade and the
   vendor can still manage the shop. Check a moderator separately.
-- [ ] Turn AutoSell on for the customer. A purchase must stop before payment
-  and leave AutoSell on. Check a full inventory and a denied shop permission
-  separately. No money or stock should move on a blocked attempt.
+- [ ] With Core and AutoSell installed, turn AutoSell on for the customer.
+  A purchase must stop before payment and leave AutoSell on. Switch it off
+  again. Check a full inventory and a denied shop permission separately.
+  No money or stock should move on a blocked attempt.
+- [ ] With the WorldGuard shop hook enabled, set `use-shop` to deny in
+  the test region. Both directions must stop. Restore the test flag and
+  verify the customer can trade again. Keep the vendor lock private.
+- [ ] Set `confirm-shopping: false` on the test server, reload and repeat
+  the round trip. One click per direction should complete the trade.
+  Restore the original test settings when finished.
 - [ ] Restart cleanly. Confirm stock, balances, history, vendor lock and
   search scope. Review the manual player and Bedrock checks below.
 
