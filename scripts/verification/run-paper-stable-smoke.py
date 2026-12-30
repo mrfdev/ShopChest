@@ -659,6 +659,7 @@ def main():
                                 'Missing customer or owner transaction activity')
                     if args.autosell_dependencies:
                         purchases = command('autosellpurchasesmoke', 'AUTOSELL_PURCHASE_SMOKE_PASS')
+                        require('SHOP_SITE_PASS' in purchases, 'Missing persisted shop creation checks')
                         require('SHOP_FEES_PASS' in purchases and 'CONTAINER_SAFETY_PASS' in purchases,
                                 'Missing container safeguards, paid creation or refund checks')
                     if label == 'first-start':

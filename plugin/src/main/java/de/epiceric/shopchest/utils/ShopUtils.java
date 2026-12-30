@@ -140,6 +140,12 @@ public class ShopUtils {
         plugin.debug("Adding shop... (#" + shop.getID() + ")");
 
         Set<Location> locations = shop.getContainerLocations();
+        if (addToDatabase && !shop.hasId() && locations.stream().anyMatch(this::isShop)) {
+            var occupied = new IllegalStateException("Shop site already registered");
+            if (callback == null) throw occupied;
+            callback.onError(occupied);
+            return;
+        }
         plugin.debug("Added shop using " + locations.size() + " container block(s). (#" + shop.getID() + ")");
         locations.forEach(location -> shopLocation.put(location, shop));
 

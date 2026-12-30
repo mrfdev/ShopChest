@@ -54,7 +54,7 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
     private World world;
     private boolean sneaking, running, oldConfirmation, oldWorldGuard;
     private int oldCooldown, events, assertions, blocked, creations;
-    private double oldFee;
+    private double oldFee, oldAdminFee;
     private boolean oldRefund, veto;
     private boolean testingAdminCreation;
     private int adminProposals;
@@ -92,6 +92,7 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         oldWorldGuard = Config.enableWorldGuardIntegration;
         oldCooldown = Config.tradeInteractionCooldownMillis;
         oldFee = Config.shopCreationPriceNormal;
+        oldAdminFee = Config.shopCreationPriceAdmin;
         oldRefund = Config.refundShopCreation;
         running = true;
         Config.confirmShopping = false;
@@ -223,7 +224,10 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         var owner = Bukkit.getOfflinePlayer(OWNER);
         double vendor = economy.getBalance(owner, world.getName());
         at.getBlock().setType(Material.RED_SHULKER_BOX, false);
-        shulkerCreation(at, boxed, buyer);
+        shulkerCreation(at, boxed, buyer, () -> verifyShulker(at, boxed, buyer, owner, vendor));
+    }
+
+    private void verifyShulker(Location at, ItemStack boxed, double buyer, org.bukkit.OfflinePlayer owner, double vendor) {
         shop = new Shop(-30001, shops, owner, new ShopProduct(boxed), at, 10, 2, Shop.ShopType.NORMAL);
         shops.getShopUtils().addShop(shop, false);
         var health = Utils.inspectShopInventory(shop.getInventory(), boxed);
@@ -274,7 +278,7 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         });
     }
 
-    private void shulkerCreation(Location at, ItemStack boxed, double balance) {
+    private void shulkerCreation(Location at, ItemStack boxed, double balance, Runnable next) {
         double normalFee = Config.shopCreationPriceNormal;
         double adminFee = Config.shopCreationPriceAdmin;
         try {
@@ -289,19 +293,24 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
                         && economy.getBalance(player, world.getName()) == balance && boxed.equals(backing.getItem(0)),
                         "Incompatible normal shop rejected before proposal or payment, fee=" + fee);
             }
-            // A free, vetoed admin proposal exercises the unlimited-stock exception without saving a shop.
-            Config.shopCreationPriceAdmin = 0;
-            testingAdminCreation = true;
-            ClickType.setPlayerClickType(player, new ClickType.CreateClickType(
-                    new ShopProduct(boxed), 10, 2, Shop.ShopType.ADMIN));
-            handler.onPlayerInteractCreate(interact(at));
+        } finally {
+            Config.shopCreationPriceNormal = normalFee;
+        }
+        // Free proposals now also wait for the persistent occupancy check.
+        Config.shopCreationPriceAdmin = 0;
+        testingAdminCreation = true;
+        messages.clear();
+        ClickType.setPlayerClickType(player, new ClickType.CreateClickType(
+                new ShopProduct(boxed), 10, 2, Shop.ShopType.ADMIN));
+        handler.onPlayerInteractCreate(interact(at));
+        require(adminProposals == 0, "Free shops also check the site before firing the create event");
+        awaitMessage(shops.getLanguageManager().getMessageRegistry().getMessage(Message.NO_PERMISSION_CREATE_PROTECTED), 0, () -> {
+            testingAdminCreation = false;
+            Config.shopCreationPriceAdmin = adminFee;
             require(adminProposals == 1 && shops.getShopUtils().getShop(at) == null,
                     "Admin shulker shop reaches the create event without using physical storage");
-        } finally {
-            testingAdminCreation = false;
-            Config.shopCreationPriceNormal = normalFee;
-            Config.shopCreationPriceAdmin = adminFee;
-        }
+            next.run();
+        });
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -342,7 +351,8 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         Config.shopCreationPriceNormal = 5;
         Config.refundShopCreation = true;
         Location at = new Location(world, 20, 100, 20);
-        at.getBlock().setType(Material.CHEST, false);
+        at.getBlock().setBlockData(Bukkit.createBlockData("minecraft:chest[facing=north,type=left]"), false);
+        at.clone().add(1, 0, 0).getBlock().setBlockData(Bukkit.createBlockData("minecraft:chest[facing=north,type=right]"), false);
         double initial = economy.getBalance(player, world.getName());
         var language = shops.getLanguageManager().getMessageRegistry();
         var fee = new Replacement(Placeholder.CREATION_PRICE, 5.0);
@@ -365,32 +375,72 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
                 require(creations == 2 && Collections.frequency(messages, created) == 1
                         && saved != null && saved.hasId() && saved.getID() > 0
                         && economy.getBalance(player, world.getName()) == initial - 5, "Exactly one paid and saved shop");
-                messages.clear();
-                veto = true;
-                axe(at);
-                require(removalProposals == 1 && !shops.isShopBusy(saved), "A veto also blocks an axe removal");
-                veto = false;
-                axe(at);
-                require(removalProposals == 2 && shops.isShopBusy(saved) && shops.getShopUtils().getShop(at) == saved,
-                        "Authorized axe removal preserves protection during SQL");
-                for (int i = 0; i < 2; i++) {
-                    ClickType.setPlayerClickType(player, new ClickType(ClickType.EnumClickType.REMOVE));
-                    handler.onPlayerInteract(interact(at));
-                }
-                require(!messages.contains(refunded) && economy.getBalance(player, world.getName()) == initial - 5,
-                        "No refund before the conditional delete");
-                awaitMessage(refunded, 0, () -> {
-                    require(removalProposals == 2 && Collections.frequency(messages, refunded) == 1
-                            && shops.getShopUtils().getShop(at) == null
-                            && economy.getBalance(player, world.getName()) == initial, "Exactly one owner refund");
-                    at.getBlock().setType(Material.AIR, false);
-                    cleanup();
-                    getLogger().info("SHOP_FEES_PASS veto axe-veto duplicate-create duplicate-removal charge=5 refund=5");
-                    getLogger().info("AUTOSELL_PURCHASE_SMOKE_PASS assertions=" + assertions + " blocked=" + blocked
-                            + " containers=28 normal-and-admin bundle-and-stack rapid-and-full-inventory sell-on buy-after-toggle"
-                            + " admin-stack-roundtrip boundary=synthetic-player actual=AutoSell,ShopChest,CMI,Vault,Bukkit-inventories");
-                });
+                duplicateCreation(saved, initial - 5, () -> verifyRemoval(at, saved, initial, refunded));
             });
+        });
+    }
+
+    private void duplicateCreation(Shop saved, double balance, Runnable next) {
+        var registry = shops.getShopUtils();
+        var at = saved.getLocation();
+        var other = at.clone().add(1, 0, 0);
+        String occupied = shops.getLanguageManager().getMessageRegistry().getMessage(Message.CHEST_ALREADY_SHOP);
+        require(saved.getInventory().getSize() == 54 && registry.getShop(other) == saved, "One double shop");
+        messages.clear();
+        createClick(at);
+        createClick(other);
+        require(Collections.frequency(messages, occupied) == 2, "Both registered halves reject repeat clicks");
+
+        // Model the join/chunk-load window. Only remove the runtime mapping, never the saved row.
+        registry.removeShop(saved, false);
+        messages.clear();
+        createClick(at);
+        awaitMessage(occupied, 0, () -> {
+            require(creations == 2 && registry.getShop(at) == null && economy.getBalance(player, world.getName()) == balance,
+                    "Saved anchor rejects paid creation before event or debit");
+            Config.shopCreationPriceNormal = 0;
+            messages.clear();
+            createClick(other);
+            awaitMessage(occupied, 0, () -> {
+                require(creations == 2 && registry.getShop(other) == null && economy.getBalance(player, world.getName()) == balance,
+                        "Saved partner rejects free creation before event or save");
+                Config.shopCreationPriceNormal = 5;
+                // The axe test below covers removal of the last block. Breaking one half only splits a shop.
+                other.getBlock().setType(Material.AIR, false);
+                at.getBlock().setBlockData(Bukkit.createBlockData("minecraft:chest[facing=north,type=single]"), false);
+                registry.addShop(saved, false);
+                require(saved.getInventory().getSize() == 27 && registry.getShop(other) == null, "Single chest restored");
+                getLogger().info("SHOP_SITE_PASS registered-both persisted-paid persisted-free-partner");
+                next.run();
+            });
+        });
+    }
+
+    private void verifyRemoval(Location at, Shop saved, double initial, String refunded) {
+        messages.clear();
+        veto = true;
+        axe(at);
+        require(removalProposals == 1 && !shops.isShopBusy(saved), "A veto also blocks an axe removal");
+        veto = false;
+        axe(at);
+        require(removalProposals == 2 && shops.isShopBusy(saved) && shops.getShopUtils().getShop(at) == saved,
+                "Authorized axe removal preserves protection during SQL");
+        for (int i = 0; i < 2; i++) {
+            ClickType.setPlayerClickType(player, new ClickType(ClickType.EnumClickType.REMOVE));
+            handler.onPlayerInteract(interact(at));
+        }
+        require(!messages.contains(refunded) && economy.getBalance(player, world.getName()) == initial - 5,
+                "No refund before the conditional delete");
+        awaitMessage(refunded, 0, () -> {
+            require(removalProposals == 2 && Collections.frequency(messages, refunded) == 1
+                    && shops.getShopUtils().getShop(at) == null
+                    && economy.getBalance(player, world.getName()) == initial, "Exactly one owner refund");
+            at.getBlock().setType(Material.AIR, false);
+            cleanup();
+            getLogger().info("SHOP_FEES_PASS veto axe-veto duplicate-create duplicate-removal charge=5 refund=5");
+            getLogger().info("AUTOSELL_PURCHASE_SMOKE_PASS assertions=" + assertions + " blocked=" + blocked
+                    + " containers=28 normal-and-admin bundle-and-stack rapid-and-full-inventory sell-on buy-after-toggle"
+                    + " admin-stack-roundtrip boundary=synthetic-player actual=AutoSell,ShopChest,CMI,Vault,Bukkit-inventories");
         });
     }
 
@@ -517,6 +567,7 @@ public final class AutoSellPurchaseSmoke extends JavaPlugin implements Listener 
         Config.enableWorldGuardIntegration = oldWorldGuard;
         Config.tradeInteractionCooldownMillis = oldCooldown;
         Config.shopCreationPriceNormal = oldFee;
+        Config.shopCreationPriceAdmin = oldAdminFee;
         Config.refundShopCreation = oldRefund;
         if (player != null) ClickType.removePlayerClickType(player);
         HandlerList.unregisterAll((Listener) this);

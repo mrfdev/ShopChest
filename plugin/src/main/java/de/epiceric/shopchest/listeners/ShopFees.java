@@ -22,12 +22,14 @@ import fr.xephi.authme.api.v3.AuthMeApi;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.block.data.type.Chest;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static de.epiceric.shopchest.sql.TradeReceipt.Action.*;
@@ -60,12 +62,17 @@ final class ShopFees {
             return;
         }
         Creation request = new Creation(owner, shop, fee);
-        if (request.inventory == null) {
+        if (request.inventory == null || !request.completeContainer()) {
             error(plugin, owner, "Shop container is unavailable");
             return;
         }
         if (shop.getShopType() == Shop.ShopType.NORMAL && !Utils.acceptsProduct(request.inventory, request.item)) {
             error(plugin, owner, Utils.SHULKER_SHOP_HINT);
+            return;
+        }
+        // Competing players can click opposite halves while the first SQL check is in flight.
+        if (pending.values().stream().anyMatch(other -> other.blocks.stream().anyMatch(request.blocks::contains))) {
+            error(plugin, owner, "Shop creation is already in progress here");
             return;
         }
         pending.put(owner.getUniqueId(), request);
@@ -76,6 +83,7 @@ final class ShopFees {
         final Player owner;
         final Shop shop;
         final Location at;
+        final Set<Location> blocks;
         final Inventory inventory;
         final ShopTerms terms;
         final ItemStack item;
@@ -90,26 +98,41 @@ final class ShopFees {
             this.owner = owner;
             this.shop = shop;
             at = shop.getLocation().clone();
-            inventory = shop.getInventory();
+            ShopContainer container = shop.getContainer();
+            blocks = container == null ? Set.of() : container.getLocations();
+            inventory = container == null ? null : container.getInventory();
             terms = ShopTerms.from(shop);
             item = shop.getProduct().getItemStack().clone();
             this.fee = fee;
             charge = fee == 0 ? null : TradeReceipt.fee(owner, shop, fee, CREATE);
         }
 
-        void start() {
-            if (charge == null) {
-                proceed();
-                return;
+        private boolean completeContainer() {
+            if (!blocks.contains(at) || blocks.stream().anyMatch(block -> !block.getWorld().isChunkLoaded(
+                    block.getBlockX() >> 4, block.getBlockZ() >> 4))) return false;
+            if (at.getBlock().getBlockData() instanceof Chest chest) {
+                return blocks.size() == (chest.getType() == Chest.Type.SINGLE ? 1 : 2);
             }
+            return blocks.size() == 1;
+        }
+
+        void start() {
             try {
-                db.reserveTrade(charge, new Callback<Boolean>(plugin) {
-                    @Override public void onResult(Boolean reserved) {
+                db.prepareCreation(at, blocks, charge, new Callback<Database.CreationCheck>(plugin) {
+                    @Override public void onResult(Database.CreationCheck check) {
                         if (consumed) return;
                         consumed = true;
-                        if (reserved) proceed();
-                        else {
-                            clear();
+                        if (check == Database.CreationCheck.READY) {
+                            proceed();
+                            return;
+                        }
+                        boolean active = pending.get(owner.getUniqueId()) == Creation.this;
+                        clear();
+                        if (!active || !owner.isOnline()) return;
+                        if (check == Database.CreationCheck.OCCUPIED) {
+                            owner.sendMessage(plugin.getLanguageManager().getMessageRegistry()
+                                    .getMessage(Message.CHEST_ALREADY_SHOP));
+                        } else {
                             error(plugin, owner, "Shop site or account already held");
                         }
                     }
@@ -140,7 +163,8 @@ final class ShopFees {
             int limit = shops.getShopLimit(owner);
             if (shop.getShopType() != Shop.ShopType.ADMIN && limit != -1 && shops.getShopAmount(owner) >= limit) return false;
             var container = ShopContainer.resolve(plugin, at.getBlock());
-            if (container == null || !container.hasDisplaySpace()) return false;
+            if (container == null || !blocks.equals(container.getLocations()) || !completeContainer()
+                    || !container.hasDisplaySpace()) return false;
             Inventory currentInventory = container.getInventory();
             return ShopInteractListener.sameInventory(inventory, currentInventory)
                     && (shop.getShopType() == Shop.ShopType.ADMIN || Utils.acceptsProduct(currentInventory, item))

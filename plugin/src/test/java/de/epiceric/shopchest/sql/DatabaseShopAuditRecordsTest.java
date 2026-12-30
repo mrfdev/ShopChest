@@ -28,13 +28,13 @@ class DatabaseShopAuditRecordsTest {
             Database.ensureShopCreationTime(db, "shops");
             Database.ensureShopCreationTime(db, "shops");
             int id = Database.saveShop(db, "shops", new Database.PersistedShopRow(
-                    -1,"new","item",1,"world",1,2,3,4,0,"NORMAL"), true);
+                    -1,"new","item",1,"world",2,2,3,4,0,"NORMAL"), true);
             var records = Database.queryShopAuditRecords(db, "shops");
             assertEquals(null, records.getFirst().createdMillis());
             org.junit.jupiter.api.Assertions.assertTrue(records.getLast().createdMillis() > 0);
             stmt.execute("UPDATE shops SET created_ms=1234 WHERE id=" + id);
             Database.saveShop(db, "shops", new Database.PersistedShopRow(
-                    id,"new","item",2,"world",1,2,3,6,0,"NORMAL"), true);
+                    id,"new","item",2,"world",2,2,3,6,0,"NORMAL"), true);
             stmt.execute("PRAGMA query_only=ON");
             assertEquals(1234L, Database.queryShopAuditRecords(db, "shops").getLast().createdMillis());
         }

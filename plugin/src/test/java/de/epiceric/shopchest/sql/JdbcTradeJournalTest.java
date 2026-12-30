@@ -77,7 +77,97 @@ class JdbcTradeJournalTest {
     }
 
     private Database.PersistedShopRow shopRow() {
-        return new Database.PersistedShopRow(-1, customer.toString(), "item_bytes", 2, "world", 1, 2, 3, 10, 4, "NORMAL");
+        return shopRow("world", 1, 2, 3);
+    }
+
+    private Database.PersistedShopRow shopRow(String world, int x, int y, int z) {
+        return new Database.PersistedShopRow(-1, customer.toString(), "item_bytes", 2, world, x, y, z, 10, 4, "NORMAL");
+    }
+
+    @Test void coldCreationChecksBothPhysicalBlocksWithoutParsingOrReservingExistingShops() throws SQLException {
+        var single = ShopSite.single(shopRow());
+        var other = new ShopSite("world", 2, 2, 3, 1, 3);
+        var charge = fee(Action.CREATE, -1);
+        try (var db = connect(); var sql = db.createStatement()) {
+            int id = Database.saveShop(db, "fixture_shops", shopRow(), true);
+            sql.executeUpdate("UPDATE fixture_shops SET product='unreadable',vendor='unknown',shoptype='ADMIN'");
+            sql.execute("PRAGMA query_only=ON");
+            assertEquals(Database.CreationCheck.OCCUPIED, journal.prepareCreation(db, single, null));
+            assertEquals(Database.CreationCheck.OCCUPIED, journal.prepareCreation(db, single, charge));
+            assertEquals(Database.CreationCheck.OCCUPIED, journal.prepareCreation(db, other, null));
+            assertTrue(journal.inspect(db, charge.id()).isEmpty());
+            sql.execute("PRAGMA query_only=OFF");
+            assertThrows(SQLException.class, () -> Database.saveShop(db, "fixture_shops", shopRow(), true));
+            var neighbor = shopRow("world", 2, 2, 3);
+            assertThrows(SQLException.class, () -> Database.saveShop(db, "fixture_shops", neighbor, true, other));
+            assertTrue(Database.saveShop(db, "fixture_shops", neighbor, true) > id);
+            assertTrue(Database.saveShop(db, "fixture_shops", shopRow("world", 1, 3, 3), true) > id);
+            assertTrue(Database.saveShop(db, "fixture_shops", shopRow("other", 1, 2, 3), true) > id);
+            try (var result = sql.executeQuery("SELECT COUNT(*),MIN(id) FROM fixture_shops")) {
+                assertTrue(result.next());
+                assertEquals(4, result.getInt(1));
+                assertEquals(id, result.getInt(2));
+            }
+        }
+    }
+
+    @Test void oppositeSidesRacingToInsertCanOnlyCreateOneShop() throws Exception {
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            var results = java.util.stream.IntStream.range(1, 3)
+                    .mapToObj(x -> pool.submit(() -> {
+                        try (var db = connect()) {
+                            var site = new ShopSite("world", x, 2, 3, 3 - x, 3);
+                            start.await();
+                            try {
+                                return Database.saveShop(db, "fixture_shops", shopRow("world", x, 2, 3), true, site) > 0;
+                            } catch (SQLException conflict) {
+                                if (!conflict.getMessage().contains("already occupied")) throw conflict;
+                                return false;
+                            }
+                        }
+                    })).toList();
+            start.countDown();
+            assertNotEquals(results.get(0).get(10, TimeUnit.SECONDS), results.get(1).get(10, TimeUnit.SECONDS));
+        }
+        try (var db = connect(); var sql = db.createStatement(); var rows = sql.executeQuery("SELECT COUNT(*) FROM fixture_shops")) {
+            assertTrue(rows.next());
+            assertEquals(1, rows.getInt(1));
+        }
+    }
+
+    @Test void legacyConflictsBlockNewRowsAndRemainAvailableToAudit() throws SQLException {
+        try (var db = connect(); var sql = db.createStatement()) {
+            Database.saveShop(db, "fixture_shops", shopRow(), true);
+            sql.executeUpdate("INSERT INTO fixture_shops (vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype) "
+                    + "SELECT vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype FROM fixture_shops");
+            var before = Database.queryShopAuditRecords(db, "fixture_shops");
+            assertEquals(2, before.size());
+            assertEquals(Database.CreationCheck.OCCUPIED, journal.prepareCreation(db, ShopSite.single(shopRow()), null));
+            assertThrows(SQLException.class, () -> Database.saveShop(db, "fixture_shops", shopRow(), true));
+            assertEquals(before, Database.queryShopAuditRecords(db, "fixture_shops"));
+        }
+    }
+
+    @Test void oppositeHalfHonorsUnresolvedSiteAndLateConflictPreservesPaymentForReview() throws SQLException {
+        var charge = fee(Action.CREATE, -1);
+        var pair = new ShopSite("world", 1, 2, 3, 1, 4);
+        var flipped = new ShopSite("world", 1, 2, 4, 1, 3);
+        try (var db = connect()) {
+            assertEquals(Database.CreationCheck.READY, journal.prepareCreation(db, pair, charge));
+        }
+        try (var db = connect()) {
+            var reopened = new JdbcTradeJournal("fixture_");
+            assertEquals(1, reopened.initialize(db));
+            assertEquals(Database.CreationCheck.HELD, reopened.prepareCreation(db, flipped, null));
+            // Simulate an independent write after preflight. The receipt and holds must roll back together.
+            Database.saveShop(db, "fixture_shops", shopRow("world", 1, 2, 4), true);
+            assertThrows(SQLException.class, () -> reopened.createShop(db, charge, shopRow(), true, pair));
+            var evidence = reopened.inspect(db, charge.id()).orElseThrow();
+            assertEquals("PENDING", evidence.state());
+            assertEquals(2, evidence.holds().size());
+            assertEquals(Database.CreationCheck.OCCUPIED, reopened.prepareCreation(db, pair, null));
+        }
     }
 
     @Test void paidCreationCommitsExactlyOneShopAndRemovalReservesOneRefund() throws SQLException {
@@ -87,9 +177,9 @@ class JdbcTradeJournalTest {
             assertTrue(journal.reserve(db, charge));
             assertFalse(journal.reserve(db, fee(Action.CREATE, -1)));
             assertFalse(journal.reserve(db, offer));
-            id = journal.createShop(db, charge, shopRow(), true);
+            id = journal.createShop(db, charge, shopRow(), true, ShopSite.single(shopRow()));
             assertTrue(id > 0);
-            assertThrows(SQLException.class, () -> journal.createShop(db, charge, shopRow(), true));
+            assertThrows(SQLException.class, () -> journal.createShop(db, charge, shopRow(), true, ShopSite.single(shopRow())));
             assertEquals(0, journal.initialize(db));
         }
         var refund = fee(Action.REFUND, id);
@@ -123,7 +213,7 @@ class JdbcTradeJournalTest {
             var charge = fee(Action.CREATE, -1);
             assertTrue(journal.reserve(db, charge));
             stmt.execute("CREATE TRIGGER blocked BEFORE INSERT ON fixture_shops BEGIN SELECT RAISE(FAIL,'blocked'); END");
-            assertThrows(SQLException.class, () -> journal.createShop(db, charge, shopRow(), true));
+            assertThrows(SQLException.class, () -> journal.createShop(db, charge, shopRow(), true, ShopSite.single(shopRow())));
             assertEquals(1, journal.initialize(db));
             assertFalse(journal.reserve(db, offer));
             journal.finish(db, charge, new Result(REFUNDED, "test-reconciled"));
@@ -160,7 +250,7 @@ class JdbcTradeJournalTest {
             var later = new JdbcTradeJournal("fixture_");
             assertEquals(1, later.initialize(db));
             assertTrue(later.isHeld(shopId));
-            int anotherId = Database.saveShop(db, "fixture_shops", shopRow(), true);
+            int anotherId = Database.saveShop(db, "fixture_shops", shopRow("world", 4, 2, 3), true);
             TradeReceipt aborted = offer(anotherId, UUID.randomUUID(), UUID.randomUUID());
             assertTrue(later.reserve(db, aborted));
             later.finish(db, aborted, new Result(FAILED, "cancelled"));

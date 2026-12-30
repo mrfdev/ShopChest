@@ -721,6 +721,16 @@ public abstract class Database {
         }
     }
 
+    public enum CreationCheck { READY, OCCUPIED, HELD }
+
+    /** Check the saved anchors even when the chunk's shop load is still queued. */
+    public void prepareCreation(Location at, Set<Location> blocks, TradeReceipt charge, Callback<CreationCheck> callback) {
+        if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("Shop snapshots require the server thread");
+        var site = ShopSite.capture(at, blocks);
+        var journal = tradeJournal;
+        executeAsync(con -> journal.prepareCreation(con, site, charge), callback);
+    }
+
     /**
      * Adds a shop to the database
      * 
@@ -742,8 +752,9 @@ public abstract class Database {
         String table = tableShops;
         boolean sqlite = this instanceof SQLite;
         var journal = tradeJournal;
-        executeAsync(con -> charge == null ? saveShop(con, table, row, sqlite)
-                : journal.createShop(con, charge, row, sqlite), new Callback<Integer>(plugin) {
+        var site = shop.hasId() ? ShopSite.single(row) : ShopSite.capture(at, shop.getContainerLocations());
+        executeAsync(con -> charge == null ? saveShop(con, table, row, sqlite, site)
+                : journal.createShop(con, charge, row, sqlite, site), new Callback<Integer>(plugin) {
             @Override public void onResult(Integer id) {
                 if (!shop.hasId()) shop.setId(id);
                 if (callback != null) callback.onResult(id);
@@ -757,10 +768,17 @@ public abstract class Database {
     }
 
     static int saveShop(Connection con, String table, PersistedShopRow row, boolean sqlite) throws SQLException {
+        return saveShop(con, table, row, sqlite, ShopSite.single(row));
+    }
+
+    static int saveShop(Connection con, String table, PersistedShopRow row, boolean sqlite, ShopSite site) throws SQLException {
         boolean insert = row.id() == -1;
+        if (!site.anchoredAt(row.world(), row.x(), row.y(), row.z())) throw new SQLException("Shop site changed");
+        // Repeat the occupancy check in the insert itself. Legacy conflicts must survive untouched.
         String query = insert
                 ? "INSERT INTO `" + table + "` (vendor,product,amount,world,x,y,z,buyprice,sellprice,shoptype,created_ms)"
-                        + " VALUES(?,?,?,?,?,?,?,?,?,?,?)" + (sqlite ? " RETURNING id" : "")
+                        + " SELECT ?,?,?,?,?,?,?,?,?,?,? FROM (SELECT 1) proposed LEFT JOIN `" + table
+                        + "` existing_shop ON " + ShopSite.MATCH + " WHERE existing_shop.id IS NULL" + (sqlite ? " RETURNING id" : "")
                 : "UPDATE `" + table + "` SET vendor=?,product=?,amount=?,world=?,x=?,y=?,z=?,buyprice=?,"
                         + "sellprice=?,shoptype=? WHERE id=? AND vendor=?";
         try (PreparedStatement ps = sqlite ? con.prepareStatement(query)
@@ -783,9 +801,10 @@ public abstract class Database {
                 return row.id();
             }
             ps.setLong(++i, System.currentTimeMillis());
-            if (!sqlite) ps.executeUpdate();
+            site.bind(ps, i + 1);
+            if (!sqlite && ps.executeUpdate() != 1) throw new SQLException("Shop site already occupied");
             try (ResultSet keys = sqlite ? ps.executeQuery() : ps.getGeneratedKeys()) {
-                if (!keys.next()) throw new SQLException("Shop insert returned no id");
+                if (!keys.next()) throw new SQLException("Shop site already occupied or insert returned no id");
                 return keys.getInt(1);
             }
         }

@@ -171,7 +171,7 @@ public class ShopInteractListener implements Listener {
         if (e.useInteractedBlock() == Event.Result.DENY && !p.hasPermission(Permissions.CREATE_PROTECTED)) {
             p.sendMessage(messageRegistry.getMessage(Message.NO_PERMISSION_CREATE_PROTECTED));
             plugin.debug(p.getName() + " is not allowed to create a shop on the selected chest");
-        } else if (shopUtils.isShop(b.getLocation())) {
+        } else if (container.getLocations().stream().anyMatch(shopUtils::isShop)) {
             p.sendMessage(messageRegistry.getMessage(Message.CHEST_ALREADY_SHOP));
             plugin.debug("Chest is already a shop");
         } else if (!container.hasDisplaySpace()) {

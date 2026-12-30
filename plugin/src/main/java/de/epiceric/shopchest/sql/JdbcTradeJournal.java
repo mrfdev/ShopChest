@@ -1,5 +1,6 @@
 package de.epiceric.shopchest.sql;
 
+import de.epiceric.shopchest.sql.Database.CreationCheck;
 import de.epiceric.shopchest.sql.Database.PersistedShopRow;
 import de.epiceric.shopchest.sql.TradeReceipt.Action;
 import de.epiceric.shopchest.trade.TradeSettlement.Result;
@@ -90,12 +91,33 @@ final class JdbcTradeJournal {
         }
     }
 
+    private static String siteKey(String world, int x, int y, int z) {
+        String site = world + ":" + x + ":" + y + ":" + z;
+        return "site:" + UUID.nameUUIDFromBytes(site.getBytes(StandardCharsets.UTF_8));
+    }
+
+    CreationCheck prepareCreation(Connection db, ShopSite site, TradeReceipt charge) throws SQLException {
+        if (charge != null && (charge.type() != Action.CREATE
+                || !site.anchoredAt(charge.world(), charge.x(), charge.y(), charge.z()))) {
+            throw new SQLException("Creation fee site changed");
+        }
+        if (site.occupied(db, shops)) return CreationCheck.OCCUPIED;
+        // A prior interrupted fee can be held by the other half, even if the shop is now free.
+        try (var ps = db.prepareStatement("SELECT 1 FROM " + holds + " WHERE resource_key IN (?,?)")) {
+            ps.setString(1, siteKey(site.world(), site.x(), site.y(), site.z()));
+            ps.setString(2, siteKey(site.world(), site.otherX(), site.y(), site.otherZ()));
+            try (var rows = ps.executeQuery()) {
+                if (rows.next()) return CreationCheck.HELD;
+            }
+        }
+        return charge == null || reserve(db, charge) ? CreationCheck.READY : CreationCheck.HELD;
+    }
+
     private List<String> keys(TradeReceipt trade) {
         var keys = new ArrayList<String>();
         if (trade.type() == Action.CREATE) {
             // No generated shop ID exists yet. The site key is independent of the creator.
-            String site = trade.world() + ":" + trade.x() + ":" + trade.y() + ":" + trade.z();
-            keys.add("site:" + UUID.nameUUIDFromBytes(site.getBytes(StandardCharsets.UTF_8)));
+            keys.add(siteKey(trade.world(), trade.x(), trade.y(), trade.z()));
         } else {
             keys.add("shop:" + trade.shopId());
         }
@@ -165,7 +187,7 @@ final class JdbcTradeJournal {
         }
     }
 
-    int createShop(Connection db, TradeReceipt trade, PersistedShopRow row, boolean sqlite) throws SQLException {
+    int createShop(Connection db, TradeReceipt trade, PersistedShopRow row, boolean sqlite, ShopSite site) throws SQLException {
         if (trade.type() != Action.CREATE || row.id() != -1 || !row.vendor().equals(trade.vendor().toString())
                 || !row.world().equals(trade.world()) || row.x() != trade.x() || row.y() != trade.y()
                 || row.z() != trade.z() || row.amount() != trade.amount() || !row.product().equals(trade.product())
@@ -174,7 +196,7 @@ final class JdbcTradeJournal {
         }
         return transaction(db, () -> {
             complete(db, trade, new Result(FINALIZED, "created"));
-            return Database.saveShop(db, shops, row, sqlite);
+            return Database.saveShop(db, shops, row, sqlite, site);
         });
     }
 
