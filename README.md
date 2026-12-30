@@ -15,7 +15,8 @@ Player-facing documentation is published at
 <https://docs.1moreblock.com/player-guides/custom-server-plugins/shopchest/>.
 
 See the [changelog](CHANGELOG.md),
-[1.16.2 candidate verification](docs/verification/shopchest-1162-863-2026-12-30.md),
+[owner stock checks](docs/verification/stock-reminders-864-2026-12-30.md),
+[1.16.2 build 863 verification](docs/verification/shopchest-1162-863-2026-12-30.md),
 [1.16.1 verification](docs/verification/shopchest-1161-861-2026-12-30.md)
 and [release roadmap](TODO.md#release-roadmap).
 

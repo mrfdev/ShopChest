@@ -40,6 +40,9 @@ or intentionally shelved.
 - [x] Verify [1.16.2 build 863](docs/verification/shopchest-1162-863-2026-12-30.md)
   on the latest Paper 26.4.1 and record the server, API, upgrade and rollback
   results. Keep the candidate separate until a connected playtest and approval.
+- [x] Reproduce conflicting saved records and missed reminders after login.
+  Verify [1.16.2 build 864](docs/verification/stock-reminders-864-2026-12-30.md)
+  locally with a stocked double chest, an empty shop and an unloaded shop.
 - [ ] Complete the [1.16.2 playtest](docs/storefront-beta-test.md#private-stock-and-upgrade-playtest)
   using a freshly staged local candidate. Carry forward the solo, multiplayer
   and Floodgate checks from build 856. Keep the maintained instance stopped

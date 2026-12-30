@@ -174,11 +174,27 @@ For a disputed payment, use `/shops admin trade <reference>` and keep
 the receipt and holds private. Follow the recovery procedure before
 taking any action.
 
-Reminders require both `enable-vendor-messages` and
-`owner-dashboard.low-stock-reminders`. After joining or selling stock,
-wait for the delayed scan. It skips unloaded, blocked and held shops.
-One message covers all low-stock shops during the owner cooldown. Open
-`/shops menu attention` at any time for the current list.
+## An Owner Gets One Reminder or Sees Different Stock Counts
+
+1. Compare the shop ID in the notice or menu with `/shops inspect` at the
+   container. Two saved IDs can point to the same block. A paper icon
+   marked **Record conflict** identifies the inactive row. The menu shows
+   the active ID only when both belong to the same owner. Staff can check
+   `/shops admin audit state:stale` while the area is loaded. The active ID
+   can change after a restart. Preserve both records until staff have
+   reviewed ownership, history and any holds.
+2. Open `/shops menu attention` and use **Refresh** near the shops.
+   Unloaded chunks are unchecked. A partial bundle can look stocked
+   while holding too few matching items for one purchase. For example,
+   63 matching blocks cannot fill an order for 64.
+3. Check `enable-vendor-messages`, `owner-dashboard.low-stock-reminders`
+   and the per-owner cooldown (60 minutes by default). A reminder
+   identifies one shop and links to the list. Reconnecting during the
+   cooldown does not produce a message for each remaining shop.
+4. After login, allow about five seconds for the initial check. If no
+   notice was sent, a later natural shop load can trigger another check
+   while the owner is online. Silence tells you nothing about unloaded
+   shops. Blocked, held and inactive shops cannot trigger the reminder.
 
 ## Storefront Profile Text Is Rejected
 

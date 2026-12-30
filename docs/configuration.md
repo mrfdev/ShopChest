@@ -124,7 +124,7 @@ chunk or the other half of a double chest is unloaded.
 | Key | Default | Effect |
 | --- | --- | --- |
 | `owner-dashboard.statistics-days` | `7` | Initially selected period, 1 to 30 calendar days including today. Today, 7 and 30 days remain available. |
-| `owner-dashboard.low-stock-reminders` | `true` | Combine reminders to online owners after login or a finalized customer purchase. Requires `enable-vendor-messages`. |
+| `owner-dashboard.low-stock-reminders` | `true` | Remind online owners after login, a later shop load or a finalized customer purchase. Requires `enable-vendor-messages`. |
 | `owner-dashboard.low-stock-bundles` | `2` | Flag normal shops at or below this many complete bundles, 0 to 64. Zero means out of stock. |
 | `owner-dashboard.cooldown-minutes` | `60` | Per-owner reminder cooldown, 1 to 1440 minutes. Reconnecting preserves the cooldown during the server run. |
 
@@ -136,11 +136,20 @@ last 30 calendar days and flags truncation or invalid rows. The best
 seller groups sales by recorded product name and counts units. Customer
 activity at other shops, owner self-trades and admin shops are excluded.
 
-The reminder checks loaded shops five seconds after a request at normal
-tick speed. The first verified low-stock shop prompts one message linking
-to the current attention list. A held, blocked, unloaded or missing
-container cannot trigger it. Only delivery starts the cooldown, which
-lasts across reconnects and resets when the server restarts.
+ShopChest starts checking loaded shops about five seconds after a
+request at normal tick speed. If no shop qualifies after login, it
+checks again when the owner's shops load naturally during that session.
+The check never loads chunks. Held, blocked, unloaded, missing and
+conflicting records cannot trigger a reminder.
+
+One message names a shop by product and ID and links to `/shops menu attention`.
+A shop that cannot fill one bundle takes priority over a shop with a
+few bundles left. A partial bundle shows the number of matching items
+and the number needed. The check verifies the stock again before using
+a low-stock result from an earlier tick. Only a delivered reminder starts
+the owner cooldown, which lasts across reconnects and resets on restart.
+A failed attempt to buy a full stack gives the owner a separate shortage
+warning only if the shop cannot fill its ordinary bundle.
 
 ### Storefront Advertising
 

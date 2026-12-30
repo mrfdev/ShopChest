@@ -164,7 +164,8 @@ major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
 though those test classes were compiled with JDK 25. Inspect project classes
 separately from bundled third-party dependencies, whose bytecode may be older.
 
-See the [1.16.2 candidate verification](verification/shopchest-1162-863-2026-12-30.md),
+See the [owner stock verification](verification/stock-reminders-864-2026-12-30.md),
+[1.16.2 build 863 verification](verification/shopchest-1162-863-2026-12-30.md),
 [1.16.1 build 861 verification](verification/shopchest-1161-861-2026-12-30.md),
 [1.16.1 verification record](verification/shopchest-1161-2026-12-29.md),
 [1.16.0 marketplace verification](verification/shopchest-1160-2026-12-29.md),
@@ -207,6 +208,7 @@ Repeat in separate fresh fixtures with the following options as needed.
 - For an upgrade, omit `--bolt` and its path, `--placeholderapi` and `--autosell-dependencies` and
   replace `--copper-lifecycle` with one of these baseline options. Run each
   applicable baseline separately against the candidate's exact Paper runtime.
+  - `--upgrade-from-863 "$PRIVATE_863_BUILD"` for the first 1.16.2 release
   - `--upgrade-from-861 "$PRIVATE_861_BUILD"` for the 1.16.1 Bolt checkpoint
   - `--upgrade-from-856 "$PRIVATE_856_BUILD"` for the earlier 1.16.1 playtest
   - `--upgrade-from-857 "$PRIVATE_857_BUILD"` for the earlier 1.15.5 marketplace build

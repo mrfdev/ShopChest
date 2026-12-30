@@ -2,6 +2,20 @@
 
 ## 1.16.2 · Local release candidate
 
+### Build 864
+
+- Show a read-only record conflict when a saved shop and the shop
+  trading at its block have different IDs. Only the active one contributes
+  stock. Both records stay in the database for staff review.
+- Recheck shops that load after the owner's login. A single reminder
+  identifies the product and shop ID and links to the attention list.
+  Shops short of a full bundle come first. Partial bundles show how many
+  matching items remain.
+- Skip the owner's shortage warning when a customer requests a full
+  stack and the shop can still supply an ordinary bundle.
+
+### Build 863
+
 - Keep private stock locked while ordinary customers buy and sell through
   Bolt 1.2.37. Retain confirmation, AutoSell and recovery checks.
 - Preserve the owner dashboard, recent history, staff diagnostics, guided

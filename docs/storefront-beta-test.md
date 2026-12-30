@@ -202,6 +202,14 @@ and touch. Record the client versions and input method for each pass.
    with a working attention link. Reconnect during cooldown. Repeat after
    restocking, unloading and blocking the only qualifying shop before the
    scan reaches it. No notice should consume cooldown in those cases.
+   Join with the shop chunks unloaded. After the first check, visit a
+   group of shops where one is empty and another has two bundles. Expect
+   a single message identifying the empty shop by ID. Refresh the linked
+   page and check that both are present. Try a stack purchase with only
+   eight items left in a one-item shop and partial fills disabled. The
+   customer should see the shortage without an empty-shop warning to the
+   owner. Use only a disposable fixture for duplicate records. The inactive
+   ID should appear as a paper icon with no click action or restock count.
 4. Move one of three Featured Listings to first place in the menu and
    via `/shops profile featured primary <id>`. Check the remaining order.
    With an old menu open, change the selection, suspend the profile or

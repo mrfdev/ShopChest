@@ -8,7 +8,7 @@ The main command is created from `main-command-name` in `config.yml`; its defaul
 | --- | --- | --- |
 | `/shops` | Opens the player's shop dashboard. Console senders receive the command index. | None |
 | `/shops menu dashboard` | Shows shop health, restock needs, and summaries for today, 7 days and 30 days. | `shopchest.recent` for financial details |
-| `/shops menu attention` | Opens your shops needing attention, including low stock. | None |
+| `/shops menu attention` | Lists shops short of a full bundle first, followed by low stock, other issues and inactive records. | None |
 | `/shops menu` | Opens details for the shop in sight, or the dashboard when no shop is targeted. | None; each action retains its existing permission and ownership checks |
 | `/shops help` | Shows the permission-aware command index in chat. | None |
 | `/shops info` | Shows a short introduction, numbered shop-creation instructions, installed version, clickable shop-health shortcut, and player-guide link. | None |
@@ -293,7 +293,10 @@ purchase is visibly marked `[Out of stock]`; one that cannot accept a complete
 configured sell bundle is marked `[Full]`. Obstructed display space is marked
 `[Blocked]`. A world that is unavailable because it is missing or not loaded,
 or a loaded location without its supported container, is marked
-`[Unavailable]`.
+`[Unavailable]`. If another shop is active at that block, hover over the
+inactive row for the reason. Its stock remains unknown. The owner menu
+shows these records separately as **Record conflict** and prevents editing
+them through that entry.
 
 The health line is calculated across every returned shop, not only the current
 page. Ready means the shop was inspected in an already-loaded chunk and has no
