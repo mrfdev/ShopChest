@@ -1,6 +1,19 @@
 # ShopChest changelog
 
-## 1.16.2 · Local release candidate
+## 1.16.2 · Build 865 live on 31 December 2026 (CET)
+
+### Build 865
+
+- Check for a saved shop before charging a creation fee and again when
+  saving. Repeating `/shops create` during chunk loading can no longer
+  create a second shop on the same container or its other half. Separate
+  single chests next to each other still work independently.
+- Keep existing conflicts available for [staff review](docs/troubleshooting.md#reviewing-two-shop-ids-on-one-container).
+  Staff resolved the confirmed duplicate offline. The active trading
+  shop, stock, protection and history survived the repair.
+- Builds 863 through 865 use schema 3. The separate BlueMapAddons
+  0.3.7-038 update restored market refreshes and live stock for loaded
+  shops. See the [release checks](docs/verification/shopchest-1162-865-live-2026-12-31.md).
 
 ### Build 864
 

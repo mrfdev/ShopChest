@@ -16,9 +16,9 @@
 ShopChest's own classes target Java 25 bytecode. This project runs Paper and
 automated tests on Oracle JDK 27.
 
-This `1.16.2` candidate is prepared for local acceptance testing. Verify
-the artifact, the backup and the connected-client checks before rollout.
-For private stock, keep Bolt 1.2.37 locks in the shop vendor's name. See
+1MoreBlock runs ShopChest 1.16.2 build 865 with schema 3. Check both the
+version and build with `/shops debug status`. Builds 863 and 864 also report
+1.16.2. For private stock, keep Bolt 1.2.37 locks in the shop vendor's name. See
 [private stock requirements](integrations.md#trading-through-a-private-bolt-lock).
 
 ## Fresh Installation
@@ -34,7 +34,7 @@ For private stock, keep Bolt 1.2.37 locks in the shop vendor's name. See
    `/shops admin advertise currency capture`, then verify it with
    `/shops admin advertise currency status`. The setup item is not consumed.
 8. Run `/shops info`, `/shops limits`, and a controlled create/buy/sell test.
-9. Create a beta storefront, run an exact item search, preview an advertisement,
+9. Create a test storefront, run an exact item search, preview an advertisement,
    and confirm that ordinary location rows do not teleport.
 
 ShopChest disables itself when Vault, an economy provider, or database access
@@ -49,16 +49,34 @@ required before every rollout.
 
 ## Updating
 
+### From build 863 or 864 to 865
+
+Keep the existing ShopChest configuration and schema 3 database. This
+update needs no new migration. If you also publish the BlueMap market,
+check the [BlueMap reader and row limit](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/integrations/#bluemap-market).
+At 1MoreBlock the matching addon is 0.3.7-038. MapHide and PlotMarkers
+remain separate plugins.
+
+Build 865 prevents repeat creation. It leaves older records intact.
+If two IDs share one container, follow the
+[conflict review](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/troubleshooting/#reviewing-two-shop-ids-on-one-container)
+before removing anything.
+
+### Update procedure
+
 1. During an approved maintenance window, close admissions and stop cleanly.
 2. Make a consistent private backup of the current JAR, `plugins/ShopChest/`,
    database and SQLite sidecars or MySQL tables, economy store, player inventories
    and affected worlds. Check for unresolved trades before changing versions.
 3. Verify the SHA-256 of the tested shaded JAR before and after the replacement.
-   Keep one active ShopChest descriptor. Check `plugins/update/` for stale copies.
+   If Paper uses `plugins/update/`, stage one replacement there and leave
+   the active JAR in place for Paper to replace at startup. Otherwise,
+   replace the active JAR while stopped. Check for stale queued copies.
    Never hot-swap the plugin or replace other plugins with test dependencies.
 4. Preserve `config.yml`, `hologram-format.yml`, language files,
    `advertising-currency.yml`, and database data.
-5. Start the server, watch schema migration messages, and test `/shops info`,
+5. Start the server. Confirm one active ShopChest JAR, the expected build
+   and schema, and an empty queue for the updated plugins. Test `/shops info`,
    `/shops reload`, shop creation, holograms, both trade directions, storefront
    profiles, search, advertising status, and queue cancellation.
 6. Run `/shops admin advertise currency status`. Recapture only when the

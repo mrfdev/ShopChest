@@ -60,8 +60,10 @@ for at least one enabled direction. Payment is checked at trade time.
 A shop can be both active and low on stock.
 
 - **Needs attention** opens `/shops menu attention`. By default, two or
-  fewer complete bundles trigger a restock flag. After login or a sale
-  you may get a combined reminder. Click it to see the shops to check.
+  fewer complete bundles trigger a restock flag. A reminder names one
+  shop. Click it for the list, with shops short of a full bundle first.
+  Shops can load after you log in, so a reminder may arrive later.
+  Stand near your shops and choose **Refresh** for a fresh count.
 - Open a shop to see how many complete bundles remain. If it is missing from
   search, check the discovery message, its prices, its stock and free space.
   Choose **History for shop** to see trades at that shop alone.
@@ -94,6 +96,10 @@ shulker boxes, and every copper chest oxidation and waxed variant available in
 Paper 26.4.1. Ender chests, hoppers, furnaces, and other inventory blocks are not
 shop containers. Use an ordinary chest or barrel to buy shulker boxes from
 other players. A shulker box cannot accept another shulker box as stock.
+
+Both halves of a double chest belong to one shop. If you see
+**Record conflict** or two entries at the same spot, leave the chest and shop in
+place. Give staff the shop IDs so they can check which one handles trades.
 
 To remove a shop, run `/shops remove` and click its container. Sneaking with
 an axe also requests removal when you break the last shop block. Wait for
@@ -157,6 +163,10 @@ exact `north`, `south`, `east`, or `west` direction. Use
 `/shops edit holograms reset` to return to the container's automatic facing.
 
 ## How Players Use It
+
+You can buy and sell at a shop with the owner's private Bolt lock in place.
+The owner can keep the chest locked and customers can trade without
+access to the inventory.
 
 By default, right-click buys from a shop and left-click sells to it. The server can invert those controls. Sneak while clicking to trade up to one full item stack instead of the shop's normal bundle size. A shop cannot complete a trade when the buyer, vendor, container, or inventory lacks the required money, items, or space.
 
@@ -257,6 +267,10 @@ Eligible Customer-Buy Offers include a clickable Feature action, while current
 Featured Listings include Remove and, for later selections, Make primary. The grey
 `/shops profile featured add <shop-id>` prompt opens this picker, and pressing
 Tab after `/shops profile featured add ` suggests your eligible shop IDs.
+
+On BlueMap, **unknown** stock means the map couldn't check the inventory.
+Visit the shop to check it in person. Stock updates on the next map refresh
+while the shop is loaded.
 
 The [searchable marketplace snapshot](https://docs.1moreblock.com/player-guides/custom-server-plugins/shopchest/marketplace-snapshot/)
 can also be searched by owner or item. It clearly shows when its data was

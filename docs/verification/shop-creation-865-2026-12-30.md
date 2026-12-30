@@ -1,6 +1,8 @@
 # Duplicate creation checks for ShopChest 1.16.2 build 865
 
-**Local candidate · 30 December 2026**
+**Local verification · 30 December 2026.** The
+[live release record](shopchest-1162-865-live-2026-12-31.md) covers the
+subsequent restart and purchase.
 Build 865 includes the [owner stock fixes in 864](stock-reminders-864-2026-12-30.md).
 It keeps schema 3 and preserves existing conflicts for review. No installation
 on a maintained server, deployment or merge was part of this verification.

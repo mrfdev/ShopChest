@@ -1,9 +1,10 @@
 # Release Readiness and Documentation Freeze
 
-This repository contains the prepared documentation source for the next
-ShopChest rollout. Prepared documentation is not deployment approval: do not
-publish it as live behavior until the matching jar has passed the complete
-Storefront beta checklist and has been deliberately installed.
+**ShopChest 1.16.2 build 865** went live on 1MoreBlock on
+31 December 2026 (CET). The [restart and trade record](verification/shopchest-1162-865-live-2026-12-31.md)
+describes the checks performed. The [connected-client follow-up](../TODO.md#connected-client-follow-up)
+tracks the remaining coverage. Use the checklist below to review future
+releases. Installing a JAR and publishing the central site are separate steps.
 
 ## Sources of Truth
 
@@ -91,15 +92,18 @@ When a future maintenance window is approved:
    Inspect outstanding holds before moving between versions. Keep the existing settings
    and AFK Shrine Token template. Do not copy fixture settings or replace operator choices.
 3. Verify the SHA-256 of the frozen candidate against its dated release record.
-   Check the descriptor of every active JAR and inspect any pending Paper
-   updates. Move the old ShopChest JAR outside the plugin path and keep exactly
-   one top-level ShopChest JAR. Verify its digest after copying. Leave the
-   smoke-test plugins and private verification material on the development Mac.
-4. Start the server and complete the short production verification in
-   [Installation and Updates](installation.md).
+   Check existing plugin descriptors and pending updates. Use one
+   [update procedure](installation.md#update-procedure), either a direct
+   replacement while stopped or a single staged JAR for Paper to install.
+   Leave the smoke-test plugins and private verification material on the
+   development Mac.
+4. Start the server. Confirm one active ShopChest JAR with the tested
+   digest, the expected schema and no stale pending replacement. Where
+   installed, verify [BlueMap market refreshes](integrations.md#bluemap-market)
+   and [private Bolt trades](integrations.md#trading-through-a-private-bolt-lock).
 5. Verify search, own and `shopowner` profiles, the clickable Storefront
    Display, advertising status and one controlled trade in each direction.
-   Confirm the actual balances and items, the two new tables, history when
+   Confirm the actual balances and items, the trade journal, history when
    enabled and zero unresolved holds. Keep admissions closed on any mismatch.
 6. With separate publishing approval, publish the matching documentation only after the installed artifact passes
    those checks. From the central `1MB-Plugins-Docs` checkout, sync only the

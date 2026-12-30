@@ -1,9 +1,12 @@
 # ShopChest Modernization Backlog
 
-This backlog tracks planned work for the 1MoreBlock ShopChest fork. The current
-Paper 26.2 and 26.3 instances are preserved as rollback material. The maintained
-test target is the latest Paper 26.4.1 build on installed Oracle JDK 27, with
-Oracle JDK 25 compilation and Java 25 bytecode. See
+**Live release · 1.16.2 build 865 · 31 December 2026 (CET).**
+See the [production checks](docs/verification/shopchest-1162-865-live-2026-12-31.md)
+and [remaining client checks](#connected-client-follow-up).
+
+The only supported target is the latest Paper 26.4.1 build on installed
+Oracle JDK 27, with Oracle JDK 25 compilation and Java 25 bytecode.
+The stopped Paper 26.2 and 26.3 instances are archives. See
 the local verification records for [1.15.6](docs/verification/shopchest-1156-2026-12-28.md),
 [1.16.0](docs/verification/shopchest-1160-2026-12-29.md) and
 [1.16.1](docs/verification/shopchest-1161-2026-12-29.md). Resolve installed JDK paths on each
@@ -22,24 +25,19 @@ or intentionally shelved.
 
 ## Release roadmap
 
-- [x] Implement the complete [1.16.0 marketplace](#1160--find-products-and-buyers)
+- [x] Implement the [1.16.0 marketplace](#1160--find-products-and-buyers)
   and [1.16.1 owner and staff](#1161--owner-dashboard-and-staff-support)
-  checklists below on `codex/shopchest-1.15.6`. Keep the 1.15.6 build 831
-  checkpoint available. Verify each feature with local fixtures and test
-  upgrades and rollback on the latest Paper 26.4.1. Leave the branch
-  unmerged and the live server untouched. Connected-client checks are
-  tracked separately below for promotion.
-
+  features on `codex/shopchest-1.15.6`. Verify upgrades and rollback
+  with local fixtures and retain the 1.15.6 build 831 checkpoint.
 - [x] Install the frozen 1.16.1 build 856 on the local Paper 26.4.1
   build 91 server and start it for the owner playtest. Verify the
   loopback listener, whitelist, build number, database and market region.
-  Leave the branch unmerged and the live server untouched.
 - [x] Carry the build 857 marketplace and private Bolt trade fixes into
   [1.16.1 build 861](docs/verification/shopchest-1161-861-2026-12-30.md).
   Keep `codex/paper-26.4.1` and `codex/shopchest-1.15.6` available.
 - [x] Verify [1.16.2 build 863](docs/verification/shopchest-1162-863-2026-12-30.md)
   on the latest Paper 26.4.1 and record the server, API, upgrade and rollback
-  results. Keep the candidate separate until a connected playtest and approval.
+  results. Confirm the Bolt fix and schema 3 upgrade.
 - [x] Reproduce conflicting saved records and missed reminders after login.
   Verify [1.16.2 build 864](docs/verification/stock-reminders-864-2026-12-30.md)
   locally with a stocked double chest, an empty shop and an unloaded shop.
@@ -47,10 +45,12 @@ or intentionally shelved.
   [1.16.2 build 865](docs/verification/shop-creation-865-2026-12-30.md)
   before fees and on save for single chests and either half of a double.
   Preserve existing conflicts for [manual review](docs/troubleshooting.md#reviewing-two-shop-ids-on-one-container).
-- [ ] Complete the [1.16.2 playtest](docs/storefront-beta-test.md#private-stock-and-upgrade-playtest)
-  using a freshly staged local candidate. Carry forward the solo, multiplayer
-  and Floodgate checks from build 856. Keep the maintained instance stopped
-  until the owner requests staging. No merge or deployment is approved.
+- [x] Deploy build 865 and BlueMapAddons 0.3.7-038. Verify the running
+  artifacts, Bolt integration, schema 3 and repeated market refreshes.
+- [x] Resolve the confirmed duplicate offline after backup, history and
+  hold checks. Verify one surviving listing, a completed purchase and the
+  corresponding stock change on BlueMap. See the
+  [live record](docs/verification/shopchest-1162-865-live-2026-12-31.md).
 
 ### 1.15.6 · Guided creation and everyday use
 
@@ -64,8 +64,6 @@ or intentionally shelved.
   consistent across owner, staff, catalogue and trade checks.
 - [x] Validate staff edits before saving, preserve existing values on errors
   and distinguish live settings from reload and restart changes.
-- [ ] Finish the [connected-client checklist](docs/storefront-beta-test.md)
-  with Java and Floodgate/Bedrock players before promoting the local candidate.
 
 ### 1.16.0 · Find products and buyers
 
@@ -85,9 +83,6 @@ or intentionally shelved.
 - [x] Preserve marketplace boundaries, suspension, owner interleaving and
   stable pagination. Include direction and filters in the cache key and
   never load chunks or expose private locations during discovery.
-- [ ] Verify keyboard, controller and touch navigation with connected Java and
-  Floodgate players before promotion. The Paper fixtures cover inventory
-  actions and real item components with a synthetic client.
 
 ### 1.16.1 · Owner dashboard and staff support
 
@@ -109,14 +104,21 @@ or intentionally shelved.
 - [x] Add world, owner, product, state and age filters to the existing dry-run
   audit, using its bounded scans and immutable pages.
 
-### Before promotion
+### Connected-client follow-up
 
+- [ ] Finish the [private stock and upgrade playtest](docs/storefront-beta-test.md#private-stock-and-upgrade-playtest)
+  on a disposable server. Cover solo and multiplayer scenarios, private
+  storage, both trade directions, confirmations and duplicate attempts on
+  both halves. Keep the maintained instance stopped until requested.
+- [ ] Test guided creation, marketplace navigation and item details with
+  connected Java and Floodgate/Bedrock players using keyboard, controller
+  and touch. Record which client and input combinations were exercised.
 - [ ] Complete the [owner and staff client scenarios](docs/storefront-beta-test.md#owner-dashboard-and-staff-support)
   with real Java and Floodgate inputs. Verify tooltips, clicks, private
   responses, permissions and combined reminder delivery.
 - [x] Exercise the schema 3 upgrade and backup restore on a disposable
   [MySQL instance](docs/verification/shopchest-1161-2026-12-29.md#mysql-verification).
-  The deployment checklist still requires a backup of the installation itself.
+  Keep installation backups separate from these disposable fixtures.
 
 ### Later · Marketplace discovery
 
@@ -280,10 +282,9 @@ or intentionally shelved.
 
 ## Platform modernization
 
-- [x] Audit and simplify the supported platform matrix around Paper 26.2 and
-  newer releases.
+- [x] Limit new builds to the latest Paper 26.4.1 release.
   - The original audit verified Paper 26.2 build 84 stable and Java 25.
-  - Older Paper/Minecraft and Spigot are explicitly unsupported.
+  - Paper 26.3.x and earlier, and Spigot, are unsupported.
   - Newer Paper releases remain compatibility targets and must pass the
     platform contract, clean build, and test-server checks before deployment.
 - [x] Remove legacy Minecraft NMS modules and old-version code.

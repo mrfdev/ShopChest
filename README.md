@@ -14,10 +14,10 @@ Paper-first 1MoreBlock build.
 Player-facing documentation is published at
 <https://docs.1moreblock.com/player-guides/custom-server-plugins/shopchest/>.
 
-See the [changelog](CHANGELOG.md),
-[owner stock checks](docs/verification/stock-reminders-864-2026-12-30.md),
-[1.16.2 build 863 verification](docs/verification/shopchest-1162-863-2026-12-30.md),
-[1.16.1 verification](docs/verification/shopchest-1161-861-2026-12-30.md)
+**ShopChest 1.16.2 build 865 is live on 1MoreBlock.** It prevents a second
+shop from being created on a saved container, including either half of a
+double chest. It also includes the Bolt trading and stock reminder fixes.
+See the [changelog](CHANGELOG.md), [live verification](docs/verification/shopchest-1162-865-live-2026-12-31.md)
 and [release roadmap](TODO.md#release-roadmap).
 
 ## Compatibility
@@ -25,7 +25,7 @@ and [release roadmap](TODO.md#release-roadmap).
 | Component | Supported target |
 | --- | --- |
 | Minecraft / Paper | latest Paper 26.4.1 |
-| Server runtime | Oracle JDK 27, disposable local verification |
+| Server runtime | Oracle JDK 27 |
 | Plugin bytecode | Java 25 |
 | Build toolchain | Gradle wrapper with Oracle JDK 25 |
 | Automated tests | Oracle JDK 27 |
@@ -33,16 +33,15 @@ and [release roadmap](TODO.md#release-roadmap).
 | Optional price advisory | CMI |
 | Optional purchase protection | 1MB Library AutoSell; buyers must turn it off with `/autosell toggle` |
 | Plugin version | 1.16.2 |
-| Release status | Local release candidate |
+| Release status | Build 865 live on 1MoreBlock since 31 December 2026 (CET) |
 
 The build selects the newest official release in the 26.4.1 family and
 checks the API against that exact server. The plugin requires Java 25 bytecode.
 
-`1.16.2` is a local release candidate. Before rollout, complete the
-[client checks](docs/storefront-beta-test.md#private-stock-and-upgrade-playtest),
-obtain approval and prepare a verified backup. The
-[Bolt integration](docs/integrations.md#trading-through-a-private-bolt-lock)
-allows ordinary trades while stock stays private.
+The [Bolt integration](docs/integrations.md#trading-through-a-private-bolt-lock)
+lets customers trade while stock stays private. Installations that publish
+shops on BlueMap should also check the
+[schema 3 reader](docs/integrations.md#bluemap-market).
 
 The [build configuration](gradle.properties) fixes only `shopchestPaperVersion=26.4.1`.
 The JAR records the resolved build, channel, API and server SHA-256 for reproducible
@@ -59,6 +58,11 @@ tests, test-server startup, and focused shop testing pass.
 ### Shops and trading
 
 - Normal player shops and unlimited-stock admin shops
+- One shop per container. A saved shop blocks repeat creation even while
+  the chunk loads. Older [record conflicts](docs/troubleshooting.md#reviewing-two-shop-ids-on-one-container)
+  require individual review.
+- Combined restock reminders link to `/shops menu attention`. Owners can
+  refresh near their shops to check stock that was unavailable at login.
 - Reserved trades, checked Vault balance changes and exact inventory transfers.
   Interrupted or ambiguous trades stay held for [staff review](docs/release-readiness.md#trade-recovery).
 - Independent buy and sell prices; setting either price to `0` disables that
@@ -185,10 +189,12 @@ server stop and start.
 1. Stop the server.
 2. Back up the complete `plugins/ShopChest/` directory. For MySQL, also back up
    the configured ShopChest tables.
-3. Replace the old jar and keep exactly one ShopChest jar in `plugins/`.
+3. Use a single replacement JAR. Either replace the stopped plugin directly
+   or stage it in Paper's configured `plugins/update/` directory.
 4. Preserve `config.yml`, `hologram-format.yml`, language files,
    `advertising-currency.yml`, and database data.
-5. Start the server, watch the migration and enable messages, then test
+5. Start the server, verify a single active ShopChest JAR and check the
+   migration and enable messages. Then test
    `/shops info`, `/shops reload`, existing displays, shop creation, both trade
    directions, storefront profiles, search, advertising status, and queue
    cancellation.
@@ -572,9 +578,10 @@ deployable `1MB-ShopChest-...jar`. Test reports are available under
 Local `servers/`, Gradle output, logs, and test-server jars are ignored and must
 not be committed.
 
-See the [26.4.1 verification](docs/verification/paper-2641-2026-12-27.md)
-for the candidate artifact checksum, selected compiler/test JVMs, clean build,
-and exact-artifact Paper/AutoSell results. The
+See the [build 865 verification](docs/verification/shop-creation-865-2026-12-30.md)
+for the artifact checksum, compiler and test JVMs, clean build, and
+Paper/AutoSell results. The [26.4.1 migration record](docs/verification/paper-2641-2026-12-27.md)
+documents the earlier platform upgrade. The
 [Oracle toolchain verification](docs/verification/oracle-toolchains-2026-10-25.md)
 records the earlier toolchain migration and override probes. The
 [Paper, CMI and Java compatibility record](docs/verification/paper-cmi-java-2026-10-20.md)
