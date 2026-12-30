@@ -378,9 +378,13 @@ Each optional protection hook has an explicit startup setting:
 - `enable-areashop-integration`
 
 Integrations and custom flags are registered during startup, so restart after
-changing these values or the installed plugin set. Marketplace-scoped public
-discovery additionally requires the WorldGuard hook to be active and the
-configured region to exist.
+changing these values or the installed plugin set.
+
+From build 857, `enable-worldguard-integration: false` keeps the protection
+hook off while allowing read-only marketplace checks. Both `MARKETPLACE`
+discovery and the website export require a running WorldGuard plugin, a loaded
+marketplace world and the named region in that world. The export keeps the
+previous files if it cannot verify the region.
 
 `worldguard-default-flag-values.create-shop`,
 `worldguard-default-flag-values.use-shop`, and

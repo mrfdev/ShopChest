@@ -277,7 +277,10 @@ resolution instead of silently duplicating or substituting tokens.
 `/shops admin export marketplace` writes
 `plugins/ShopChest/exports/marketplace/marketplace-snapshot.json` and
 `marketplace-snapshot.csv` atomically. The export is marketplace-only even when
-in-game discovery is configured as `GLOBAL`. It contains an explicit date
+in-game discovery is configured as `GLOBAL`. From build 857, it can read the
+configured WorldGuard region with `enable-worldguard-integration: false`.
+If the region cannot be verified, the command keeps both previous files.
+The snapshot contains an explicit date
 banner and a small player-safe allowlist, but no UUIDs, shop IDs, exact
 coordinates, balances, or inventory data. See
 [Marketplace Snapshot Export](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/marketplace-snapshot/) before publication.

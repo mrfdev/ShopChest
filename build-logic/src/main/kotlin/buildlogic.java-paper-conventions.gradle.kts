@@ -10,9 +10,4 @@ repositories {
     }
 }
 
-dependencies {
-    val paperApiVersion = providers.gradleProperty("shopchestPaperApiVersion").get()
-    compileOnly("io.papermc.paper:paper-api:$paperApiVersion") {
-        version { strictly(paperApiVersion) }
-    }
-}
+// The plugin selects the same resolved official API for compile and test scopes.

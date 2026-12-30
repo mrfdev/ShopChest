@@ -2,6 +2,20 @@
 
 ## 1.16.1-SNAPSHOT · Owner dashboard and staff support · local candidate
 
+### Build 860
+
+- Restore customer trades at vendor-owned private Bolt 1.2.37 locks. Keep
+  inventory access blocked and recheck the original lock before settlement.
+  Conflicting decisions cancel the click.
+- Preserve the build 857 marketplace boundary even with the WorldGuard
+  protection switch off. Keep the existing export if the region is missing.
+- Render item names for wrappers that supply a material without a Paper
+  translation delegate. Preserve custom names and stack-specific translations.
+- Build and verify against the latest Paper 26.4.1 release. Record the
+  server digest and exact API used for each candidate.
+
+### Dashboard and support
+
 - Check active shops, complete bundles, restock needs, full containers,
   earnings, spending and the best-selling item. Open one shop's history.
 - Combine low-stock reminders, explain missing discovery results and make
@@ -43,8 +57,8 @@
 
 ### Compatibility
 
-- Target the reviewed 1MB-Library baseline, Paper 26.4.1 build 91 BETA.
-  Use the same JAR for compatibility checks on build 90 BETA.
+- The original candidate targeted the December 2026 Library baseline.
+  Current builds follow the latest Paper 26.4.1 release.
 - Combine the 26.3 menu, private chat input, advertising, copper chest,
   display and AutoSell work with the independent integration fixes from
   build 817 and the authored tooltip layout from build 820.

@@ -1,4 +1,5 @@
-"""Only explicitly reviewed Paper runtimes may be launched by the smoke suite."""
+"""A disposable server must match the candidate artifact exactly."""
+from contextlib import closing
 import importlib.util
 import json
 import sqlite3
@@ -14,7 +15,6 @@ root = Path(__file__).resolve().parents[2]
 
 class RuntimeMatrixTest(unittest.TestCase):
     def setUp(self):
-        self.targets = json.loads((root / "gradle/paper-targets.json").read_text())
         self.props = dict(line.split("=", 1) for line in (root / "gradle.properties").read_text().splitlines()
                           if "=" in line and not line.startswith("#"))
 
@@ -54,7 +54,7 @@ class RuntimeMatrixTest(unittest.TestCase):
             smoke.verify_failure_log('missing-economy', [economy.replace('ShopChest', 'OtherPlugin')])
 
     def test_featured_rows_can_only_be_seeded_once_for_synthetic_shops(self):
-        with sqlite3.connect(':memory:') as db:
+        with closing(sqlite3.connect(':memory:')) as db:
             db.executescript('CREATE TABLE shopchest_shops(id,vendor,world);'
                              'CREATE TABLE shopchest_storefront_featured(owner_uuid,position,shop_id);'
                              'INSERT INTO shopchest_shops VALUES(1,"a","other"),(2,"b","stable-fixture");')
@@ -67,24 +67,30 @@ class RuntimeMatrixTest(unittest.TestCase):
             self.assertEqual([("a", 0, 1), ("b", 0, 2)],
                              db.execute('SELECT * FROM shopchest_storefront_featured ORDER BY shop_id').fetchall())
 
+    def metadata(self, build):
+        return {"paper-target": "26.4.1", "paper-build": str(build), "paper-channel": "BETA",
+                "paper-api-version": f"26.4.1.build.{build}-beta", "paper-sha256": "a" * 64,
+                "build": self.props["shopchestBuild"], "version": self.props["shopchestVersion"]}
+
     def test_exact_runtime_hash_and_build(self):
-        for target in ("compatibility", "library"):
-            row = self.targets[target]
-            self.assertEqual(row, smoke.runtime_target(self.props, self.targets, row["sha256"]))
-            smoke.verify_boot("Loading Paper 26.4.1-" + str(row["build"]) + "-main@abcdef0", row)
+        for build, channel in ((94, "BETA"), (95, "BETA"), (120, "STABLE")):
+            metadata = self.metadata(build)
+            api = f"26.4.1.build.{build}-{channel.lower()}"
+            metadata.update({"paper-channel": channel, "paper-api-version": api})
+            row = smoke.runtime_target(self.props, metadata, "a" * 64)
+            self.assertEqual(build, row["build"])
+            boot = f"Loading Paper 26.4.1-{build}-main@abcdef0 (Implementing API version {api})"
+            smoke.verify_boot(boot, row)
             with self.assertRaises(AssertionError):
-                smoke.verify_boot("Loading Paper 26.4.1-9-main@abcdef0", row)
+                smoke.verify_boot(boot.replace(f"-{build}-", "-9-"), row)
+            with self.assertRaises(AssertionError):
+                smoke.verify_boot(boot.replace(api, "26.4.1.build.1-alpha"), row)
 
-    def test_unapproved_or_ambiguous_runtime(self):
-        for sha in ("a" * 64, self.targets["reviewedOnly"]["sha256"]):
-            with self.assertRaises(AssertionError):
-                smoke.runtime_target(self.props, self.targets, sha)
-        self.targets["compatibility"] = self.targets["library"].copy()
+    def test_rejects_mismatched_runtime_and_release_metadata(self):
+        for key in self.metadata(95):
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                smoke.runtime_target(self.props, self.metadata(95) | {key: "stale"}, "a" * 64)
         with self.assertRaises(AssertionError):
-            smoke.runtime_target(self.props, self.targets, self.targets["library"]["sha256"])
-
-    def test_stale_compiler_pin(self):
-        for key in ("Version", "Build", "Channel", "ApiVersion", "Sha256"):
-            props = self.props | {"shopchestPaper" + key: "stale"}
-            with self.assertRaises(AssertionError):
-                smoke.runtime_target(props, self.targets, self.targets["library"]["sha256"])
+            smoke.runtime_target(self.props, self.metadata(95), "b" * 64)
+        with self.assertRaises(AssertionError):
+            smoke.runtime_target(self.props | {"shopchestPaperVersion": "26.3"}, self.metadata(95), "a" * 64)

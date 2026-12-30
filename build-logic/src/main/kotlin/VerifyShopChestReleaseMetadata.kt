@@ -89,10 +89,6 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
 
     @get:InputFile
     @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val paperConventionFile: RegularFileProperty
-
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val pluginBuildFile: RegularFileProperty
 
     @get:InputFile
@@ -132,7 +128,6 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
         val targetBuild = paperBuild.get()
         val channel = paperChannel.get()
         val apiVersion = paperApiVersion.get()
-        val channelLabel = channel.lowercase()
         val runtimeTarget = runtimeJavaVersion.get()
         val readme = readmeFile.get().asFile
         val todo = todoFile.get().asFile
@@ -143,8 +138,8 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
         val readiness = releaseReadinessFile.get().asFile
         val troubleshooting = troubleshootingFile.get().asFile
 
-        requireThat(paperTarget == "26.4.1" && channel == "BETA") {
-            "Use the reviewed Paper 26.4.1 BETA target."
+        requireThat(paperTarget == "26.4.1" && targetBuild > 0 && channel in setOf("ALPHA", "BETA", "STABLE", "RECOMMENDED")) {
+            "Resolve the newest official Paper 26.4.1 build first."
         }
         requireThat(apiVersion == "$paperTarget.build.$targetBuild-${channel.lowercase()}") {
             "Paper API $apiVersion does not match $paperTarget build $targetBuild $channel."
@@ -156,28 +151,28 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
         requireJdk(compilerJdkVersion.get(), javaTarget, "Java compiler")
         requireJdk(testJdkVersion.get(), runtimeTarget, "Test JVM")
         requireThat(paperSha256.get().matches(Regex("[0-9a-f]{64}"))) {
-            "Paper server must have a pinned SHA-256 from official Fill metadata."
+            "Expected the SHA-256 from official Fill metadata."
         }
 
-        requireText(readme, "Paper $paperTarget build $targetBuild $channelLabel")
+        requireText(readme, "latest Paper $paperTarget")
         requireText(readme, "| Plugin version | $version |")
         requireText(
             readme,
             "1MB-ShopChest-v$version-<build>-j$javaTarget-$paperTarget.jar")
-        requireText(installation, "Paper $paperTarget build $targetBuild $channelLabel")
+        requireText(installation, "latest Paper $paperTarget")
         requireText(
             installation,
             "1MB-ShopChest-v$version-<build>-j$javaTarget-$paperTarget.jar")
         requireText(
             docsManifest,
-            "paper_target: \"$paperTarget build $targetBuild $channelLabel\"")
-        requireText(todo, "Paper $paperTarget build $targetBuild $channelLabel")
-        requireText(readme, "`$apiVersion`")
-        requireText(installation, "io.papermc.paper:paper-api:$apiVersion")
-        requireText(agentInstructions, "Paper $paperTarget build $targetBuild $channel")
+            "paper_target: \"$paperTarget\"")
+        requireText(todo, "latest Paper $paperTarget")
+        requireText(readme, "shopchestPaperVersion=$paperTarget")
+        requireText(installation, "io.papermc.paper:paper-api:")
+        requireText(agentInstructions, "latest Paper $paperTarget")
         requireText(agentInstructions, "Increment shopchestBuild before every new plugin compile.")
-        requireText(serverGuide, "Paper $paperTarget build $targetBuild $channel")
-        requireText(readiness, "disposable Paper $paperTarget build $targetBuild $channel test server")
+        requireText(serverGuide, "latest Paper $paperTarget")
+        requireText(readiness, "disposable Paper $paperTarget test server")
         requireText(readme, "| Server runtime | Oracle JDK $runtimeTarget")
         requireText(readme, "| Build toolchain | Gradle wrapper with Oracle JDK $javaTarget |")
         requireText(readme, "| Automated tests | Oracle JDK $runtimeTarget |")
@@ -186,7 +181,7 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
         requireText(agentInstructions, "Compile plugin and test sources with Oracle JDK $javaTarget")
         requireText(agentInstructions, "Run all automated tests with Oracle JDK $runtimeTarget")
         requireText(serverGuide, "Oracle JDK $runtimeTarget")
-        requireText(todo, "disposable Paper $paperTarget build $targetBuild $channel server on Java $runtimeTarget")
+        requireText(todo, "disposable Paper $paperTarget server on Java $runtimeTarget")
         requireText(readiness, "Gradle and compilation use Oracle JDK $javaTarget")
         requireText(readiness, "candidate jar on Oracle JDK $runtimeTarget")
         requireText(troubleshooting, "test runtime is Oracle JDK $runtimeTarget.")
@@ -194,8 +189,8 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
             requireText(file, "./gradlew clean build :plugin:paperSmokeJars --no-build-cache")
         }
         requireText(
-            paperConventionFile.get().asFile,
-            "shopchestPaperApiVersion")
+            pluginBuildFile.get().asFile,
+            "compileOnly(\"io.papermc.paper:paper-api:\$compiledPaperApiVersion\")")
         requireText(
             pluginBuildFile.get().asFile,
             "testImplementation(\"io.papermc.paper:paper-api:\$compiledPaperApiVersion\")")
@@ -240,8 +235,13 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
             val config = paperScriptConfigFile.get().asFile
             val state = paperScriptStateFile.get().asFile
             val launcher = serverLauncherFile.get().asFile
-            requireText(config, "\"default_channel\": \"$channel\"")
-            requireText(config, "\"check_latest_channel_only\": \"$channel\"")
+            // A stopped playtest server can have an earlier build of the same family.
+            // Verify its own staging policy independently of the disposable release.
+            val stagedChannel = Regex("\\\"staged_channel\\\": \\\"([A-Z]+)\\\"")
+                .find(state.readText())?.groupValues?.get(1)
+            requireThat(stagedChannel in setOf("ALPHA", "BETA", "STABLE", "RECOMMENDED")) { "Unknown staged Paper channel" }
+            requireText(config, "\"default_channel\": \"$stagedChannel\"")
+            requireText(config, "\"check_latest_channel_only\": \"$stagedChannel\"")
             requireText(config, "\"allow_same_version_build_upgrade\": true")
             requireText(config, "\"keep_server_jars\": 2")
             requireText(config, "\"reconcile_server_jars_after_stage\": true")
@@ -250,9 +250,10 @@ abstract class VerifyShopChestReleaseMetadata : DefaultTask() {
             }
             // Staging a verified update must not claim the maintained server was started.
             requireText(state, "\"staged_version\": \"$paperTarget\"")
-            requireText(state, "\"staged_build\": $targetBuild")
-            requireText(state, "\"staged_channel\": \"$channel\"")
-            requireText(state, "\"staged_sha256\": \"${paperSha256.get()}\"")
+            requireThat(Regex("\\\"staged_build\\\": [1-9][0-9]*").containsMatchIn(state.readText()) &&
+                Regex("\\\"staged_sha256\\\": \\\"[a-f0-9]{64}\\\"").containsMatchIn(state.readText())) {
+                "Missing the maintained server's own staging record"
+            }
             listOf("jdk-25.0.4.jdk", "jdk-26.0.2.jdk", "jdk-25.0.4.1.jdk", "jdk-27.jdk").forEach { stale ->
                 requireThat(!launcher.readText().contains(stale)) {
                     "Maintained server launcher still contains removed JDK path: $stale"

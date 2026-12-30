@@ -62,6 +62,9 @@ After `/shops create`, the player must click a supported container within 15 sec
 - The player has available shop slots and enough money for the creation fee.
 - Every block occupied by the container has air directly above it and is not already a shop.
 - A protection integration did not deny the location.
+- If Bolt reports a magical spell, check the [private stock requirements](integrations.md#trading-through-a-private-bolt-lock).
+  Check both halves, the vendor UUID, any pending lock command and the
+  ShopChest startup message for Bolt 1.2.37. Keep the lock in place.
 
 Start with `/shops debug` and copy its support report. This snapshot does
 not require verbose logging and excludes credentials, filesystem paths, player
@@ -314,6 +317,13 @@ Players should use `/shops search` for a fresher in-game check.
 
 Staff can generate a new review pair with
 `/shops admin export marketplace`. The command does not publish anything.
+If you see `Cannot verify /warp shops`, check that WorldGuard is running,
+`storefront-discovery.marketplace-world` is loaded and
+`storefront-discovery.marketplace-region` names a region in that world.
+From build 857, you can leave `enable-worldguard-integration: false`.
+The previous files stay in place after a failed lookup. Confirm that the
+capture time changed after retrying.
+
 Review both files in `plugins/ShopChest/exports/marketplace/`, then replace the JSON and CSV
 sources together and run the docs validation/build. See
 [Marketplace Snapshot Export](https://docs.1moreblock.com/staff-reference/custom-server-plugins/shopchest/marketplace-snapshot/) for the full public-data

@@ -9,11 +9,10 @@ Storefront beta checklist and has been deliberately installed.
 
 Use these files when implementation and prose disagree:
 
-1. `gradle.properties` defines the plugin version, build number, Java target,
-   test/runtime Java major, Paper version, Paper build, configured channel,
-   exact Paper API coordinate and the Fill server SHA-256.
-   `gradle/paper-targets.json` records the required compatibility runtime
-   and any later BETA reviewed for upstream changes only.
+1. `gradle.properties` defines the plugin version, build number, Java targets
+   and supported Paper family. The latest Paper 26.4.1 build is resolved during
+   the build. `shopchest-build.properties` in the finished JAR records the
+   actual Paper build, channel, API and server SHA-256.
 2. `plugin/src/main/resources/config.yml` defines every shipped configuration
    key and default.
 3. `plugin/src/main/resources/plugin.yml` defines declared permissions and
@@ -26,7 +25,7 @@ Use these files when implementation and prose disagree:
    snapshot. They are data artifacts, not current-stock documentation.
 
 For a documentation-only review, run
-`./gradlew :plugin:verifyDocumentation :plugin:verifyReleaseMetadata --no-build-cache`.
+`./gradlew --offline :plugin:verifyDocumentation :plugin:verifyReleaseMetadata --no-build-cache`.
 These tasks do not compile the plugin or consume a build number. They enforce
 release metadata and documented server runtimes,
 complete configuration-key coverage, declared-permission coverage, the canonical
@@ -42,9 +41,7 @@ and dated evidence.
 Begin every new implementation or build task with
 `python3 scripts/verification/check-paper-stable.py`. Use the
 [26.4.1 freshness workflow](build.md#paper-freshness-preflight).
-It requires a reviewed Library pin and an explicit compatibility runtime.
-Resolve exit 1 failures and review exit 2 updates before compiling.
-Review any family or channel change separately. The network check reads
+Resolve any metadata or digest failure before compiling. Never widen the family. The network check reads
 official PaperMC metadata and gives no authorization to access a live server.
 
 Complete these steps on one fixed commit:
@@ -65,12 +62,12 @@ Complete these steps on one fixed commit:
    major version. Record actual paths and updates using [the build guide](build.md).
 4. Record the commit, complete artifact filename, and SHA-256 checksum in the
    release record. Do not rebuild after recording the checksum.
-5. Start a disposable Paper 26.4.1 build 91 BETA test server with exactly the
+5. Start a disposable Paper 26.4.1 test server with exactly the
    candidate jar on Oracle JDK 27 and the intended live dependencies. Follow the
    [isolated verification instructions](build.md#disposable-paper-integration-tests)
    using only the runner command with the already-frozen artifact; do not repeat
    its build commands after recording the checksum. Stop the server cleanly
-   after the final checks. Repeat with the identical artifact on Paper 26.4.1 build 90 BETA.
+   after the final checks. Verify the runtime digest against the candidate.
 6. Confirm that `/shops profile ` suggests profile actions and `shopowner`, and
    that player names appear only after `/shops profile shopowner `.
 7. Confirm the selected `storefront-discovery.location-scope`. Test the actual

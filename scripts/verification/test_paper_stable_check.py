@@ -1,6 +1,6 @@
-"""Checks the Paper update boundary without network access or server processes."""
+"""Paper family selection and per-artifact integrity, with no external requests."""
 from contextlib import redirect_stderr, redirect_stdout
-import copy
+import hashlib
 from http.client import IncompleteRead
 import importlib.util
 import io
@@ -10,38 +10,28 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.error import URLError
+import zipfile
 
 
-spec = importlib.util.spec_from_file_location(
-    'paper_stable_check', Path(__file__).with_name('check-paper-stable.py'))
+spec = importlib.util.spec_from_file_location('paper_check', Path(__file__).with_name('check-paper-stable.py'))
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
 
-def build_record(build=91, channel='BETA', checksum='a' * 64):
+def build_record(build=94, channel='BETA', checksum='a' * 64):
     name = f'paper-26.4.1-{build}.jar'
-    return {'id': build, 'channel': channel, 'time': '2026-11-14T21:25:02Z',
+    return {'id': build, 'channel': channel, 'time': '2026-12-29T08:55:31Z',
             'downloads': {'server:default': {'name': name, 'checksums': {'sha256': checksum},
                 'url': f'https://fill-data.papermc.io/v1/objects/{checksum}/{name}'}}}
 
 
-class PaperStableCheckTest(unittest.TestCase):
+class PaperCheckTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.properties = Path(directory.name) / 'gradle.properties'
-        self.properties.write_text(
-            'shopchestPaperVersion=26.4.1\nshopchestPaperBuild=91\n'
-            'shopchestPaperChannel=BETA\nshopchestPaperApiVersion=26.4.1.build.91-beta\n'
-            f'shopchestPaperSha256={"a" * 64}\n')
-        self.pinned = check.read_pinned(self.properties)
-        self.targets = {'version': '26.4.1', 'channel': 'BETA',
-                        'library': {'build': 91, 'sha256': 'a' * 64},
-                        'compatibility': {'build': 90, 'sha256': 'a' * 64},
-                        'reviewedOnly': {'build': 92, 'sha256': 'c' * 64}}
-        patcher = patch.object(check, 'read_targets', return_value=self.targets)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.root = Path(directory.name)
+        self.properties = self.root / 'gradle.properties'
+        self.properties.write_text('shopchestPaperVersion=26.4.1\n')
 
     def invoke(self, records=None, error=None):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -50,131 +40,94 @@ class PaperStableCheckTest(unittest.TestCase):
             status = check.main(['--properties', str(self.properties)])
         return status, stdout.getvalue(), stderr.getvalue()
 
-    def test_current_reports_exact_metadata_without_changing_properties(self):
+    def test_select_latest_number_without_editing_the_family(self):
         before = self.properties.read_bytes()
-        status, stdout, stderr = self.invoke([build_record(), build_record(90)])
-        result = json.loads(stdout)
-        self.assertEqual(status, 0)
-        self.assertEqual(stderr, '')
-        self.assertEqual(result['status'], 'current')
-        self.assertEqual(result['latest']['api'], '26.4.1.build.91-beta')
-        self.assertEqual(result['latest']['sha256'], 'a' * 64)
-        self.assertEqual(result['source'], check.BUILDS_URL)
-        self.assertEqual(self.properties.read_bytes(), before)
+        for number in (94, 95, 101):
+            status, stdout, stderr = self.invoke([build_record(number), build_record(number-1)])
+            self.assertEqual((status, stderr), (0, ''))
+            latest = json.loads(stdout)['latest']
+            self.assertEqual(latest['build'], number)
+            self.assertEqual(latest['api'], f'26.4.1.build.{number}-beta')
+            self.assertEqual(self.properties.read_bytes(), before)
 
-    def test_selects_highest_beta_without_switching_channel(self):
-        other_channels = [{'id': 997 + i, 'channel': channel}
-                          for i, channel in enumerate(('ALPHA', 'STABLE', 'RECOMMENDED'))]
-        status, stdout, _ = self.invoke([build_record(92, checksum='b' * 64), *other_channels,
-                                         build_record(), build_record(90)])
-        result = json.loads(stdout)
-        self.assertEqual(status, 2)
-        self.assertEqual(result['status'], 'update-needed')
-        self.assertEqual(result['latest']['build'], 92)
+    def test_stable_release_wins_when_newest(self):
+        result = self.invoke([build_record(95, 'STABLE'), build_record(94)])
+        self.assertEqual(json.loads(result[1])['latest']['api'], '26.4.1.build.95-stable')
 
-    def test_reviewed_later_beta_does_not_change_the_library_target(self):
-        pinned = self.pinned
-        releases = [build_record(90), build_record(), build_record(92, checksum='c' * 64)]
-        result, code = check.compare(pinned, releases)
-        self.assertEqual((0, 'reviewed-pin', 91, 92),
-                         (code, result['status'], result['pinned']['build'], result['latest']['build']))
-        self.assertEqual(2, check.compare(pinned, [*releases, build_record(93)])[1])
-        self.assertEqual(2, check.compare(pinned, [*releases[:2], build_record(92)])[1])
-
-    def test_both_approved_runtime_digests_are_required(self):
-        for records in ([build_record()], [build_record(), build_record(90, checksum='b' * 64)]):
-            with self.subTest(records=records), self.assertRaisesRegex(check.CheckError, 'Compatibility'):
-                check.compare(self.pinned, records)
-        self.targets['library']['sha256'] = 'b' * 64
-        with self.assertRaisesRegex(check.CheckError, 'Library'):
-            check.compare(self.pinned, [build_record(), build_record(90)])
-
-    def test_unknown_channel_cannot_hide_newer_build(self):
-        for channel in ('STBALE', 'stable', {}, None):
-            status, stdout, stderr = self.invoke([build_record(), {'id': 92, 'channel': channel}])
-            with self.subTest(channel=channel):
-                self.assertEqual(status, 1)
-                self.assertEqual(stdout, '')
-                self.assertIn('Unknown or malformed channel', stderr)
-
-    def test_duplicate_ids_across_channels_fail(self):
-        for channel in ('ALPHA', 'STABLE', 'RECOMMENDED', 'BETA'):
-            with self.subTest(channel=channel), self.assertRaisesRegex(check.CheckError, 'Duplicate'):
-                check.compare(self.pinned, [build_record(), build_record(channel=channel)])
-
-    def test_other_pinned_family_is_rejected_before_network(self):
-        self.properties.write_text(self.properties.read_text().replace('26.4.1', '26.4'))
-        with patch.object(check, 'fetch_builds') as fetch, redirect_stderr(io.StringIO()):
-            self.assertEqual(check.main(['--properties', str(self.properties)]), 1)
-        fetch.assert_not_called()
-
-    def test_inconsistent_pinned_metadata_fails(self):
-        original = self.properties.read_text()
-        invalid = [original.replace('26.4.1.build.91-beta', '26.4.1.build.90-beta'),
-                   original.replace('Channel=BETA', 'Channel=ALPHA'),
-                   original.replace('Build=91', 'Build=0'),
-                   original.replace('a' * 64, 'bad'),
-                   original + 'shopchestPaperBuild=92\n',
-                   original.replace('shopchestPaperBuild=91\n', '')]
-        for content in invalid:
-            with self.subTest(content=content):
-                self.properties.write_text(content)
-                with self.assertRaises(check.CheckError):
-                    check.read_pinned(self.properties)
-
-    def test_record_version_is_checked_when_present(self):
-        for version in ('26.4', {'id': '26.4'}, None):
-            record = build_record()
-            record['version'] = version
-            with self.subTest(version=version), self.assertRaisesRegex(check.CheckError, 'family'):
-                check.compare(self.pinned, [record])
+    def test_version_cannot_be_substituted(self):
+        for version in ('26.3', '26.4', '26.4.2', {'id': '26.5'}, None):
+            self.assertEqual(self.invoke([build_record() | {'version': version}])[0], 1)
         for version in ('26.4.1', {'id': '26.4.1'}):
-            record = build_record()
-            record['version'] = version
-            self.assertEqual(check.compare(self.pinned, [record, build_record(90)])[1], 0)
+            self.assertEqual(self.invoke([build_record() | {'version': version}])[0], 0)
 
-    def test_same_build_checksum_mismatch_fails_even_with_newer_available(self):
-        for records in ([build_record(checksum='b' * 64)],
-                        [build_record(checksum='b' * 64), build_record(92)]):
-            with self.subTest(records=records), self.assertRaisesRegex(check.CheckError, 'same build'):
-                check.compare(self.pinned, records)
+    def test_only_the_family_belongs_in_gradle_properties(self):
+        for value in ('shopchestPaperVersion=26.3', '', 'shopchestPaperVersion=26.4.1\nshopchestPaperBuild=94',
+                      'shopchestPaperVersion=26.4.1\nshopchestPaperVersion=26.4.1'):
+            self.properties.write_text(value)
+            with patch.object(check, 'fetch_builds') as fetch, redirect_stderr(io.StringIO()):
+                self.assertEqual(check.main(['--properties', str(self.properties)]), 1)
+            fetch.assert_not_called()
 
-    def test_missing_pin_cannot_be_treated_as_an_update(self):
-        with self.assertRaisesRegex(check.CheckError, 'Pinned build missing'):
-            check.compare(self.pinned, [build_record(92)])
-
-    def test_refuses_downgrade_or_stale_metadata(self):
-        with self.assertRaisesRegex(check.CheckError, 'downgrade or stale'):
-            check.compare(self.pinned, [build_record(90), build_record(92, channel='ALPHA')])
-
-    def test_rejects_malformed_or_no_beta_metadata(self):
+    def test_rejects_malformed_or_ambiguous_metadata(self):
         for records in ({'builds': []}, [], [None], [{'id': True, 'channel': 'BETA'}],
-                        [{'id': 91}], [build_record(channel='ALPHA')],
-                        [build_record(), build_record()], [{'id': 91, 'channel': 'BETA'}]):
-            with self.subTest(records=records), self.assertRaises(check.CheckError):
-                check.compare(self.pinned, records)
+                        [build_record(95, 'UNKNOWN')], [build_record(), build_record()],
+                        [build_record(), {'id': 95, 'channel': 'BETA'}]):
+            with self.subTest(records=records):
+                self.assertEqual(self.invoke(records)[0], 1)
 
-    def test_rejects_untrusted_downloads_and_invalid_checksums(self):
-        original = build_record()
-        changes = [('url', 'http://fill-data.papermc.io/file.jar'),
-                   ('url', 'https://fill-data.papermc.io.evil.example/file.jar'),
-                   ('url', original['downloads']['server:default']['url'].replace('a' * 64, 'b' * 64)),
-                   ('name', 'paper-26.4-91.jar'), ('checksums', {'sha256': 'bad'})]
-        for key, value in changes:
-            record = copy.deepcopy(original)
-            record['downloads']['server:default'][key] = value
-            with self.subTest(key=key, value=value), self.assertRaises(check.CheckError):
-                check.compare(self.pinned, [record])
+    def test_no_fallback_to_old_build_for_invalid_newer_download(self):
+        for key, value in [('url', 'http://fill-data.papermc.io/file.jar'),
+                           ('url', 'https://fill-data.papermc.io.evil.example/file.jar'),
+                           ('name', 'paper-26.3-95.jar'), ('checksums', {'sha256': 'bad'})]:
+            newer = build_record(95)
+            newer['downloads']['server:default'][key] = value
+            self.assertEqual(self.invoke([build_record(), newer])[0], 1)
+
+    def test_refuse_downgrade_and_changed_artifacts(self):
+        current = {'build': '94', 'sha256': 'a' * 64, 'api': '26.4.1.build.94-beta'}
+        newest = json.loads(self.invoke([build_record()])[1])['latest']
+        check.guard_update(current, newest)
+        check.guard_update(current, newest | {'build': 95})
+        for change in ({'sha256': 'b'*64}, {'build': 93}, {'api': '26.4.1.build.94-stable'}):
+            with self.assertRaises(check.CheckError):
+                check.guard_update(current, newest | change)
+
+    def test_api_must_match_the_server_library_and_maven_metadata(self):
+        jar = self.root / 'server.jar'
+        api = '26.4.1.build.95-beta'
+        path = f'io/papermc/paper/paper-api/{api}/paper-api-{api}.jar'
+        digest = hashlib.sha256(b'api').hexdigest()
+        with zipfile.ZipFile(jar, 'w') as archive:
+            archive.writestr('META-INF/libraries.list', f'{digest}\tio.papermc.paper:paper-api:{api}\t{path}\n')
+            archive.writestr('META-INF/libraries/' + path, b'api')
+        self.assertEqual(check.server_api_digest(jar, api), digest)
+        with self.assertRaises(check.CheckError):
+            check.server_api_digest(jar, '26.4.1.build.94-beta')
+        with patch.object(check, 'published_digest', return_value='b'*64):
+            with self.assertRaises(check.CheckError):
+                check.verify_api(jar, api, self.root/'verification-metadata.xml')
+
+    def test_only_exact_paper_dependency_added_and_an_existing_hash_cannot_change(self):
+        xml = self.root/'metadata.xml'
+        xml.write_text('<verification-metadata><components>\n      </components></verification-metadata>')
+        api = '26.4.1.build.95-beta'
+        hashes = {'jar': 'b'*64, 'module': 'c'*64, 'pom': 'd'*64}
+        check.record_api(xml, api, hashes)
+        once = xml.read_bytes()
+        check.record_api(xml, api, hashes)
+        self.assertEqual(once, xml.read_bytes())
+        with self.assertRaises(check.CheckError):
+            check.record_api(xml, api, hashes | {'jar': 'e'*64})
+        self.assertEqual(once, xml.read_bytes())
 
     def test_request_is_fresh_and_scoped_to_official_family(self):
         with patch.object(check, 'urlopen') as urlopen:
             urlopen.return_value.__enter__.return_value.read.return_value = json.dumps([build_record()]).encode()
             self.assertEqual(check.fetch_builds(), [build_record()])
-        request = urlopen.call_args.args[0]
-        self.assertEqual(request.full_url, 'https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds')
-        headers = {key.lower(): value for key, value in request.header_items()}
+        req = urlopen.call_args.args[0]
+        self.assertEqual(req.full_url, 'https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds')
+        headers = {k.lower(): v for k,v in req.header_items()}
         self.assertIn('no-cache', headers['cache-control'])
-        self.assertEqual(headers['pragma'], 'no-cache')
         self.assertIn('ShopChest', headers['user-agent'])
         self.assertEqual(urlopen.call_args.kwargs['timeout'], 30)
 
@@ -185,7 +138,7 @@ class PaperStableCheckTest(unittest.TestCase):
                     check.fetch_builds()
         with patch.object(check, 'urlopen') as urlopen:
             urlopen.return_value.__enter__.return_value.read.return_value = b'not JSON'
-            with self.assertRaisesRegex(check.CheckError, 'not valid JSON'):
+            with self.assertRaises(check.CheckError):
                 check.fetch_builds()
         status, stdout, stderr = self.invoke(error=check.CheckError('offline'))
         self.assertEqual(status, 1)

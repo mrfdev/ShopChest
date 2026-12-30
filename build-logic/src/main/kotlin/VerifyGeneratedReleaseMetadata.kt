@@ -37,6 +37,9 @@ abstract class VerifyGeneratedReleaseMetadata : DefaultTask() {
     @get:Input
     abstract val paperApiVersion: Property<String>
 
+    @get:Input
+    abstract val paperSha256: Property<String>
+
     @get:InputFile
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val generatedMetadataFile: RegularFileProperty
@@ -61,6 +64,7 @@ abstract class VerifyGeneratedReleaseMetadata : DefaultTask() {
             "paper-build" to paperBuild.get(),
             "paper-channel" to paperChannel.get(),
             "paper-api-version" to paperApiVersion.get(),
+            "paper-sha256" to paperSha256.get(),
         )
         expected.forEach { (key, value) ->
             if (metadata.getProperty(key) != value) {

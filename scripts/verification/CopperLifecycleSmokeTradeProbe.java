@@ -55,6 +55,7 @@ public final class CopperLifecycleSmokeTradeProbe {
 
     private JavaPlugin fixture;
     private ShopInteractListener handler;
+    private CopperLifecycleSmokeBolt bolt;
     private java.util.function.Consumer<Throwable> failed;
     private Runnable cleanup = () -> {};
     private boolean cancel, revoke, dead, rejectWrite, distant, sneaking;
@@ -107,6 +108,7 @@ public final class CopperLifecycleSmokeTradeProbe {
         PlayerInventory inventory = playerInventory(backing);
         Player player = player(shop, inventory);
         handler = registeredHandler(plugin);
+        if (Bukkit.getPluginManager().isPluginEnabled("Bolt")) bolt = new CopperLifecycleSmokeBolt(shop, handler);
         Listener observer = new Listener() { };
         Bukkit.getPluginManager().registerEvent(ShopBuySellEvent.class, observer, EventPriority.HIGH,
                 (listener, event) -> {
@@ -125,6 +127,10 @@ public final class CopperLifecycleSmokeTradeProbe {
         boolean confirmation = Config.confirmShopping;
         int cooldown = Config.tradeInteractionCooldownMillis;
         cleanup = () -> {
+            if (bolt != null) {
+                bolt.close();
+                bolt = null;
+            }
             if (ownsAdvertisingLock) advertising.unlockPurchase(BUYER);
             Config.autoCalculateItemAmount = partial;
             Config.enableWorldGuardIntegration = worldGuard;
@@ -237,7 +243,8 @@ public final class CopperLifecycleSmokeTradeProbe {
 
     private void adversarial(Player player, Shop shop, Inventory bag, Inventory stock, ItemStack[] expected,
                              Economy vault, String world, double buyer, double owner, int step, Runnable finish) {
-        if (step == 9) {
+        if (step == (bolt == null ? 9 : 10)) {
+            if (bolt != null) fixture.getLogger().info("BOLT_TRADE_PASS private buy,sell,lock-replacement");
             fixture.getLogger().info("TRADE_PROTECTION_PASS rapid,cancel,permission,death,reload,write-failure,"
                     + "world-change,advertising-lock,reconnect,distance");
             partialTrade(player, shop, bag, stock, expected, vault, world, buyer, owner, finish);
@@ -260,6 +267,7 @@ public final class CopperLifecycleSmokeTradeProbe {
                     net.kyori.adventure.text.Component.empty(),
                     org.bukkit.event.player.PlayerQuitEvent.QuitReason.DISCONNECTED));
             case 8 -> distant = true;
+            case 9 -> bolt.replaceLock();
         }
         settled(() -> {
             cancel = revoke = dead = rejectWrite = distant = false;
@@ -352,7 +360,8 @@ public final class CopperLifecycleSmokeTradeProbe {
         PlayerInteractEvent event = new PlayerInteractEvent(player,
                 rightClick ? Action.RIGHT_CLICK_BLOCK : Action.LEFT_CLICK_BLOCK,
                 null, shop.getLocation().getBlock(), BlockFace.UP, EquipmentSlot.HAND);
-        handler.onPlayerInteract(event);
+        if (bolt == null) handler.onPlayerInteract(event);
+        else bolt.click(event);
         require(event.useInteractedBlock() == org.bukkit.event.Event.Result.DENY, "ShopChest consumed the interaction");
     }
 

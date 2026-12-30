@@ -59,6 +59,30 @@ published ShopChest dependency. It never reads private fields or player data
 files. Incompatible API versions block purchases until compatibility is restored.
 The shipped English and German messages have defaults for existing language files.
 
+## Trading through a private Bolt lock
+
+With Bolt 1.2.37, a customer can buy and sell at a registered shop whose
+private stock lock belongs to the vendor. Customers keep their normal
+`shopchest.buy` and `shopchest.sell` permissions. Leave the stock private.
+No Bolt access grant, lock migration or change to WorldGuard is required.
+
+ShopChest checks the main-hand click before Bolt handles it, matches the
+private lock to the shop and checks both halves of a double chest. Bolt
+still denies physical block and item use. The trade goes through the normal
+region, permission, confirmation, AutoSell and journal checks. Replacing
+the lock before settlement stops the trade. A pending Bolt command, a shop
+management selection or a denial already present when ShopChest checks at
+`LOW` cannot qualify. Both block and hand use must be denied at `NORMAL`
+and `HIGHEST`. A conflicting result stops the trade and keeps the stock locked.
+
+Only the reviewed Bolt service and its memory cache enable this integration.
+Unknown versions retain normal protection behavior. The interaction marker
+used to suppress the redundant lock notice is specific to Bolt 1.2.37.
+Paper reports aggregate block and hand results. For an independent veto
+on a sale while the block is already locked, cancel `ShopBuySellEvent` or
+use a configured shop protection hook. A second identical block denial
+cannot identify its source.
+
 ## Optional Protection and World Integrations
 
 | Plugin | ShopChest hook |
@@ -80,9 +104,14 @@ Each hook has an `enable-*-integration` setting. Most are also listed as soft de
 
 The default `storefront-discovery.location-scope: MARKETPLACE` includes a shop
 only when WorldGuard confirms that it is in world `general` and region `shops`,
-or the configured replacements. If WorldGuard is absent, disabled, or cannot
-answer the region lookup, discovery fails closed. This affects public profiles,
-item search, Featured Listing eligibility, and advertising.
+or the configured replacements. From build 857, this read-only lookup also
+works with `enable-worldguard-integration: false`. Shop creation and trading
+continue to respect the configured protection settings.
+
+If WorldGuard itself is absent, disabled, or cannot answer the region lookup,
+marketplace discovery fails closed. This affects public profiles, item search,
+Featured Listing eligibility, and advertising. The export also stops and
+preserves the previous pair.
 
 `GLOBAL` is available for servers that intentionally want broader in-game
 discovery. Ordinary coordinates remain non-clickable, and the reviewed website

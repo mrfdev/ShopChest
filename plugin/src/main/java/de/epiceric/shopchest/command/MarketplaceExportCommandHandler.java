@@ -67,6 +67,10 @@ final class MarketplaceExportCommandHandler {
             case CATALOGUE_NOT_READY -> sender.sendMessage(Component.text(
                     "The public shop catalogue is still warming up. Try again in a moment.",
                     NamedTextColor.YELLOW));
+            case MARKETPLACE_UNAVAILABLE -> sender.sendMessage(Component.text(
+                    "Cannot verify /warp shops. Check WorldGuard, the loaded marketplace world and region ID."
+                            + " Existing exports were kept.",
+                    NamedTextColor.RED));
             case ALREADY_RUNNING -> sender.sendMessage(Component.text(
                     "A marketplace export is already running.",
                     NamedTextColor.YELLOW));

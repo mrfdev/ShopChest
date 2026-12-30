@@ -2,7 +2,7 @@
 
 This backlog tracks planned work for the 1MoreBlock ShopChest fork. The current
 Paper 26.2 and 26.3 instances are preserved as rollback material. The maintained
-test target is Paper 26.4.1 build 91 beta on installed Oracle JDK 27, with
+test target is the latest Paper 26.4.1 build on installed Oracle JDK 27, with
 Oracle JDK 25 compilation and Java 25 bytecode. See
 the local verification records for [1.15.6](docs/verification/shopchest-1156-2026-12-28.md),
 [1.16.0](docs/verification/shopchest-1160-2026-12-29.md) and
@@ -320,7 +320,7 @@ or intentionally shelved.
   - Use one shared public-catalogue policy for profile listings, search results,
     advertisements, stock semantics, owner identity, and location disclosure so
     the three features cannot drift apart.
-  - Complete an integrated candidate-JAR test on a disposable Paper 26.4.1 build 91 BETA server on Java 27 with CMI and WorldGuard before release, including
+  - Complete an integrated candidate-JAR test on a disposable Paper 26.4.1 server on Java 27 with CMI and WorldGuard before release, including
     clean migration,
     reload, restart persistence, pagination, permissions, scoped location
     disclosure, concurrent advertising, and stale or unloaded shop paths.

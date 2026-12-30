@@ -67,6 +67,7 @@ public class ShopInteractListener implements Listener {
     private final Economy econ;
     private final Database database;
     private final ShopUtils shopUtils;
+    private final BoltTradeBridge bolt;
     private final AutoSellPurchaseGuard autoSellPurchaseGuard;
     private final ShopFees fees;
     private final Map<UUID, Trade> pendingTrades = new HashMap<>();
@@ -80,6 +81,8 @@ public class ShopInteractListener implements Listener {
         this.econ = plugin.getEconomy();
         this.database = plugin.getShopDatabase();
         this.shopUtils = plugin.getShopUtils();
+        var plugins = Bukkit.getPluginManager();
+        this.bolt = plugins != null && plugins.isPluginEnabled("Bolt") ? BoltTradeBridge.connect(plugin) : null;
         this.autoSellPurchaseGuard = new AutoSellPurchaseGuard(plugin);
         this.fees = new ShopFees(plugin);
     }
@@ -234,7 +237,7 @@ public class ShopInteractListener implements Listener {
         return false;
     }
 
-    private void handleInteractEvent(PlayerInteractEvent e) {
+    private void handleInteractEvent(PlayerInteractEvent e, BoltTradeBridge.Ticket ticket) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
 
         Block b = e.getClickedBlock();
@@ -252,6 +255,7 @@ public class ShopInteractListener implements Listener {
         
         ClickType clickType = ClickType.getPlayerClickType(p);
         if (clickType != null) {
+            if (ticket != null) return;
             if (e.getAction() != Action.RIGHT_CLICK_BLOCK)
                 return;
 
@@ -290,7 +294,7 @@ public class ShopInteractListener implements Listener {
         } else {
             Shop shop = shopUtils.getShop(b.getLocation());
 
-            if (shop == null)
+            if (shop == null || (ticket != null && ticket.shop() != shop))
                 return;
 
             if (advertisingLocked(p.getUniqueId())) {
@@ -312,11 +316,13 @@ public class ShopInteractListener implements Listener {
                         item = Utils.getItemInOffHand(p);
 
                         if (ItemUtils.isSameTypeAndDamage(infoItem, item)) {
+                            if (ticket != null) return;
                             e.setCancelled(true);
                             plugin.getShopCommand().inspectShop(p, shop);
                             return;
                         }
                     } else {
+                        if (ticket != null) return;
                         e.setCancelled(true);
                         plugin.getShopCommand().inspectShop(p, shop);
                         return;
@@ -347,7 +353,7 @@ public class ShopInteractListener implements Listener {
             boolean buying = (e.getAction() == Action.RIGHT_CLICK_BLOCK) != inverted;
             boolean stack = p.isSneaking() && (buying || !Utils.hasAxeInHand(p));
             try {
-                requestTrade(p, shop, b, buying, stack);
+                requestTrade(p, shop, b, buying, stack, ticket);
             } catch (RuntimeException | LinkageError error) {
                 plugin.debug(error);
                 error(p, "Trade could not be prepared");
@@ -389,10 +395,27 @@ public class ShopInteractListener implements Listener {
         return advertising != null && advertising.isPurchaseLocked(customer);
     }
 
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void beforeBolt(PlayerInteractEvent e) {
+        if (bolt == null || e.getHand() != EquipmentSlot.HAND
+                || (e.getAction() != Action.RIGHT_CLICK_BLOCK && e.getAction() != Action.LEFT_CLICK_BLOCK)) return;
+        var block = e.getClickedBlock();
+        if (block == null || !ShopContainer.isSupported(block.getType())) return;
+        var shop = shopUtils.getShop(block.getLocation());
+        if (shop != null && !unauthorized(e.getPlayer())) bolt.beforeBolt(e, shop);
+    }
+
+    @EventHandler(priority = EventPriority.NORMAL)
+    public void afterBolt(PlayerInteractEvent e) {
+        if (bolt != null) bolt.afterBolt(e);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerInteract(PlayerInteractEvent e) {
-        // Paper decides block use and hand use separately. A prior block denial is authoritative.
-        if (e.useInteractedBlock() == Event.Result.DENY) {
+        // Never allow physical access on a blocked click. A matched Bolt lock may
+        // start only the ordinary, permission-checked shop interaction.
+        var ticket = bolt == null ? null : bolt.consume(e);
+        if (e.useInteractedBlock() == Event.Result.DENY && ticket == null) {
             if (e.getHand() == EquipmentSlot.HAND) tradeConfirmations.clear(e.getPlayer().getUniqueId());
             return;
         }
@@ -400,7 +423,7 @@ public class ShopInteractListener implements Listener {
             if (e.getClickedBlock() != null && shopUtils.isShop(e.getClickedBlock().getLocation())) e.setCancelled(true);
             return;
         }
-        handleInteractEvent(e);
+        handleInteractEvent(e, ticket);
     }
 
     @EventHandler
@@ -541,7 +564,8 @@ public class ShopInteractListener implements Listener {
                 new Replacement(Placeholder.VENDOR, shop.getVendor().getName())));
     }
 
-    private void requestTrade(Player player, Shop shop, Block block, boolean buying, boolean stack) {
+    private void requestTrade(Player player, Shop shop, Block block, boolean buying, boolean stack,
+                              BoltTradeBridge.Ticket ticket) {
         if (hasPendingTrade(player.getUniqueId()) || pendingShops.contains(shop.getID()) || shopUtils.isRemoving(shop)) {
             error(player, "Trade in progress");
             return;
@@ -628,7 +652,7 @@ public class ShopInteractListener implements Listener {
         }
         var product = new ShopProduct(item, amount);
         var receipt = TradeReceipt.capture(plugin, player, shop, product, price, buying ? Type.BUY : Type.SELL);
-        new Trade(player, shop, block.getLocation(), stock, product, receipt).start();
+        new Trade(player, shop, block.getLocation(), stock, product, receipt, ticket).start();
     }
 
     private static double priceFor(double price, int bundle, int amount) {
@@ -681,12 +705,15 @@ public class ShopInteractListener implements Listener {
         private final Inventory quotedBag;
         private final ShopProduct product;
         private final TradeReceipt receipt;
+        private final BoltTradeBridge.Ticket ticket;
         private final boolean buying;
         private final long started = System.nanoTime();
         private boolean invalidated;
         private boolean consumed;
 
-        Trade(Player player, Shop shop, Location clicked, Inventory stock, ShopProduct product, TradeReceipt receipt) {
+        Trade(Player player, Shop shop, Location clicked, Inventory stock, ShopProduct product, TradeReceipt receipt,
+              BoltTradeBridge.Ticket ticket) {
+            this.ticket = ticket;
             this.player = player;
             quotedStock = stock;
             quotedBag = player.getInventory();
@@ -740,7 +767,7 @@ public class ShopInteractListener implements Listener {
                     || !terms.equals(ShopTerms.from(shop))
                     || !shop.getProduct().getItemStack().equals(product.getItemStack())
                     || advertisingLocked(receipt.customer()) || ClickType.getPlayerClickType(player) != null) return false;
-            if (unauthorized(player)) return false;
+            if (unauthorized(player) || (ticket != null && !bolt.current(ticket, clicked.getBlock(), player))) return false;
             return allowedAt(player, shop, clicked.getBlock()) && (!buying || purchaseAllowed(player, shop));
         }
 

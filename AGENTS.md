@@ -11,18 +11,18 @@ This repository uses a single-context domain-doc layout. See `docs/agents/domain
 ### Paper target and release checks
 
 - Read `docs/agents/test-server.md` and `docs/release-readiness.md` before building or deploying.
-- Maintain Paper 26.4.1 build 91 BETA and API `26.4.1.build.91-beta`, aligned with
-  the reviewed 1MB-Library baseline. Also test the same artifact on Paper 26.4.1 build 90 BETA.
-  This explicit migration changes the former 26.3 STABLE policy for this family.
+- Pin only the Paper 26.4.1 family. Always compile and test against the latest Paper 26.4.1
+  build at build time. Do not retain a fixed build number, match a separate project's
+  baseline, test obsolete builds, or move to another Minecraft version.
 - Begin every implementation or build task with `python3 scripts/verification/check-paper-stable.py`.
-  It fetches fresh official Fill metadata. Exit 0 confirms a current or explicitly reviewed pin.
-  Resolve exit 1 failures and review exit 2 updates before compiling. Never follow another
-  family, channel or build automatically. See [the build guide](docs/build.md#paper-freshness-preflight).
-  Unrelated documentation-only checks do not need this network preflight.
-- For any target change, start with the live PaperMC documentation index. Review official
-  API metadata, exact-version Javadocs, roadmap, deprecations, event rules and configuration
-  defaults. Verify server hashes with PaperScript while the maintained instance stays
-  stopped. Review every dependency digest and retain strict Gradle verification.
+  Review the latest build, exact API and server digests using official sources.
+  For changes, start with the live PaperMC LLM index and check the relevant
+  API, roadmap, deprecations, event rules and configuration defaults.
+  The online wrapper resolves the current build again, verifies the Paperclip
+  server and embedded API against official Fill and Maven records and records
+  only the exact Paper API checksums in Gradle's strict verification metadata.
+  Stop on conflicting digests or unverified dependencies. Never use an offline
+  fallback for a new compile. See the [build guide](docs/build.md#paper-freshness-preflight).
 - Compile plugin and test sources with Oracle JDK 25 and `--release 25`; keep
   Gradle on Oracle JDK 25. Run all automated tests with Oracle JDK 27, including
   forked test JVMs and disposable Paper smoke servers.
@@ -54,12 +54,12 @@ This repository uses a single-context domain-doc layout. See `docs/agents/domain
   Keep `servers/Paper-26.4.1` stopped. Do not install anything there without separate
   approval. If authorized later, lock the destination, confirm it is stopped and back up
   only descriptor-identified ShopChest JARs before replacing a tested copy in its `plugins/`.
-- Use fresh loopback-only disposable servers for each runtime, with synthetic fixtures
+- Use fresh loopback-only disposable servers for the resolved runtime, with synthetic fixtures
   and licensed local dependency JARs only. Keep worlds, player data, configs, logs,
   credentials and binaries private. No live access, deployment or publishing is implied.
 - Preserve the trade journal and UUID holds. Never retry uncertain Vault or inventory
-  effects. Run the adversarial trades and interrupted-reservation restart checks on both
-  runtimes. See [trade recovery](docs/release-readiness.md#trade-recovery).
+  effects. Run the adversarial trades and interrupted-reservation restart checks on the
+  selected runtime. See [trade recovery](docs/release-readiness.md#trade-recovery).
 - For AutoSell integration changes, include the runner's
   `--autosell-dependencies /path/to/1mb-library/plugins` checks against actual
   Core/AutoSell JARs. Keep purchase safety before payment and delivery, use only

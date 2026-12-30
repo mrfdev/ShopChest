@@ -1,28 +1,18 @@
 # ShopChest local test servers
 
-Keep the maintained `servers/Paper-26.4.1` instance **stopped**. Its target is
-Paper 26.4.1 build 91 BETA, the reviewed Library development baseline. The
-additional compatibility runtime is build 90 BETA. Preserve the entire 26.2 and
-26.3 instances for rollback. Never use a maintained world or database as a test
-fixture. The new instance binds to loopback port 28683, with query and RCON
-disabled. The launcher resolves installed Oracle JDK 27 dynamically.
+Use the latest Paper 26.4.1 build resolved by the [build workflow](../build.md#paper-freshness-preflight).
+Keep the maintained `servers/Paper-26.4.1` instance stopped. Its playtest
+JAR and staged server build are independent of disposable verification.
+Preserve the 26.2 and 26.3 archives for rollback. Never copy a maintained
+world, database or credentials into a fixture. The playtest launcher selects
+Oracle JDK 27 dynamically. Its loopback port is 28683.
 
-Before compiling, follow the [freshness preflight](../build.md#paper-freshness-preflight).
-Resolve failures, review new releases explicitly, and keep both PaperScript channel
-selectors at BETA for this reviewed target. To stage the approved Paper server
-binary locally and check its hash without starting the instance, use
-
-```bash
-cd servers/Paper-26.4.1
-python3 -B paperscript/paperscript.py --server-dir "$PWD" --no-metadata-cache download --version 26.4.1 --build 91 --channel BETA
-python3 -B paperscript/paperscript.py --server-dir "$PWD" --no-metadata-cache verify
-```
-
-All plugin verification uses fresh disposable servers for both runtimes as described in the
-[build guide](../build.md#disposable-paper-integration-tests). The licensed inputs
+Verify the candidate in [fresh local fixtures](../build.md#disposable-paper-integration-tests).
+The licensed inputs
 are local JARs only. Include Vault, CMI, CMILib, LuckPerms, WorldEdit, WorldGuard,
-PlaceholderAPI, Core and AutoSell. Record exact hashes, server build, API, JVM
-and outcomes in the [migration record](../verification/paper-2641-2026-12-27.md).
+PlaceholderAPI, Core, AutoSell and Bolt 1.2.37. Repeat the copper checks
+without optional plugins. Record exact hashes, server build, API, JVM
+and outcomes in a dated verification record.
 Use `--copper-lifecycle` for the
 [persistent copper shop regression](../verification/copper-lifecycle-2026-10-20.md),
 including all eight copper variants, real chunk recovery and CMI/Vault trades

@@ -20,7 +20,7 @@ it automatically. Selling to shops remains available. See
 
 ## Compatibility and Administration
 
-This source targets Paper 26.4.1 build 91 beta, with Java 25 plugin bytecode.
+This source targets the latest Paper 26.4.1 build, with Java 25 plugin bytecode.
 Vault and a compatible economy provider are required. The `1.16.1-SNAPSHOT`
 documentation describes the prepared rollout; check the installed build before
 relying on newly introduced behavior.

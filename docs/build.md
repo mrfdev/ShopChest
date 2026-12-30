@@ -12,7 +12,8 @@ descriptor, and embedded build metadata through the fresh compile, never by
 renaming an existing JAR. Running checks against an already-built artifact does
 not consume another number. The version and build number are independent.
 
-Use the Gradle wrapper from the repository root:
+Use Python 3.11 or newer for the checksum checks and the Gradle wrapper
+from the repository root.
 
 ```bash
 python3 scripts/verification/check-paper-stable.py
@@ -31,7 +32,7 @@ new patch versions, and rejection of invalid runtimes before a server starts.
 They also exercise the real Gradle wrapper with installed Oracle JDKs and cached
 Gradle dependencies offline, including `./gradlew --offline -- help`, an invalid
 shell `JAVA_HOME`, and rejection of conflicting selectors or missing JDK homes.
-Paper preflight tests cover newer BETA builds, other channels, the 26.4.1 family
+Paper preflight tests cover new builds, other channels, the 26.4.1 family
 boundary, checksum mismatches, malformed metadata, and network failures.
 
 | Work | Required installed JDK | Class-file target |
@@ -43,27 +44,28 @@ boundary, checksum mismatches, malformed metadata, and network failures.
 
 ## Paper freshness preflight
 
-The maintained target is Paper 26.4.1 build 91 BETA with API
-`26.4.1.build.91-beta`. The same candidate must work on build 90 BETA.
-The historical script name `check-paper-stable.py` remains for existing callers.
-It reads the official [Fill builds](https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds)
-without changing any files. The checker compares both runtime SHA-256 values with
-official BETA downloads. `gradle/paper-targets.json` distinguishes the Library pin,
-the compatibility runtime and any later build reviewed only for upstream changes.
+`gradle.properties` selects only the 26.4.1 family. The historical command
+`python3 scripts/verification/check-paper-stable.py` reports the newest
+published build number from [PaperMC Fill](https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds).
+It selects the highest official build number within that family. It never
+substitutes another Minecraft version. A failed lookup or verification stops the build.
 
-| Exit | Decision |
-| --- | --- |
-| 0 | Current BETA or exact reviewed Library pin with a separately reviewed newer BETA. |
-| 1 | Resolve missing, malformed, conflicting or unavailable metadata before compiling. |
-| 2 | Review the newer build and its SHA-256 before compiling. |
+Before each online build the wrapper runs the same check with `--resolve`.
+It checks the server SHA-256 against Fill, compares the embedded API JAR and
+library manifest with PaperMC Maven, and records the exact API JAR, module
+and POM digests in `gradle/verification-metadata.xml`. Review that narrow diff.
+Existing checksums cannot be replaced. Review new transitive inputs separately.
+The ignored `.gradle/shopchest-paper/` cache holds the matching server and
+selection. Keep the selection with the artifact if archiving it. The plugin
+embeds its build inputs so later Paper updates cannot silently change a test.
+Use `--offline` for tooling and checks of existing files after resolution.
+New plugin compilations require a fresh successful check.
 
-For a changed build, use the [PaperMC index](https://docs.papermc.io/llms.txt),
-[roadmap](https://docs.papermc.io/paper/dev/roadmap/), configuration defaults and
-[26.4.1 Javadocs](https://jd.papermc.io/paper/26.4.1/), including the deprecated list.
-Review the exact API and runtime digests. Update the approved target, API, checksums,
-documentation and [stopped server](agents/test-server.md) together if moving the pin.
-A reviewed-only entry requires an explicit decision to retain the Library pin. It cannot
-launch an extra runtime. Never move to a new family or channel automatically.
+Check changed builds against the [PaperMC index](https://docs.papermc.io/llms.txt),
+[roadmap](https://docs.papermc.io/paper/dev/roadmap/), configuration defaults
+and [26.4.1 Javadocs](https://jd.papermc.io/paper/26.4.1/). Keep the
+[maintained server](agents/test-server.md) stopped. Updating the build inputs
+does not install the candidate anywhere.
 
 ## Dependency verification
 
@@ -173,37 +175,32 @@ retains the earlier toolchain migration and override probes.
 
 ## Disposable Paper integration tests
 
-Run both commands against the **same frozen JAR**. Set the input variables to
-read-only local directories holding the matching dependencies. Use the #90
-WorldEdit and Core/AutoSell 916 set for compatibility, then the #91 WorldEdit and
-Core/AutoSell 918 set for the Library baseline. Supply an approved Mojang server
-JAR for offline Paperclip setup. The runner checks it against Paperclip metadata.
-Set `LUCKPERMS_LIBS` to the approved cache of dependency JARs only. On macOS,
-`--local-only` restricts the disposable process to loopback networking. Expected
-denials for Mojang, Paper, PlaceholderAPI and PlotSquared checks appear
-separately in the receipt. Unexpected exceptions fail a healthy run. The two deliberate startup
-failures also require the exact expected ShopChest error messages.
+Use the frozen JAR and a directory of approved dependency JARs. The runner
+checks the local Mojang server archive against Paperclip. Supply a local
+LuckPerms dependency cache. On macOS `--local-only` restricts the disposable
+process to loopback. Expected denials for external service checks are tracked
+separately. Unexpected exceptions fail a healthy run.
 
 ```bash
 python3 -B scripts/verification/run-paper-stable-smoke.py \
-  --paper-jar "$PAPER_90" --dependencies "$PLUGINS_90" --mojang-jar "$VANILLA" \
-  --local-only --luckperms-libs "$LUCKPERMS_LIBS" \
-  --placeholderapi --copper-lifecycle --autosell-dependencies "$LIBRARY_916"
-python3 -B scripts/verification/run-paper-stable-smoke.py \
-  --paper-jar servers/Paper-26.4.1/Paper-26.4.1-91.jar \
-  --dependencies "$PLUGINS_91" --mojang-jar "$VANILLA" \
-  --local-only --luckperms-libs "$LUCKPERMS_LIBS" \
-  --placeholderapi --copper-lifecycle --autosell-dependencies "$LIBRARY_918"
+  --dependencies "$PLUGINS" --mojang-jar "$VANILLA" --local-only \
+  --luckperms-libs "$LUCKPERMS_LIBS" --placeholderapi --copper-lifecycle \
+  --autosell-dependencies "$LIBRARY" --bolt "$BOLT_JAR"
 ```
 
-Repeat both commands in separate new fixtures with the following options as needed.
+By default, the runner uses the server in `.gradle/shopchest-paper/`.
+An explicit `--paper-jar` path must match the candidate's server digest.
+Repeat in separate fresh fixtures with the following options as needed.
 
-- Keep `--copper-lifecycle` and omit `--placeholderapi` and
+- Keep `--copper-lifecycle` and omit `--bolt` and its path, `--placeholderapi` and
   `--autosell-dependencies` together with its path to run the same copper and
   customer trades without those optional plugins.
-- For an upgrade, omit `--placeholderapi` and `--autosell-dependencies` and
+- For an upgrade, omit `--bolt` and its path, `--placeholderapi` and `--autosell-dependencies` and
   replace `--copper-lifecycle` with one of these baseline options. Run each
-  applicable baseline separately against both Paper builds.
+  applicable baseline separately against the candidate's exact Paper runtime.
+  - `--upgrade-from-857 "$PRIVATE_857_BUILD"` for the earlier 1.15.5 marketplace build
+  - `--upgrade-from-858 "$PRIVATE_858_BUILD"` for the first Bolt fix
+  - `--upgrade-from-859 "$PRIVATE_859_BUILD"` for the hardened Bolt fix
   - `--upgrade-from-840 "$PRIVATE_840_BUILD"` for 1.16.0
   - `--upgrade-from-831 "$PRIVATE_831_BUILD"` for 1.15.6
   - `--upgrade-from-828 "$PRIVATE_828_BUILD"` for 1.15.5
@@ -218,20 +215,28 @@ Repeat both commands in separate new fixtures with the following options as need
   artifact twice and restores the old database and JAR from the disposable
   backup. The runner compares display and listing rows, advertising balances,
   opt-in choices, requests, passes, credit history and operator settings.
-  Builds 828, 831 and 840 include the journal. Check the journal tables
+  All baselines from 828 onward include the journal. Check the journal tables
   across upgrade and rollback. The candidate must report schema 3 and
   `age:unknown` for pre-existing shops, even after a second start. The
   restored baseline must report schema 2. Use only disposable data.
-- For supplemental integration checks, replace `--copper-lifecycle` with
-  `--protection-hooks "$PRIVATE_HOOKS"`. The private cache contains `90/` and
-  `91/` with matching PlotSquared, Multiverse-Core and BentoBox plugins, a
+- For supplemental integration checks, omit `--bolt` and replace `--copper-lifecycle` with
+  `--protection-hooks "$PRIVATE_HOOKS"`. The private cache contains `plugins/` with matching PlotSquared, Multiverse-Core and BentoBox plugins, a
   `libraries/` tree of BentoBox dependencies, and a `sha256.json` object mapping
   relative input paths to SHA-256 values. In a fresh fixture the runner
   creates a WorldGuard region containing only the first shop. It removes
   that synthetic region, checks a cached result and both public profile
-  views, then restarts with hooks off and checks stored rows again.
+  views, then restarts with hooks off and checks stored rows and the previous
+  export pair. With the region restored, it checks that both `MARKETPLACE`
+  and `GLOBAL` discovery export only the owner inside the region.
 
-The runner accepts only the two approved digests and compares the boot log's
+For private stock checks, add `--bolt /path/to/Bolt-1.2.37.jar` alongside
+`--copper-lifecycle --local-only`. The runner checks the exact digest, invokes
+the installed handlers in Paper order, and tests both directions, a replaced
+lock, repeated clicks and trade recovery. Run the core suite without Bolt too.
+Gradle verifies the matching Modrinth artifact for compilation and tests.
+The release JAR does not include Bolt.
+
+The runner requires the exact recorded server digest and compares the boot log's
 server and API versions with the digest. Each healthy phase checks SQLite
 integrity after clean shutdown. The main suites check all 28 added item materials,
 receipt and history counts and holds across restart. The upgrade and protection

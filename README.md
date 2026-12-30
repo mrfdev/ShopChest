@@ -21,7 +21,7 @@ and [release roadmap](TODO.md#release-roadmap).
 
 | Component | Supported target |
 | --- | --- |
-| Minecraft / Paper | Paper 26.4.1 build 91 beta |
+| Minecraft / Paper | latest Paper 26.4.1 |
 | Server runtime | Oracle JDK 27, disposable local verification |
 | Plugin bytecode | Java 25 |
 | Build toolchain | Gradle wrapper with Oracle JDK 25 |
@@ -32,16 +32,16 @@ and [release roadmap](TODO.md#release-roadmap).
 | Plugin version | 1.16.1-SNAPSHOT |
 | Release status | Pre-live beta snapshot |
 
-The maintained compile target follows the reviewed Library API. Verify the
-same artifact on Paper 26.4.1 BETA builds 90 and 91. Java 25 bytecode keeps
-the plugin compatible with the platform minimum.
+The build selects the newest official release in the 26.4.1 family and
+checks the API against that exact server. The plugin requires Java 25 bytecode.
 
 `1.16.1-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
 Automated tests and local Paper smoke tests do not replace the complete
 live-server beta checklist, approval, backup, and controlled rollout.
 
-The exact compile and test API is `26.4.1.build.91-beta`, pinned in
-[`gradle.properties`](gradle.properties) together with the server build and SHA-256. The deployable jar uses
+The [build configuration](gradle.properties) fixes only `shopchestPaperVersion=26.4.1`.
+The JAR records the resolved build, channel, API and server SHA-256 for reproducible
+testing. The deployable JAR uses
 Paper APIs directly and does not contain version-specific NMS, CraftBukkit
 reflection, or legacy Spigot compatibility modules.
 

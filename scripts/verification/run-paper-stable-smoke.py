@@ -2,6 +2,8 @@
 """Run only newly created, loopback-only Paper fixtures. Never deploy to a source server."""
 import argparse
 from contextlib import closing
+import csv
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -32,21 +34,24 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-def runtime_target(properties, targets, digest):
-    library = targets["library"]
-    require(targets["version"] == properties["shopchestPaperVersion"] == "26.4.1"
-            and targets["channel"] == properties["shopchestPaperChannel"] == "BETA"
-            and properties["shopchestPaperBuild"] == str(library["build"])
-            and properties["shopchestPaperSha256"] == library["sha256"]
-            and properties["shopchestPaperApiVersion"] == f"26.4.1.build.{library['build']}-beta",
-            "The reviewed Library target differs from the compile pin")
-    matches = [row for row in (library, targets["compatibility"]) if row["sha256"] == digest]
-    require(len(matches) == 1, "Unknown or ambiguous Paper SHA-256")
-    return matches[0]
+def runtime_target(properties, metadata, digest):
+    family = properties['shopchestPaperVersion']
+    build = metadata.get('paper-build', '')
+    channel = metadata.get('paper-channel')
+    require(family == metadata.get('paper-target') == '26.4.1'
+            and re.fullmatch('[1-9][0-9]*', build)
+            and channel in {'ALPHA', 'BETA', 'STABLE', 'RECOMMENDED'}
+            and metadata.get('build') == properties['shopchestBuild']
+            and metadata.get('version') == properties['shopchestVersion']
+            and metadata.get('paper-api-version') == f'{family}.build.{build}-{channel.lower()}'
+            and metadata.get('paper-sha256') == digest and re.fullmatch('[0-9a-f]{64}', digest),
+            'Paper binary or release metadata does not match the frozen candidate')
+    return {'build': int(build), 'sha256': digest, 'api': metadata['paper-api-version']}
 
 
 def verify_boot(log, runtime):
     require(f"Loading Paper 26.4.1-{runtime['build']}-" in log, "Unexpected running Paper build")
+    require(f"Implementing API version {runtime['api']}" in log, "Unexpected running Paper API")
 
 
 def verify_config_edit(command, config):
@@ -192,7 +197,7 @@ def resolve_runtime(explicit_home=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--paper-jar', type=Path, required=True)
+    parser.add_argument('--paper-jar', type=Path, help='Override the path to the exact Paper JAR selected at build time')
     parser.add_argument('--mojang-jar', type=Path,
                         help='Use this local vanilla JAR after verifying Paperclip’s SHA-256')
     parser.add_argument('--dependencies', type=Path, required=True,
@@ -202,7 +207,8 @@ def main():
     parser.add_argument('--protection-hooks', type=Path, metavar='PRIVATE_CACHE',
                         help='Check PlotSquared/BentoBox hooks enabled and disabled using a frozen local JAR cache')
     upgrades = parser.add_mutually_exclusive_group()
-    for build in (820, 828, 831, 840):
+    baselines = (820, 828, 831, 840, 857, 858, 859)
+    for build in baselines:
         upgrades.add_argument(f'--upgrade-from-{build}', type=Path, metavar='PRIVATE_BUILD_DIRECTORY',
                               help=f'Seed with archived build {build}, upgrade, restart and restore the backup')
     parser.add_argument('--local-only', action='store_true',
@@ -213,6 +219,7 @@ def main():
                              'or macOS java_home -F -v 27')
     parser.add_argument('--copper-lifecycle', action='store_true',
                         help='Also verify copper shop state changes, chunk/restart recovery and world unload/reload')
+    parser.add_argument('--bolt', type=Path, help='Also exercise private shop trades with the reviewed Bolt 1.2.37 JAR')
     parser.add_argument('--autosell-dependencies', type=Path,
                         help='Read-only JAR source for 1MB Library Core and AutoSell; enables purchase safety checks')
     args = parser.parse_args()
@@ -234,12 +241,18 @@ def main():
     root = Path(__file__).resolve().parents[2]
     properties = dict(line.split('=', 1) for line in (root / 'gradle.properties').read_text().splitlines()
                       if line and not line.startswith('#') and '=' in line)
-    targets = json.loads((root / "gradle/paper-targets.json").read_text())
-    runtime = runtime_target(properties, targets, sha256(args.paper_jar))
     artifact_name = (f"1MB-ShopChest-v{properties['shopchestVersion']}-"
                      f"{int(properties['shopchestBuild']):03}-j25-26.4.1.jar")
     artifact = root / 'plugin/build/libs' / artifact_name
     require(artifact.is_file(), 'Build the release JAR first')
+    with zipfile.ZipFile(artifact) as candidate:
+        metadata = dict(line.split('=', 1) for line in candidate.read('shopchest-build.properties').decode().splitlines()
+                        if '=' in line)
+    if not args.paper_jar:
+        number = metadata.get('paper-build', '')
+        require(re.fullmatch('[1-9][0-9]*', number), 'Missing Paper build in JAR')
+        args.paper_jar = root / '.gradle/shopchest-paper' / f'paper-26.4.1-{number}.jar'
+    runtime = runtime_target(properties, metadata, sha256(args.paper_jar))
     wanted = {'Vault', 'CMI', 'CMILib', 'LuckPerms', 'WorldEdit', 'WorldGuard'}
     if args.placeholderapi:
         wanted.add('PlaceholderAPI')
@@ -254,6 +267,11 @@ def main():
                 require(match[1] not in dependencies, f'Duplicate {match[1]} JAR')
                 dependencies[match[1]] = source
     require(dependencies.keys() == wanted, f'Missing dependency JARs: {wanted - dependencies.keys()}')
+    if args.bolt:
+        require(args.local_only and args.copper_lifecycle, 'Bolt requires the isolated copper trade fixture')
+        require(sha256(args.bolt) == 'a290973a093935df31626aff1841507ee488e90be52a51990f1ff3645aa495a6',
+                'Unexpected Bolt 1.2.37 digest')
+        dependencies['Bolt'] = args.bolt
     if args.autosell_dependencies:
         optional = {'1MB-CMIAPI-Lib', '1MB-CMIAPI-AutoSell'}
         for source in args.autosell_dependencies.glob('*.jar'):
@@ -266,7 +284,7 @@ def main():
                     dependencies[match[1]] = source
         require(optional <= dependencies.keys(), 'Missing actual 1MB Core/AutoSell dependency JARs')
     baseline, upgrade = next(((number, getattr(args, f'upgrade_from_{number}'))
-                              for number in (840, 831, 828, 820) if getattr(args, f'upgrade_from_{number}')),
+                              for number in baselines if getattr(args, f'upgrade_from_{number}')),
                              (None, None))
     hooks = args.protection_hooks
     hook_libraries = {}
@@ -283,7 +301,7 @@ def main():
             if relative.parts[0] == 'libraries':
                 require(relative.suffix in {'.pom', '.jar'}, 'Only library JARs and POMs are permitted')
                 hook_libraries[relative] = source
-            elif relative.parent == Path(str(runtime['build'])):
+            elif relative.parent in (Path('plugins'), Path(str(runtime['build']))):
                 with zipfile.ZipFile(source) as jar:
                     name = re.search(r'^name:\s*([\w-]+)', jar.read('plugin.yml').decode(), re.M)[1]
                     require(name in extras and name not in dependencies, 'Unexpected or duplicate optional plugin')
@@ -291,8 +309,15 @@ def main():
         require(extras <= dependencies.keys() and hook_libraries, 'Missing protection test dependencies')
     if upgrade:
         require(not args.copper_lifecycle, 'Use separate fresh worlds for copper and upgrade cases')
-        if baseline in (828, 831, 840):
-            if baseline == 840:
+        if baseline != 820:
+            if baseline in (857, 858, 859):
+                previous = upgrade / f'libs/1MB-ShopChest-v1.15.5-SNAPSHOT-{baseline}-j25-26.4.1.jar'
+                plugin_hash = {
+                    857: '2f00676e89eb645fa4ff91fb6c6740cd2a7c0d58ceaefc7603549d8dfa6cb470',
+                    858: 'abd233e6b94dc3041e44bc62164988ac95863c4af24362bb998892769f85302a',
+                    859: 'ae6c553c6d475c18f4eb5163edb2d69f6f7d68879e37d62ca144695a64fe267d',
+                }[baseline]
+            elif baseline == 840:
                 previous = upgrade / 'libs/1MB-ShopChest-v1.16.0-SNAPSHOT-840-j25-26.4.1.jar'
                 plugin_hash = '13e30c0e281f7fcd6219d2271fd74c96d1504baf641a030994e77851eee29e55'
             elif baseline == 831:
@@ -313,6 +338,11 @@ def main():
         advertising = upgrade / 'paper-smoke/AdvertisingFairnessSmoke.jar'
         require((sha256(previous), sha256(seeder), sha256(advertising)) == digests,
                 'Unrecognized baseline or fixture JAR')
+        with zipfile.ZipFile(previous) as old_jar:
+            legacy = dict(line.split('=', 1) for line in old_jar.read('shopchest-build.properties').decode().splitlines()
+                          if '=' in line)
+            require(legacy.get('build') == str(baseline), 'Wrong archived build metadata')
+            legacy_api = legacy['paper-api-version']
     servers = root / 'servers'
     servers.mkdir(exist_ok=True)
     server = Path(tempfile.mkdtemp(prefix=f"paper-26.4.1-{runtime['build']}-", dir=servers))
@@ -366,6 +396,12 @@ def main():
                      'islandworld', 'griefprevention', 'areashop'):
             shop_config += f'enable-{hook}-integration: false\n'
     if hooks:
+        # Seed Paper's local profile cache with synthetic fixture identities only.
+        expires = (datetime.now(timezone.utc) + timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S %z')
+        (server / 'usercache.json').write_text(json.dumps([
+            {'uuid': '98e15927-4dd2-4b2b-91b8-928f402d9871', 'name': 'InsideFixture', 'expiresOn': expires},
+            {'uuid': '00000000-0000-0000-0009-01faeaf01111', 'name': '.OutsideFixture', 'expiresOn': expires},
+        ]))
         # Only the shop at x=4 is public. The second fixture shop at x=8 stays outside the region.
         shop_config = ('enable-economy-log: true\nstorefront-discovery:\n  location-scope: MARKETPLACE\n'
                        '  marketplace-world: stable-fixture\n  marketplace-region: shops\n')
@@ -373,7 +409,8 @@ def main():
         region_folder.mkdir(parents=True)
         (region_folder / 'regions.yml').write_text(
             'regions:\n  shops:\n    type: cuboid\n    priority: 1\n    members: {}\n    owners: {}\n'
-            '    flags: {}\n    min: {x: 2, y: 90, z: 2}\n    max: {x: 6, y: 110, z: 6}\n')
+            '    flags: {}\n    min: {x: 2, y: 90, z: 2}\n    max: {x: 4, y: 100, z: 4}\n')
+        region_fixture = (region_folder / 'regions.yml').read_text()
         shop_config += ''.join(f'enable-{hook}-integration: true\n' for hook in ('worldguard', 'plotsquared', 'bentobox'))
     for folder, config in {
         'CMI': 'LanguageDownload: false\nEconomy:\n  Enabled: true\n',
@@ -392,11 +429,12 @@ def main():
             shutil.copy2(jar, libs / jar.name)
     (server / 'config').mkdir()
     (server / 'config/paper-global.yml').write_text('spark:\n  enabled: false\n')
-    receipt = {'paper_build': runtime['build'], 'compiled_api': properties['shopchestPaperApiVersion'],
+    receipt = {'paper_build': runtime['build'], 'compiled_api': runtime['api'],
                'paper_sha256': sha256(server / 'paper.jar'), 'artifact': artifact_name,
                'artifact_sha256': sha256(artifact), 'port': port,
                'upgrade_from': baseline if upgrade else None,
                'copper_lifecycle': args.copper_lifecycle,
+               'bolt': bool(args.bolt),
                'autosell': bool(args.autosell_dependencies),
                'local_only': args.local_only,
                'protection_hooks': bool(hooks),
@@ -471,8 +509,6 @@ def main():
             try:
                 startup = wait('Done (', timeout=300)
                 verify_boot(startup, runtime)
-                require(f"Implementing API version 26.4.1.build.{runtime['build']}-beta" in startup,
-                        f'{label}: unexpected running Paper API')
                 if healthy and 'shops in already loaded chunks' not in startup:
                     wait('shops in already loaded chunks')
                 if failure and failure not in startup:
@@ -493,8 +529,7 @@ def main():
                     else:
                         require('Active hooks: none' in hooks_line, f'{label}: hook unexpectedly active')
                     expected_build = str(baseline) if old else properties['shopchestBuild']
-                    legacy_api = '26.4.build.50-alpha' if baseline == 820 else '26.4.1.build.91-beta'
-                    expected_api = legacy_api if old else properties['shopchestPaperApiVersion']
+                    expected_api = legacy_api if old else runtime['api']
                     for value in (f"build {expected_build} | target Java 25", expected_api, "Economy: CMIEconomy",
                                   f"initialized yes | connection valid | schema {2 if old else 3}"):
                         require(value in status, f'{label}: missing {value}')
@@ -502,16 +537,37 @@ def main():
                         require('Public catalogue:' in status and 'last refresh' in status and 'Discovery scope:' in status,
                                 f'{label}: catalogue diagnostics missing')
                         if label == 'hooks-off':
-                            require('WorldGuard unavailable or disabled' in status, 'Missing scope warning with hooks off')
+                            require('WorldGuard region missing' in status, 'Missing region warning with hooks off')
                     command(f'stablesmoke {action}', 'STABLE_SMOKE_PASS')
                     if hooks:
-                        require('Discovery scope: MARKETPLACE' in status, 'Wrong discovery scope')
+                        scope = 'GLOBAL' if label == 'global' else 'MARKETPLACE'
+                        require(f'Discovery scope: {scope}' in status, 'Wrong discovery scope')
+                        exports = plugins / 'ShopChest/exports/marketplace'
+                        pair = [exports / f'marketplace-snapshot.{ext}' for ext in ('json', 'csv')]
+                        if label != 'hooks-off':
+                            require('WorldGuard region available' in status, 'Fixture region is missing')
+                            marker = f'with {2 if scope == "GLOBAL" else 1} eligible scoped listings'
+                            if marker not in log.read_text():
+                                wait(marker, timeout=30)
+                            result = command('shops admin export marketplace', 'private review artifacts', timeout=20)
+                            require('Reviewed 1 eligible /warp shops rows' in result, 'Wrong export candidates')
+                            snapshot = json.loads(pair[0].read_text())
+                            with pair[1].open(newline='') as source:
+                                rows = list(csv.DictReader(source))
+                            require(snapshot['counts']['published'] == 1
+                                    and [row['ownerName'] for row in snapshot['listings']] == ['InsideFixture']
+                                    and [row['owner_name'] for row in rows] == ['InsideFixture']
+                                    and rows[0]['captured_at'] == snapshot['metadata']['capturedAt'],
+                                    f'{label}: incorrect marketplace export')
+                            receipt.setdefault('marketplace_exports', []).append(label)
+                        else:
+                            before = [sha256(path) for path in pair]
+                            command('shops admin export marketplace', 'Existing exports were kept.', timeout=15)
+                            require(before == [sha256(path) for path in pair], 'Failed capture replaced prior files')
+                            receipt['unavailable_export_preserved'] = True
                         target = 'shops profile shopowner 98e15927-4dd2-4b2b-91b8-928f402d9871'
                         query = 'shops search sell category:all'
                         if label == 'hooks-on':
-                            require('WorldGuard region available' in status, 'Fixture region is missing')
-                            if 'with 1 eligible scoped listings' not in log.read_text():
-                                wait('with 1 eligible scoped listings', timeout=30)
                             page = command(query, 'Location: stable-fixture 4, 100, 4', timeout=30)
                             page += command(target, 'Stable compatibility', timeout=30)
                             require('1 with room across 1 storefront' in page and 'BedrockFixture' not in page
@@ -526,12 +582,12 @@ def main():
                             require('Location:' not in hidden and 'Java Fixture' not in hidden
                                     and 'Stable compatibility' not in hidden, 'Stale region exposed public details')
                             receipt['revoked_marketplace'] = True
-                        else:
+                        elif label == 'hooks-off':
                             if 'Public shop catalogue is ready' not in log.read_text():
                                 wait('Public shop catalogue is ready', timeout=30)
                             blocked = command(query, 'Funds are checked when you trade.', timeout=20)
-                            require('0 with room across 0 storefronts' in blocked, 'Disabled hook exposed listings')
-                            receipt['disabled_marketplace'] = True
+                            require('0 with room across 0 storefronts' in blocked, 'Missing region exposed listings')
+                            receipt['missing_marketplace'] = True
                     if upgrade:
                         if action == 'verify':
                             require('[ShopChest] Loaded 1 Storefront Display' in log.read_text(),
@@ -550,7 +606,7 @@ def main():
                 elif healthy:
                     status = command('shops debug status', '=== End ShopChest support report ===')
                     for value in [f"build {properties['shopchestBuild']} | target Java 25 / Paper 26.4.1",
-                                  properties['shopchestPaperApiVersion'], 'Economy: CMIEconomy',
+                                  runtime['api'], 'Economy: CMIEconomy',
                                   'initialized yes | connection valid | schema 3',
                                   'Public catalogue:', 'last refresh', 'Discovery scope: GLOBAL',
                                   'Active hooks: WorldGuard ']:
@@ -582,6 +638,8 @@ def main():
                     command(f'adfairnesssmoke {action}', 'AD_FAIRNESS_SMOKE_PASS')
                     if args.copper_lifecycle:
                         copper = command(f'coppersmoke {action}', 'COPPER_SMOKE_PASS', timeout=300)
+                        if args.bolt:
+                            require('BOLT_TRADE_PASS' in copper, 'Private shop trade and changed-lock checks missing')
                         require('TRADE_PROTECTION_PASS' in copper and 'PARTIAL_TRADE_PASS' in copper
                                 and 'RESTOCK_DISPLAY_PASS' in copper, 'Trade safety, partial-stack or restock checks missing')
                         require('COPPER_WORLD_RELOAD_PASS' in copper,
@@ -729,7 +787,7 @@ def main():
                         f'{label}: wrong number of completed trades {outcomes}')
                 require(outcomes.get('REFUNDED', 0) == int(args.copper_lifecycle) + fees + prior_states.get('REFUNDED', 0),
                         f'{label}: refund check failed {outcomes}')
-                cancelled = 8 * int(args.copper_lifecycle) + 2 * fees + int(label == 'restart')
+                cancelled = 8 * int(args.copper_lifecycle) + 2 * fees + int(label == 'restart') + int(bool(args.bolt))
                 require(outcomes.get('FAILED', 0) == cancelled + prior_states.get('FAILED', 0),
                         f'{label}: unexpected denial or recovery count {outcomes}')
                 history = db.execute('SELECT COUNT(*) FROM shopchest_economy_logs').fetchone()[0]
@@ -768,6 +826,15 @@ def main():
             config = config.replace(key + 'true', key + 'false')
         config_path.write_text(config)
         run('hooks-off', 'verify', chat_mode='modern')
+        # Restore just the synthetic geometry after shutdown. Leave all protection hooks off.
+        (region_folder / 'regions.yml').write_text(region_fixture)
+        run('marketplace-only', 'verify', chat_mode='modern')
+        config = config_path.read_text()
+        setting = 'location-scope: MARKETPLACE'
+        require(config.count(setting) == 1, 'Unexpected discovery scope')
+        config_path.write_text(config.replace(setting, 'location-scope: GLOBAL'))
+        shop_config = shop_config.replace(setting, 'location-scope: GLOBAL')
+        run('global', 'verify', chat_mode='modern')
         print(f'PASS: {server / "verification.json"}', flush=True)
         return
     if upgrade:

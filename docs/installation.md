@@ -2,14 +2,14 @@
 
 ## Requirements
 
-- Paper 26.4.1 build 91 beta as the maintained target, with build 90 beta as the additional compatibility runtime
+- The latest Paper 26.4.1 build at compile time. Paper 26.3.x and earlier are unsupported.
 - Oracle JDK 27 for automated tests and disposable Paper 26.4.1 verification
 - Vault
 - A Vault-compatible economy provider registered before ShopChest enables
 - CMI is optional; when present, it enables the configurable worth-price advisory
-- WorldGuard is required for the default marketplace-only Storefront Profile,
-  search, advertising, and export scope; `GLOBAL` discovery is available as an
-  intentional alternative
+- WorldGuard is required for the marketplace export and the default
+  `MARKETPLACE` discovery mode. `GLOBAL` broadens only in-game discovery.
+  From build 857, the WorldGuard protection hook can stay off for either mode.
 - A genuine AFK Shrine Token obtained through `/afkshrine` is needed once for
   administrator currency capture before players can purchase Advertising Passes
 
@@ -117,7 +117,7 @@ validated for the required Oracle vendor and Java major version.
 ## Compatibility Policy
 
 The project compiles against the exact reviewed Paper API coordinate
-`io.papermc.paper:paper-api:26.4.1.build.91-beta` and uses Paper APIs directly.
+`io.papermc.paper:paper-api:26.4.1.build.<number>-<channel>` and uses Paper APIs directly.
 It does not support Spigot or older Paper/Minecraft releases. A newer Paper
 release is considered compatible only after the platform contract tests, clean
 build, and test-server smoke checks pass; there is no version-specific NMS gate

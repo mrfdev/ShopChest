@@ -119,6 +119,17 @@ CLASSPATH="\\\"\\\""
 # Project policy: validate installed Oracle JDKs before even the wrapper JVM starts.
 . "$APP_HOME/scripts/java-toolchains.sh"
 
+# Refresh only this project's Paper family. Pass one immutable selection to
+# Gradle, so another check cannot change the coordinates of a running build.
+unset SHOPCHEST_VERIFIED_PAPER
+case " $* " in
+    *" --offline "*|*" --version "*|*" --stop "*|*" help "*) ;;
+    *)
+        SHOPCHEST_VERIFIED_PAPER=$(python3 -B "$APP_HOME/scripts/verification/check-paper-stable.py" --resolve) || exit 1
+        export SHOPCHEST_VERIFIED_PAPER
+        ;;
+esac
+
 # Determine the Java command to use to start the JVM.
 if [ -n "$JAVA_HOME" ] ; then
     if [ -x "$JAVA_HOME/jre/sh/java" ] ; then

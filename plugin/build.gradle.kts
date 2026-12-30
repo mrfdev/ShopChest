@@ -1,6 +1,7 @@
 import buildlogic.VerifyGeneratedReleaseMetadata
 import buildlogic.VerifyShopChestDocumentation
 import buildlogic.VerifyShopChestReleaseMetadata
+import java.util.Properties
 
 plugins {
     id("buildlogic.java-paper-conventions")
@@ -10,9 +11,23 @@ plugins {
 val releaseVersion = providers.gradleProperty("shopchestVersion").get()
 val targetJavaVersion = providers.gradleProperty("shopchestJavaVersion").get()
 val targetPaperVersion = providers.gradleProperty("shopchestPaperVersion").get()
-val targetPaperBuild = providers.gradleProperty("shopchestPaperBuild").get()
-val targetPaperChannel = providers.gradleProperty("shopchestPaperChannel").get()
-val compiledPaperApiVersion = providers.gradleProperty("shopchestPaperApiVersion").get()
+val freshPaper = providers.environmentVariable("SHOPCHEST_VERIFIED_PAPER")
+val paperReceipt = providers.fileContents(rootProject.layout.projectDirectory.file(
+    ".gradle/shopchest-paper/selected.properties")).asText
+// Offline help and verification of existing files need no network. A new
+// plugin compile requires the wrapper's freshly verified selection.
+val paper = Properties().apply { load(freshPaper.orElse(paperReceipt).orElse("").get().reader()) }
+val targetPaperBuild = paper.getProperty("build", "0")
+val targetPaperChannel = paper.getProperty("channel", "UNRESOLVED")
+val compiledPaperApiVersion = paper.getProperty("api", "unresolved")
+val targetPaperSha256 = paper.getProperty("sha256", "")
+val verifyPaperSelection by tasks.registering {
+    val selected = freshPaper.isPresent && paper.getProperty("version") == targetPaperVersion
+    doLast {
+        check(selected) { "Run ./gradlew online to select and verify the latest Paper 26.4.1 before compiling." }
+    }
+}
+tasks.compileJava { dependsOn(verifyPaperSelection) }
 val releaseBuildNumber = providers.gradleProperty("shopchestBuild").get().padStart(3, '0')
 val committedReleaseBuild = providers.exec {
     commandLine("git", "show", "HEAD:gradle.properties")
@@ -22,6 +37,15 @@ val committedReleaseBuild = providers.exec {
 val mockitoAgent = configurations.create("mockitoAgent")
 
 repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                url = uri("https://api.modrinth.com/maven")
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeModule("maven.modrinth", "bolt") }
+    }
     mavenLocal {
         content {
             includeGroup("de.epiceric")
@@ -75,6 +99,9 @@ dependencies {
     // Server plugins provide these APIs. Their legacy transitives include a floating
     // Vault version and obsolete snapshots of MiniMessage and Jenkins4J.
     implementation("com.github.MilkBowl:VaultAPI:1.7") { isTransitive = false }
+    // Optional on the server. Keep Bolt out of the shaded release.
+    compileOnly("maven.modrinth:bolt:1.2.37") { isTransitive = false }
+    testImplementation("maven.modrinth:bolt:1.2.37") { isTransitive = false }
     compileOnly("com.github.Zrips:CMI-API:9.8.6.4") { isTransitive = false }
     implementation("fr.xephi:authme:5.4.0") { isTransitive = false }
     // PlotSquared exposes TypeLiteral in the signature of MetaDataKey.
@@ -89,6 +116,9 @@ dependencies {
     implementation("com.github.TownyAdvanced:Towny:0.97.5.0") { isTransitive = false }
     // Local optional APIs have separate SHA-256 checks in the shared settings.
     compileOnly(files("../lib/AreaShop-2.6.0.jar", "../lib/IslandWorld-8.5.jar"))
+    compileOnly("io.papermc.paper:paper-api:$compiledPaperApiVersion") {
+        version { strictly(compiledPaperApiVersion) }
+    }
     testImplementation("io.papermc.paper:paper-api:$compiledPaperApiVersion") {
         version { strictly(compiledPaperApiVersion) }
     }
@@ -150,6 +180,7 @@ tasks.processResources {
         "paperBuild" to targetPaperBuild,
         "paperChannel" to targetPaperChannel,
         "paperApiVersion" to compiledPaperApiVersion,
+        "paperSha256" to targetPaperSha256,
     )
     inputs.properties(releaseProperties)
     expand(releaseProperties)
@@ -171,7 +202,7 @@ val verifyReleaseMetadata by tasks.registering(VerifyShopChestReleaseMetadata::c
     this.paperBuild.set(targetPaperBuild.toInt())
     this.paperChannel.set(targetPaperChannel)
     this.paperApiVersion.set(compiledPaperApiVersion)
-    this.paperSha256.set(providers.gradleProperty("shopchestPaperSha256"))
+    this.paperSha256.set(targetPaperSha256)
     readmeFile.set(rootProject.layout.projectDirectory.file("README.md"))
     todoFile.set(rootProject.layout.projectDirectory.file("TODO.md"))
     installationFile.set(
@@ -182,8 +213,6 @@ val verifyReleaseMetadata by tasks.registering(VerifyShopChestReleaseMetadata::c
     serverGuideFile.set(rootProject.layout.projectDirectory.file("docs/agents/test-server.md"))
     releaseReadinessFile.set(rootProject.layout.projectDirectory.file("docs/release-readiness.md"))
     troubleshootingFile.set(rootProject.layout.projectDirectory.file("docs/troubleshooting.md"))
-    paperConventionFile.set(rootProject.layout.projectDirectory.file(
-        "build-logic/src/main/kotlin/buildlogic.java-paper-conventions.gradle.kts"))
     pluginBuildFile.set(layout.projectDirectory.file("build.gradle.kts"))
     pluginDescriptorFile.set(
         layout.projectDirectory.file("src/main/resources/plugin.yml"))
@@ -210,6 +239,7 @@ val verifyGeneratedReleaseMetadata by tasks.registering(VerifyGeneratedReleaseMe
     this.paperBuild.set(targetPaperBuild)
     this.paperChannel.set(targetPaperChannel)
     this.paperApiVersion.set(compiledPaperApiVersion)
+    this.paperSha256.set(targetPaperSha256)
     releaseJar.set(tasks.shadowJar.flatMap { it.archiveFile })
     generatedMetadataFile.set(
         layout.buildDirectory.file("resources/main/shopchest-build.properties"))
