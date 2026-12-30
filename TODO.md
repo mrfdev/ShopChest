@@ -26,7 +26,7 @@ or intentionally shelved.
   and [1.16.1 owner and staff](#1161--owner-dashboard-and-staff-support)
   checklists below on `codex/shopchest-1.15.6`. Keep the 1.15.6 build 831
   checkpoint available. Verify each feature with local fixtures and test
-  upgrades and rollback on both supported Paper builds. Leave the branch
+  upgrades and rollback on the latest Paper 26.4.1. Leave the branch
   unmerged and the live server untouched. Connected-client checks are
   tracked separately below for promotion.
 
@@ -34,9 +34,15 @@ or intentionally shelved.
   build 91 server and start it for the owner playtest. Verify the
   loopback listener, whitelist, build number, database and market region.
   Leave the branch unmerged and the live server untouched.
-- [ ] Complete the [build 856 local playtest](docs/storefront-beta-test.md#build-856-local-playtest)
-  and record any client issues before considering a merge. Track the
-  separate multiplayer and Floodgate checks below.
+- [x] Carry the build 857 marketplace and private Bolt trade fixes into
+  [1.16.1 build 861](docs/verification/shopchest-1161-861-2026-12-30.md).
+  Keep `codex/paper-26.4.1` and `codex/shopchest-1.15.6` available.
+- [ ] Verify the 1.16.2 candidate on the latest Paper 26.4.1 and record
+  its exact server and API, upgrade and rollback results.
+- [ ] Complete the [1.16.2 playtest](docs/storefront-beta-test.md#private-stock-and-upgrade-playtest)
+  using a freshly staged local candidate. Carry forward the solo, multiplayer
+  and Floodgate checks from build 856. Keep the maintained instance stopped
+  until the owner requests staging. No merge or deployment is approved.
 
 ### 1.15.6 · Guided creation and everyday use
 

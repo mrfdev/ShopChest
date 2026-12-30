@@ -9,6 +9,7 @@ import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.storefront.MarketplaceScopeResolver;
 import de.epiceric.shopchest.storefront.StorefrontProfile;
 import de.epiceric.shopchest.utils.LocalOwnerNames;
+import org.bukkit.Location;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 
@@ -100,7 +101,7 @@ public final class MarketplaceSnapshotExportService {
         final LocalOwnerNames lookup = new LocalOwnerNames(plugin);
         new BukkitRunnable() {
             private int index;
-            private int candidateCount;
+            private final List<Location> candidateLocations = new ArrayList<>();
             private int unavailable;
             private int rejected;
 
@@ -127,9 +128,10 @@ public final class MarketplaceSnapshotExportService {
                             && (processed == 0 || System.nanoTime() < deadline)) {
                         final RuntimeCatalogueEntry entry = entries.get(index++);
                         processed++;
-                        if (!boundary.get().test(entry.location())
+                        final Location location = entry.location();
+                        if (!boundary.get().test(location)
                                 || !PublicCatalogueEligibility.isEligible(entry.candidate())) continue;
-                        candidateCount++;
+                        candidateLocations.add(location);
                         final RuntimeCatalogueListing listing = catalogue.inspect(entry);
                         if (listing.stock().availability()
                                 == de.epiceric.shopchest.catalog.ListingAvailability.UNAVAILABLE) {
@@ -145,8 +147,22 @@ public final class MarketplaceSnapshotExportService {
                     if (index >= entries.size()) {
                         cancel();
                         if (!stillCurrent(catalogue, revision, failure)) return;
+                        // A region can be redefined under the same ID between ticks.
+                        // Recheck only coordinates, against one current shape. No chunk
+                        // or inventory reads here. Never send locations to the writer.
+                        final var current = scope.marketplaceBoundary().orElseThrow(() ->
+                                new IllegalStateException("Marketplace region no longer available."));
+                        final long checkDeadline = System.nanoTime() + MAX_NANOS_PER_TICK;
+                        for (Location location : candidateLocations) {
+                            if (!current.test(location)) {
+                                throw new IllegalStateException("Marketplace boundary changed during capture.");
+                            }
+                            if (System.nanoTime() >= checkDeadline) {
+                                throw new IllegalStateException("Marketplace boundary check took too long. Retry capture.");
+                            }
+                        }
                         writeSnapshot(
-                                candidateCount,
+                                candidateLocations.size(),
                                 unavailable,
                                 rejected,
                                 publicListings,
@@ -220,37 +236,31 @@ public final class MarketplaceSnapshotExportService {
             Consumer<ExportResult> completion,
             Consumer<Throwable> failure
     ) {
-        publicListings.sort(Comparator
-                .comparing(MarketplaceListing::material)
-                .thenComparing(MarketplaceListing::ownerName, String.CASE_INSENSITIVE_ORDER)
-                .thenComparing(MarketplaceListing::customerBuyPrice)
-                .thenComparingInt(MarketplaceListing::bundleAmount)
-                .thenComparing(MarketplaceListing::itemName));
-
         final Instant capturedAt = Instant.now();
-        final String sourceVersion = plugin.getPluginMeta().getVersion();
-        final ExportCounts counts = ExportCounts.from(
-                candidateCount, unavailable, rejected, publicListings);
-        final MarketplaceSnapshot snapshot = new MarketplaceSnapshot(
-                new MarketplaceSnapshotMetadata(
-                        capturedAt,
-                        DISPLAY_ZONE,
-                        sourceVersion,
-                        captureBanner(capturedAt),
-                        "/warp shops"),
-                counts.toSnapshotCounts(),
-                publicListings);
+        final MarketplaceSnapshotMetadata metadata = new MarketplaceSnapshotMetadata(
+                capturedAt, DISPLAY_ZONE, plugin.getPluginMeta().getVersion(), captureBanner(capturedAt), "/warp shops");
         final Path outputDirectory = plugin.getDataFolder().toPath()
                 .resolve("exports")
                 .resolve("marketplace");
+        // Ownership of these public values passes to the worker after the last batch.
         plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
+                publicListings.sort(Comparator
+                        .comparing(MarketplaceListing::material)
+                        .thenComparing(MarketplaceListing::ownerName, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(MarketplaceListing::customerBuyPrice)
+                        .thenComparingInt(MarketplaceListing::bundleAmount)
+                        .thenComparing(MarketplaceListing::itemName));
+                final ExportCounts counts = ExportCounts.from(
+                        candidateCount, unavailable, rejected, publicListings);
+                final MarketplaceSnapshot snapshot = new MarketplaceSnapshot(
+                        metadata, counts.toSnapshotCounts(), publicListings);
                 final MarketplaceSnapshotFiles files =
                         MarketplaceSnapshotWriter.write(outputDirectory, snapshot);
                 plugin.getServer().getScheduler().runTask(plugin, () -> {
                     exporting.set(false);
                     completion.accept(new ExportResult(
-                            capturedAt, sourceVersion, counts, files));
+                            capturedAt, metadata.sourceVersion(), counts, files));
                 });
             } catch (IOException | RuntimeException exception) {
                 plugin.getServer().getScheduler().runTask(

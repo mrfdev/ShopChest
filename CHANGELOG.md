@@ -1,5 +1,20 @@
 # ShopChest changelog
 
+## 1.16.2 · Local release candidate
+
+- Keep private stock locked while ordinary customers buy and sell through
+  Bolt 1.2.37. Retain confirmation, AutoSell and recovery checks.
+- Preserve the owner dashboard, recent history, staff diagnostics, guided
+  creation, search and marketplace features from the 1.16 releases.
+- Verify every captured marketplace location against the current region
+  before export. Keep the previous files if the boundary shrank during a
+  batch. Sort and assemble public data off the server thread.
+- Preserve item-specific translations and handle wrappers with a missing
+  translation delegate. Build and test against the latest Paper 26.4.1
+  only. The server and API digests are recorded in verification evidence.
+- Upgrading from 1.15.5 applies schema 3. Back up the database and plugin
+  together before any deployment. See the [update guide](docs/installation.md#updating).
+
 ## 1.16.1-SNAPSHOT · Owner dashboard and staff support · local candidate
 
 ### Build 861

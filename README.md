@@ -14,7 +14,7 @@ Paper-first 1MoreBlock build.
 Player-facing documentation is published at
 <https://docs.1moreblock.com/player-guides/custom-server-plugins/shopchest/>.
 
-See the [changelog](CHANGELOG.md), [1.16.1 verification](docs/verification/shopchest-1161-2026-12-29.md)
+See the [changelog](CHANGELOG.md), [1.16.1 verification](docs/verification/shopchest-1161-861-2026-12-30.md)
 and [release roadmap](TODO.md#release-roadmap).
 
 ## Compatibility
@@ -29,15 +29,17 @@ and [release roadmap](TODO.md#release-roadmap).
 | Required plugins | Vault and a Vault-compatible economy provider |
 | Optional price advisory | CMI |
 | Optional purchase protection | 1MB Library AutoSell; buyers must turn it off with `/autosell toggle` |
-| Plugin version | 1.16.1-SNAPSHOT |
-| Release status | Pre-live beta snapshot |
+| Plugin version | 1.16.2 |
+| Release status | Local release candidate |
 
 The build selects the newest official release in the 26.4.1 family and
 checks the API against that exact server. The plugin requires Java 25 bytecode.
 
-`1.16.1-SNAPSHOT` is a pre-live beta checkpoint, not a production release.
-Automated tests and local Paper smoke tests do not replace the complete
-live-server beta checklist, approval, backup, and controlled rollout.
+`1.16.2` is a local release candidate. Before rollout, complete the
+[client checks](docs/storefront-beta-test.md#private-stock-and-upgrade-playtest),
+obtain approval and prepare a verified backup. The
+[Bolt integration](docs/integrations.md#trading-through-a-private-bolt-lock)
+allows ordinary trades while stock stays private.
 
 The [build configuration](gradle.properties) fixes only `shopchestPaperVersion=26.4.1`.
 The JAR records the resolved build, channel, API and server SHA-256 for reproducible
@@ -148,7 +150,7 @@ removes snapshot-heavy transfer checks; see the
 1. Paper 26.4.1 running on Oracle JDK 27.
 2. Vault.
 3. A Vault-compatible economy plugin registered before ShopChest enables.
-4. The shaded `1MB-ShopChest-v1.16.1-SNAPSHOT-<build>-j25-26.4.1.jar`.
+4. The shaded `1MB-ShopChest-v1.16.2-<build>-j25-26.4.1.jar`.
 
 Vault alone does not provide an economy. ShopChest disables itself when Vault,
 an economy provider, or its configured database is unavailable.
@@ -550,7 +552,7 @@ disposable server verification, and bytecode inspection.
 The build runs the test suite and writes the deployable shaded jar to:
 
 ```text
-plugin/build/libs/1MB-ShopChest-v1.16.1-SNAPSHOT-<build>-j25-26.4.1.jar
+plugin/build/libs/1MB-ShopChest-v1.16.2-<build>-j25-26.4.1.jar
 ```
 
 `<build>` is the shared zero-padded release build from `gradle.properties`,

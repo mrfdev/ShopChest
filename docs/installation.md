@@ -16,15 +16,16 @@
 ShopChest's own classes target Java 25 bytecode. This project runs Paper and
 automated tests on Oracle JDK 27.
 
-> **Snapshot warning:** `1.16.1-SNAPSHOT` is a pre-live beta checkpoint, not a
-> production release. Complete the project's beta and release checks on a
-> controlled test server before deploying it.
+This `1.16.2` candidate is prepared for local acceptance testing. Verify
+the artifact, the backup and the connected-client checks before rollout.
+For private stock, keep Bolt 1.2.37 locks in the shop vendor's name. See
+[private stock requirements](integrations.md#trading-through-a-private-bolt-lock).
 
 ## Fresh Installation
 
 1. Stop the server cleanly.
 2. Install Vault and the chosen economy plugin in the top-level `plugins/` directory.
-3. Place the generated `1MB-ShopChest-v1.16.1-SNAPSHOT-<build>-j25-26.4.1.jar` in `plugins/`. Remove older ShopChest jars so only one top-level jar remains.
+3. Place the generated `1MB-ShopChest-v1.16.2-<build>-j25-26.4.1.jar` in `plugins/`. Remove older ShopChest jars so only one top-level jar remains.
 4. Start the server and verify that ShopChest reports its version without disabling itself.
 5. Review `plugins/ShopChest/config.yml` and `hologram-format.yml`.
 6. For the recommended `MARKETPLACE` discovery mode, verify that WorldGuard has
@@ -96,7 +97,7 @@ python3 scripts/verification/check-paper-stable.py
 ./gradlew clean build :plugin:paperSmokeJars --no-build-cache
 ```
 
-The output is `plugin/build/libs/1MB-ShopChest-v1.16.1-SNAPSHOT-<build>-j25-26.4.1.jar`,
+The output is `plugin/build/libs/1MB-ShopChest-v1.16.2-<build>-j25-26.4.1.jar`,
 where `<build>` is the shared release build in `gradle.properties`. Verification
 rejects any number below the committed release build. Before every new plugin
 compile, increment to the next unused build number, independently of Git commit
