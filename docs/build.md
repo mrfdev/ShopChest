@@ -164,7 +164,8 @@ major version 69 (Java 25). The test launcher must report Oracle JDK 27 even
 though those test classes were compiled with JDK 25. Inspect project classes
 separately from bundled third-party dependencies, whose bytecode may be older.
 
-See the [owner stock verification](verification/stock-reminders-864-2026-12-30.md),
+See the [creation safety verification](verification/shop-creation-865-2026-12-30.md),
+[owner stock verification](verification/stock-reminders-864-2026-12-30.md),
 [1.16.2 build 863 verification](verification/shopchest-1162-863-2026-12-30.md),
 [1.16.1 build 861 verification](verification/shopchest-1161-861-2026-12-30.md),
 [1.16.1 verification record](verification/shopchest-1161-2026-12-29.md),

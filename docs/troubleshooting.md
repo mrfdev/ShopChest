@@ -174,6 +174,32 @@ For a disputed payment, use `/shops admin trade <reference>` and keep
 the receipt and holds private. Follow the recovery procedure before
 taking any action.
 
+## Reviewing Two Shop IDs on One Container
+
+One double chest normally has one saved ID. Both halves open the same
+shop. Two shops can sell the same item from separate adjacent containers.
+Identical products or adjacent coordinates alone are insufficient evidence
+for removal.
+
+1. Leave both blocks, the lock and the stock in place. Compare `/shops inspect`
+   on both sides with `/shops admin audit state:stale` while nearby. Record
+   the IDs and owner UUID privately. Unloaded locations remain unchecked.
+2. Avoid `/shops remove` or recreating a listing to clear a conflict.
+   Removal can target the trading shop and may trigger a fee refund.
+   Even the active ID can change on restart.
+3. Before any authorized repair, stop the server cleanly. Preserve matching
+   database, plugin, world and protection backups. Check the current owner,
+   exact product, terms, transactions, featured listings and holds for both
+   IDs. Pause for review if ownership, references or terms disagree.
+4. Rehearse any approved record retirement on a copy. Require exactly one
+   intended change, an unchanged survivor and intact history. Check both
+   halves, stock, owner dashboard and protections after restart. Keep the
+   rollback copy until verification is complete.
+
+From build 865, free and paid creation check the saved location before
+a fee, including both halves during chunk loading. Existing rows remain
+available for staff review.
+
 ## An Owner Gets One Reminder or Sees Different Stock Counts
 
 1. Compare the shop ID in the notice or menu with `/shops inspect` at the
@@ -182,7 +208,7 @@ taking any action.
    the active ID only when both belong to the same owner. Staff can check
    `/shops admin audit state:stale` while the area is loaded. The active ID
    can change after a restart. Preserve both records until staff have
-   reviewed ownership, history and any holds.
+   [reviewed ownership, history and any holds](#reviewing-two-shop-ids-on-one-container).
 2. Open `/shops menu attention` and use **Refresh** near the shops.
    Unloaded chunks are unchecked. A partial bundle can look stocked
    while holding too few matching items for one purchase. For example,

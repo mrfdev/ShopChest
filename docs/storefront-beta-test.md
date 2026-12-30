@@ -21,10 +21,16 @@ operator status, or bypass. Leave AutoSell off for the first trade.
 - [ ] If WorldGuard and the shop hook are active, allow `create-shop`
   for the vendor and `use-shop` for the customer in the disposable test
   region. These flags default to deny. Leave unrelated regions alone.
-- [ ] As staff, check `/shops debug status` for 1.16.2, build 863, schema 3, the
+- [ ] As staff, check `/shops debug status` for 1.16.2, the candidate build, schema 3, the
   expected Paper API and a valid economy. Existing shops and profiles
   should still be there. Shops upgraded from schema 2 should show an
   unknown creation date. Existing schema 3 dates should be unchanged.
+- [ ] With build 865 or later, repeat creation at a saved test chest
+  and on each half of a double chest. Try once immediately after visiting
+  the area after restart. Verify the shop ID, owner count, inventory and
+  balance stay unchanged with both free and paid creation. Two adjacent
+  single chests should still support separate listings. If two IDs already
+  share a chest, follow the [conflict review](troubleshooting.md#reviewing-two-shop-ids-on-one-container).
 - [ ] Stock a vendor-owned normal chest with 32 diamonds. Set the bundle
   to eight, buy to 40 and sell to 20. The vendor should own its private
   lock. Keep test fees off and fund both accounts.

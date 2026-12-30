@@ -43,6 +43,10 @@ or intentionally shelved.
 - [x] Reproduce conflicting saved records and missed reminders after login.
   Verify [1.16.2 build 864](docs/verification/stock-reminders-864-2026-12-30.md)
   locally with a stocked double chest, an empty shop and an unloaded shop.
+- [x] Reproduce duplicate creation during chunk load. Verify
+  [1.16.2 build 865](docs/verification/shop-creation-865-2026-12-30.md)
+  before fees and on save for single chests and either half of a double.
+  Preserve existing conflicts for [manual review](docs/troubleshooting.md#reviewing-two-shop-ids-on-one-container).
 - [ ] Complete the [1.16.2 playtest](docs/storefront-beta-test.md#private-stock-and-upgrade-playtest)
   using a freshly staged local candidate. Carry forward the solo, multiplayer
   and Floodgate checks from build 856. Keep the maintained instance stopped
