@@ -346,8 +346,41 @@ public final class ShopMenuSmoke extends JavaPlugin {
                     material(31, Material.GRAY_DYE, "Financial activity stays private");
                     canReadHistory = true;
                     menus.openAttention(player);
-                    awaitItem(19, Material.SHULKER_BOX, 200, this::persistedPages);
+                    awaitItem(19, Material.SHULKER_BOX, 200, this::conflictingRecord);
                 });
+            });
+        });
+    }
+
+    private void conflictingRecord() {
+        var registry = shops.getShopUtils();
+        var original = registry.getShops().stream().filter(shop -> VIEWER.equals(shop.getVendor().getUniqueId()))
+                .findFirst().orElseThrow();
+        Inventory inventory = original.getInventory();
+        var before = snapshot(inventory);
+        var replacement = new Shop(900001, shops, original.getVendor(), original.getProduct(),
+                original.getLocation().clone(), 5, 2, Shop.ShopType.NORMAL);
+        // Keep the persisted owner row and temporarily give its block to a different active ID.
+        registry.addShop(replacement, false);
+        menus.openAttention(player);
+        awaitItem(19, Material.PAPER, 200, () -> {
+            var meta = view.getTopInventory().getItem(19).getItemMeta();
+            var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+            require(plain.serialize(meta.displayName()).equals("Record conflict (#" + original.getID() + ")"),
+                    "Inactive ID replaces the product icon");
+            var lore = meta.lore().stream().map(plain::serialize).toList();
+            require(lore.contains("Shop #900001 uses this container.")
+                    && lore.stream().noneMatch(line -> line.contains("Out of stock") || line.contains("Restock")
+                    || line.contains("Click to view") || line.contains("Complete bundles")), "No borrowed stock or action");
+            int opened = opens;
+            var click = left(19);
+            dispatch(click);
+            later(() -> {
+                require(click.isCancelled() && opens == opened && registry.getShop(original.getLocation()) == replacement,
+                        "Conflicting saved row cannot open or change the active shop");
+                require(Arrays.equals(before, snapshot(inventory)), "Conflicting record left the stock alone");
+                registry.addShop(original, false);
+                persistedPages();
             });
         });
     }
@@ -697,7 +730,7 @@ public final class ShopMenuSmoke extends JavaPlugin {
                 running = false;
                 getLogger().info("SHOP_MENU_SMOKE_PASS assertions=" + assertions
                         + " discovery=directions,categories,permission,held,variants"
-                        + " owner=dashboard,periods,history,permissions featured=variants,primary,order,stale"
+                        + " owner=dashboard,periods,history,permissions stockConflict=label,inert,unchanged featured=variants,primary,order,stale"
                         + " guided=private,fees,permissions,variant,repeat,back stockAccess=open,revocation,clicks,drag creativeSelection=permission,swap,stale,close,reset-veto,rejoin"
                         + " real=Paper-inventories-events-and-repositories synthetic=Player-and-InventoryView");
             });

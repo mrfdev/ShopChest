@@ -74,8 +74,9 @@ enable-economy-log: false
 cleanup-economy-log-days: 30
 
 # Owner reports use local calendar days, including today. Choose 1 to 30 days.
-# Remind online vendors after login or a sale. Only checked, loaded normal shops
-# with at most this many complete bundles count. Zero means out of stock only.
+# Check on login, when the owner's shops load later, and after a customer purchase.
+# One reminder names a checked normal shop and links to the attention list.
+# Zero bundles means fewer matching items than one whole purchase.
 # Reminders also respect enable-vendor-messages. Cooldown is per owner, 1 to 1440 minutes.
 owner-dashboard:
   statistics-days: 7

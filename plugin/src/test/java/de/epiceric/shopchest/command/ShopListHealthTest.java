@@ -10,6 +10,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ShopListHealthTest {
+    @Test
+    void aShadowedRowNeverCountsStockFromTheActiveShop() {
+        var row = ShopListHealth.shadowed();
+        assertTrue(row.needsAttention());
+        assertTrue(row.unavailable());
+        assertFalse(row.healthy());
+        assertFalse(row.outOfStock());
+        assertFalse(row.full());
+        assertEquals(ShopListStock.State.UNKNOWN, row.stock().state());
+    }
 
     @Test
     void incompatibleContainersCountAsUnavailableForBothTradeDirections() {

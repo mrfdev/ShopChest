@@ -32,13 +32,17 @@ final class ShopMenuDashboard {
                 menus::openAttention);
         menus.show(player, page);
         menus.loadRows(player, page, rows -> {
-            int active = 0, restock = 0, full = 0, unchecked = 0, other = 0, normal = 0;
+            int active = 0, restock = 0, full = 0, unchecked = 0, other = 0, conflicts = 0, normal = 0;
             long bundles = 0;
             for (var row : rows) {
                 var shop = row.shop();
                 if (shop.getShopType() != Shop.ShopType.NORMAL) continue;
-                normal++;
                 var stock = row.stock();
+                if (stock.state() == ShopMenuStock.State.SHADOWED) {
+                    conflicts++;
+                    continue;
+                }
+                normal++;
                 if (stock.active(shop.getSellPrice() > 0)) active++;
                 if (stock.state() == ShopMenuStock.State.UNCHECKED) unchecked++;
                 else if (stock.lowStock(shop.getProduct().getAmount(), Config.lowStockBundles)) restock++;
@@ -54,7 +58,9 @@ final class ShopMenuDashboard {
                     "Click to see individual shop details."), viewer -> menus.openOverview(viewer, 1));
             page.button(16, Material.COMPARATOR, restock + " need restocking • " + full + " full", List.of(
                     "Restock at " + Config.lowStockBundles + " bundles or fewer.",
-                    other + " blocked, unavailable or on hold", "View shops needing attention."), menus::openAttention);
+                    unchecked + " unchecked in unloaded chunks",
+                    other + " blocked, unavailable or on hold",
+                    conflicts + " conflicting records for staff review", "View shops needing attention."), menus::openAttention);
         });
         if (!player.hasPermission(Permissions.RECENT)) {
             page.item(31, Material.GRAY_DYE, "Statistics unavailable", List.of("Transaction history permission required."));

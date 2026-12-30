@@ -596,7 +596,8 @@ public class ShopInteractListener implements Listener {
             deny(player, shop, ShopMessages.shortage(plugin.getLanguageManager().getMessageRegistry(),
                     buying ? Message.OUT_OF_STOCK : Message.NOT_ENOUGH_ITEMS,
                     minimum, available, shop.getProduct().getLocalizedName()));
-            if (buying) notifyVendor(shop, null, Message.VENDOR_OUT_OF_STOCK,
+            // A failed full-stack request can still leave ordinary bundles for sale.
+            if (buying && available < bundle) notifyVendor(shop, null, Message.VENDOR_OUT_OF_STOCK,
                     new Replacement(Placeholder.AMOUNT, String.valueOf(bundle)),
                     new Replacement(Placeholder.ITEM_NAME, shop.getProduct().getLocalizedName()));
             return;

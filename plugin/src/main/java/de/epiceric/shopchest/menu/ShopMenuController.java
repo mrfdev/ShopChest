@@ -5,6 +5,7 @@ import de.epiceric.shopchest.config.Config;
 import de.epiceric.shopchest.catalog.ShopSearchRequest.Category;
 import de.epiceric.shopchest.catalog.ShopSearchRequest.Direction;
 import de.epiceric.shopchest.display.HologramTextFormatter;
+import de.epiceric.shopchest.event.ShopsLoadedEvent;
 import de.epiceric.shopchest.shop.Shop;
 import de.epiceric.shopchest.shop.ShopDisplayOrientation;
 import de.epiceric.shopchest.sql.RecentTransaction;
@@ -165,13 +166,15 @@ public final class ShopMenuController implements Listener {
         loadRows(player, loading, rows -> {
             long unchecked = rows.stream().filter(row -> row.stock.state() == ShopMenuStock.State.UNCHECKED).count();
             long attention = rows.stream().filter(ShopRow::needsAttention).count();
-            List<ShopRow> filtered = attentionOnly ? rows.stream().filter(ShopRow::needsAttention).toList() : rows;
+            long conflicts = rows.stream().filter(row -> row.stock.state() == ShopMenuStock.State.SHADOWED).count();
+            List<ShopRow> filtered = attentionOnly ? rows.stream().filter(ShopRow::needsAttention)
+                    .sorted(Comparator.comparingInt(ShopRow::priority)).toList() : rows;
             int pages = Math.max(1, (filtered.size() + 20) / 21);
             int number = Math.max(1, Math.min(requestedPage, pages));
             MenuSession page = page(player, attentionOnly ? "Shops needing attention" : "My shops");
-            page.item(13, Material.COMPARATOR, rows.size() + " shops / " + attention + " need attention",
-                    List.of(unchecked + " unchecked in unloaded chunks", "Page " + number + " of " + pages,
-                            "Click a shop for its details"));
+            page.item(13, Material.COMPARATOR, rows.size() + " saved / " + attention + " need attention",
+                    List.of(unchecked + " unchecked in unloaded chunks", conflicts + " conflicting records",
+                            "Page " + number + " of " + pages, "Click a shop for its details"));
             page.button(10, Material.CLOCK, "Refresh", List.of("Check current stock and saved shops"),
                     viewer -> openOverview(viewer, number, attentionOnly));
             page.button(16, Material.HOPPER, attentionOnly ? "Show all shops" : "Show only needs attention", List.of(),
@@ -180,8 +183,14 @@ public final class ShopMenuController implements Listener {
             for (int index = start; index < Math.min(start + 21, filtered.size()); index++) {
                 ShopRow row = filtered.get(index);
                 List<String> lore = shopLore(row.shop, row.stock, true);
+                int slot = MenuSession.CONTENT_SLOTS[7 + index - start];
+                if (row.stock.state() == ShopMenuStock.State.SHADOWED) {
+                    lore.add(0, productName(row.shop));
+                    page.item(slot, Material.PAPER, "Record conflict (#" + row.shop.getID() + ")", lore);
+                    continue;
+                }
                 lore.add("Click to view this shop");
-                page.button(MenuSession.CONTENT_SLOTS[7 + index - start], productMaterial(row.shop),
+                page.button(slot, productMaterial(row.shop),
                         productName(row.shop) + " (#" + row.shop.getID() + ")", lore,
                         viewer -> openShop(viewer, row.shop, back -> openOverview(back, number, attentionOnly)));
             }
@@ -189,8 +198,9 @@ public final class ShopMenuController implements Listener {
                 page.button(31, Material.CRAFTING_TABLE, "Create your first shop",
                         List.of("Hold your product.", "Click to choose quantities and prices."), ShopMenuController.this::openCreation);
             } else if (filtered.isEmpty()) {
-                page.item(31, Material.PAPER, "No checked shops need attention",
-                        List.of("Unchecked shops may still need restocking."));
+                page.item(31, Material.PAPER, unchecked > 0 ? "Some shops are still unchecked" : "No shops need attention",
+                        unchecked > 0 ? List.of("Visit the shops and use Refresh.", "Unloaded stock is unknown.")
+                                : List.of("All saved shops were checked."));
             }
             paginate(page, number, pages, next -> openOverview(player, next, attentionOnly));
             show(player, page);
@@ -473,7 +483,8 @@ public final class ShopMenuController implements Listener {
                 lore.add("Complete bundles left: " + stock.completeBundles(bundle));
                 if (stock.lowStock(bundle, Config.lowStockBundles)) lore.add("Restock with matching items.");
             }
-            String excluded = plugin.getPublicCatalogue().exclusionReason(shop);
+            String excluded = stock.state() == ShopMenuStock.State.SHADOWED
+                    ? "inactive record." : plugin.getPublicCatalogue().exclusionReason(shop);
             if (excluded != null) lore.addAll(ShopMenuText.wrap("Discovery: " + excluded));
             else if (stock.state() == ShopMenuStock.State.UNCHECKED) lore.add("Discovery: listed as unchecked.");
             else if (stock.state() == ShopMenuStock.State.UNAVAILABLE || stock.state() == ShopMenuStock.State.INCOMPATIBLE)
@@ -506,7 +517,7 @@ public final class ShopMenuController implements Listener {
     String price(double value) { return value <= 0 ? "Disabled" : money(value); }
     String money(double value) { return plugin.getEconomy() == null ? String.format(java.util.Locale.ROOT, "%.2f", value) : plugin.getEconomy().format(value); }
     private static String clean(String text, int limit) { return HologramTextFormatter.sanitizeItemName(text == null ? "" : text, limit); }
-    private static String productName(Shop shop) { return clean(shop.getProduct().getLocalizedName(), 48); }
+    static String productName(Shop shop) { return clean(shop.getProduct().getLocalizedName(), 48); }
     private static Material productMaterial(Shop shop) { return shop.getProduct().getItemStack().getType(); }
 
     public static boolean isAdministrator(Player player) {
@@ -566,10 +577,18 @@ public final class ShopMenuController implements Listener {
     }
 
     @EventHandler public void onJoin(org.bukkit.event.player.PlayerJoinEvent event) {
-        requestLowStockReminder(event.getPlayer().getUniqueId());
+        reminders.joined(event.getPlayer().getUniqueId());
     }
 
-    @EventHandler public void onQuit(PlayerQuitEvent event) { forget(event.getPlayer(), false); }
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onShopsLoaded(ShopsLoadedEvent event) {
+        reminders.loaded(event.getShops());
+    }
+
+    @EventHandler public void onQuit(PlayerQuitEvent event) {
+        reminders.quit(event.getPlayer().getUniqueId());
+        forget(event.getPlayer(), false);
+    }
     @EventHandler public void onDeath(PlayerDeathEvent event) { forget(event.getEntity(), true); }
     @EventHandler public void onWorldChange(PlayerChangedWorldEvent event) { forget(event.getPlayer(), true); }
 
@@ -597,6 +616,12 @@ public final class ShopMenuController implements Listener {
 
     private record OpenPage(Player player, MenuSession page) { }
     record ShopRow(Shop shop, ShopMenuStock stock) {
+        int priority() {
+            if (stock.state() == ShopMenuStock.State.SHADOWED) return 3;
+            if (!stock.lowStock(shop.getProduct().getAmount(), Config.lowStockBundles)) return 2;
+            return stock.state() == ShopMenuStock.State.OUT_OF_STOCK ? 0 : 1;
+        }
+
         boolean needsAttention() {
             return stock.needsAttention() || stock.lowStock(shop.getProduct().getAmount(), Config.lowStockBundles);
         }

@@ -207,16 +207,17 @@ def main():
     parser.add_argument('--protection-hooks', type=Path, metavar='PRIVATE_CACHE',
                         help='Check PlotSquared/BentoBox hooks enabled and disabled using a frozen local JAR cache')
     upgrades = parser.add_mutually_exclusive_group()
-    # Build numbers cross release branches. Store the schema per baseline.
+    # Build numbers cross release branches. Store the exact release label and schema per baseline.
     archives = {
-        828: ('1.15.5', 2, 'e7a0348f2ade1b2e666f6d3e8817d6a3d57d981b62c52c34cb2f87c62e75b607'),
-        831: ('1.15.6', 2, '74eed54ff91ef34609ff839e5f006942a7a982302fb0cf6af63f736b4ec1001a'),
-        840: ('1.16.0', 2, '13e30c0e281f7fcd6219d2271fd74c96d1504baf641a030994e77851eee29e55'),
-        856: ('1.16.1', 3, '0926072c77e0f7aea43881a17becfb950412ece22567b04c3c155172a8d450cd'),
-        857: ('1.15.5', 2, '2f00676e89eb645fa4ff91fb6c6740cd2a7c0d58ceaefc7603549d8dfa6cb470'),
-        858: ('1.15.5', 2, 'abd233e6b94dc3041e44bc62164988ac95863c4af24362bb998892769f85302a'),
-        859: ('1.15.5', 2, 'ae6c553c6d475c18f4eb5163edb2d69f6f7d68879e37d62ca144695a64fe267d'),
-        861: ('1.16.1', 3, '8f4a6d3e9dca23eeae9117241d7059e5ab793d8b762e732343bea775cb0451b2'),
+        828: ('1.15.5-SNAPSHOT', 2, 'e7a0348f2ade1b2e666f6d3e8817d6a3d57d981b62c52c34cb2f87c62e75b607'),
+        831: ('1.15.6-SNAPSHOT', 2, '74eed54ff91ef34609ff839e5f006942a7a982302fb0cf6af63f736b4ec1001a'),
+        840: ('1.16.0-SNAPSHOT', 2, '13e30c0e281f7fcd6219d2271fd74c96d1504baf641a030994e77851eee29e55'),
+        856: ('1.16.1-SNAPSHOT', 3, '0926072c77e0f7aea43881a17becfb950412ece22567b04c3c155172a8d450cd'),
+        857: ('1.15.5-SNAPSHOT', 2, '2f00676e89eb645fa4ff91fb6c6740cd2a7c0d58ceaefc7603549d8dfa6cb470'),
+        858: ('1.15.5-SNAPSHOT', 2, 'abd233e6b94dc3041e44bc62164988ac95863c4af24362bb998892769f85302a'),
+        859: ('1.15.5-SNAPSHOT', 2, 'ae6c553c6d475c18f4eb5163edb2d69f6f7d68879e37d62ca144695a64fe267d'),
+        861: ('1.16.1-SNAPSHOT', 3, '8f4a6d3e9dca23eeae9117241d7059e5ab793d8b762e732343bea775cb0451b2'),
+        863: ('1.16.2', 3, '66c240a96452d478162e953f40a542dc5f9af5586f413316cf2f34921df02ba8'),
     }
     baselines = (820, *archives)
     for build in baselines:
@@ -322,7 +323,7 @@ def main():
         require(not args.copper_lifecycle, 'Use separate fresh worlds for copper and upgrade cases')
         if baseline in archives:
             version, baseline_schema, plugin_hash = archives[baseline]
-            previous = upgrade / f'libs/1MB-ShopChest-v{version}-SNAPSHOT-{baseline}-j25-26.4.1.jar'
+            previous = upgrade / f'libs/1MB-ShopChest-v{version}-{baseline}-j25-26.4.1.jar'
             digests = (plugin_hash,
                        '04801f986cccf4f9548f16e23f11b901f5b759d8fa17fa8e39356a77d0e064f4',
                        '096f76629cb209371ee6dc70c06503584c6b9a55e6bccbd8d4a327f9029608b9')
@@ -632,6 +633,7 @@ def main():
                     require('discovery=directions,categories,permission,held,variants' in menu,
                             'Missing discover menu or real product variant checks')
                     require('owner=dashboard,periods,history,permissions' in menu, 'Owner dashboard checks missing')
+                    require('stockConflict=label,inert,unchanged' in menu, 'Conflicting owner record checks missing')
                     require('featured=variants,primary,order,stale' in menu, 'Featured menu checks missing')
                     command(f'chatprivacysmoke {chat_mode}', 'CHAT_PRIVACY_SMOKE_PASS')
                     command(f'adfairnesssmoke {action}', 'AD_FAIRNESS_SMOKE_PASS')

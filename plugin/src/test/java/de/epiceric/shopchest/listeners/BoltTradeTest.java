@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockMakers;
 import org.mockito.MockedStatic;
 import org.popcraft.bolt.Bolt;
@@ -226,6 +227,32 @@ class BoltTradeTest {
         assertFalse(locked, "Bolt should not send the misleading locked message on a trade");
         verify(bolt, never()).saveProtection(any());
         verify(bolt, never()).removeProtection(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 8, 9})
+    void aFailedStackRequestOnlyWarnsTheOwnerBelowOneRegularBundle(int bundle) throws Exception {
+        boolean automatic = Config.autoCalculateItemAmount;
+        boolean notices = Config.enableVendorMessages;
+        try {
+            Config.autoCalculateItemAmount = false;
+            Config.enableVendorMessages = true;
+            Player owner = mock(Player.class);
+            when(shop.getVendor().getPlayer()).thenReturn(owner);
+            when(shop.getProduct().getItemStack().getMaxStackSize()).thenReturn(64);
+            when(shop.getProduct().getAmount()).thenReturn(bundle);
+            when(player.isSneaking()).thenReturn(true);
+
+            click(right()); // The shop contains eight matching items.
+
+            verify(player).sendMessage(contains("Only"));
+            if (bundle > 8) verify(owner).sendMessage(contains("out of stock"));
+            else verify(owner, never()).sendMessage(anyString());
+            verifyNoInteractions(economy);
+        } finally {
+            Config.autoCalculateItemAmount = automatic;
+            Config.enableVendorMessages = notices;
+        }
     }
 
     @Test void existingChestAccessStillUsesOrdinaryTradeChecks() throws Exception {

@@ -1426,6 +1426,15 @@ class ShopCommandExecutor implements CommandExecutor {
                     transactionAmount);
         }
 
+        // The owner query also returns saved records that are not active at this block.
+        if (shop.hasId()) {
+            Shop active = shopUtils.getShop(location);
+            if (active == null || !active.hasId() || plugin.getShopDatabase().isShopHeld(shop.getID())) {
+                return ShopListHealth.unavailable(shop.getBuyPrice(), adminShop, transactionAmount);
+            }
+            if (active.getID() != shop.getID()) return ShopListHealth.shadowed();
+        }
+
         final Block containerBlock = world.getBlockAt(
                 location.getBlockX(),
                 location.getBlockY(),
@@ -1574,6 +1583,9 @@ class ShopCommandExecutor implements CommandExecutor {
 
     private String shopListStockText(ShopListHealth health, int transactionAmount) {
         final MessageRegistry messageRegistry = plugin.getLanguageManager().getMessageRegistry();
+        if (health.inspection() == ShopListHealth.Inspection.SHADOWED) {
+            return messageRegistry.getMessage(Message.ADMIN_AUDIT_REASON_SHADOWED_RECORD);
+        }
         if (health.unavailable()) {
             return messageRegistry.getMessage(Message.SHOP_LIST_STOCK_UNAVAILABLE);
         }

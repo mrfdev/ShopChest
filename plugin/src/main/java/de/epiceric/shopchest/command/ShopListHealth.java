@@ -57,6 +57,10 @@ record ShopListHealth(
         return unresolved(Inspection.UNCHECKED, buyPrice, adminShop, transactionAmount);
     }
 
+    static ShopListHealth shadowed() {
+        return new ShopListHealth(Inspection.SHADOWED, new ShopListStock(ShopListStock.State.UNKNOWN, 0), false, false);
+    }
+
     static ShopListHealth unavailable(
             double buyPrice,
             boolean adminShop,
@@ -88,7 +92,8 @@ record ShopListHealth(
     }
 
     boolean unavailable() {
-        return inspection == Inspection.UNAVAILABLE || inspection == Inspection.INCOMPATIBLE;
+        return inspection == Inspection.UNAVAILABLE || inspection == Inspection.INCOMPATIBLE
+                || inspection == Inspection.SHADOWED;
     }
 
     boolean unchecked() {
@@ -107,6 +112,7 @@ record ShopListHealth(
         CHECKED,
         UNCHECKED,
         UNAVAILABLE,
+        SHADOWED,
         INCOMPATIBLE
     }
 }
