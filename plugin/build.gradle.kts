@@ -21,13 +21,17 @@ val targetPaperBuild = paper.getProperty("build", "0")
 val targetPaperChannel = paper.getProperty("channel", "UNRESOLVED")
 val compiledPaperApiVersion = paper.getProperty("api", "unresolved")
 val targetPaperSha256 = paper.getProperty("sha256", "")
-val verifyPaperSelection by tasks.registering {
-    val selected = freshPaper.isPresent && paper.getProperty("version") == targetPaperVersion
-    doLast {
-        check(selected) { "Run ./gradlew online to select and verify the latest Paper 26.4.1 before compiling." }
+// The selection is a required compiler input. Excluding a verification task
+// must never let a cached receipt stand in for today's official server.
+val verifiedPaperSelection = freshPaper.orElse("").map { selection ->
+    check(selection.isNotBlank() && selection.lineSequence().any { it == "version=$targetPaperVersion" }) {
+        "Run ./gradlew online to select and verify the latest Paper 26.4.1 before compiling."
     }
+    selection
 }
-tasks.compileJava { dependsOn(verifyPaperSelection) }
+tasks.compileJava {
+    inputs.property("verifiedPaperSelection", verifiedPaperSelection)
+}
 val releaseBuildNumber = providers.gradleProperty("shopchestBuild").get().padStart(3, '0')
 val committedReleaseBuild = providers.exec {
     commandLine("git", "show", "HEAD:gradle.properties")

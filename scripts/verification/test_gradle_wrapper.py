@@ -29,6 +29,14 @@ class GradleWrapperTest(unittest.TestCase):
                 self.assertIn('ShopChest Oracle JDK 25:', output)
                 self.assertIn('ShopChest Oracle JDK 27:', output)
 
+    def test_offline_cannot_use_an_old_or_injected_paper_selection_for_compilation(self):
+        # The compiler input is evaluated before any Java source can be compiled.
+        result = self.run_wrapper('--offline', ':plugin:compileJava', '--no-build-cache',
+                                  environment={'SHOPCHEST_VERIFIED_PAPER': 'version=26.4.1\nbuild=1'})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Run ./gradlew online to select and verify the latest Paper 26.4.1',
+                      result.stdout + result.stderr)
+
     def test_weak_dependency_verification_is_rejected(self):
         for flags in [('--dependency-verification', 'off'), ('--dependency-verification=lenient',),
                       ('-F', 'lenient'), ('-Foff',)]:

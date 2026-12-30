@@ -134,7 +134,7 @@ configured.
 
 The enforced options precede user arguments so Gradle's `--` end-of-options
 separator remains supported. Put your Gradle options before `--`, for example
-`./gradlew --offline --no-build-cache -- clean build :plugin:paperSmokeJars`.
+`./gradlew --no-build-cache -- clean build :plugin:paperSmokeJars`.
 
 Do not pass competing `org.gradle.java.*`, `org.gradle.jvmargs`, or the former
 `shopchestTestJavaVersion` selector in command-line arguments, `JAVA_OPTS`, or
